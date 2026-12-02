@@ -236,3 +236,9 @@ DOI/来源键最大300字符，公开检索关键词上限相应提高为500字�
 创建`{targetKind:WORK/PORTAL,targetId,issueType:METADATA/IDENTITY/DUPLICATE/BROKEN_LINK/OTHER,description,evidenceUrl,challengeId,answer}`。描述最多4000、证据URL2048字符；匿名challengeId/answer必需，登录账号可免算术校验。每客户端每分钟最多5条提交、10次挑战；挑战一次性且5分钟有效。返回id/receipt/state；receipt仅本次返回，数据库只存哈希。
 
 本人/管理员GET详情，匿名用POST status携带receipt；凭据或账号对象授权失败403。反馈列表不包含凭据、客户端哈希。材料和处理历史私有。管理员先TAKE（10分钟），再RESOLVE/REJECT/NEED_MORE_INFO/RELEASE；携带最新version，终态不可覆盖。处理意见必填；relatedChangeId可关联目标成果的真实治理修订，不会因受理自动修改公开字段。待补充时本人或凭据持有人提交version/description/evidenceUrl，匿名再带receipt，返回PENDING并保留原材料。
+
+## 公开个人与本人统计
+
+GET `/api/scholars/{id}/portal?section=confirmed&page=0&size=20&revision=版本`，无需登录。section只接受confirmed/candidates，分页沿用目录限制；人物ID不存在404、非法参数400、不可用版本410。返回scholar、works（items/total/page/size/revision）、statistics（仅有效确认集合）、candidateTotal、confirmationAsOf及notes。候选为来源署名排除有效确认；确认要求当前科研身份、同账号门户和成果关联均有效。目录使用所选历史版本，确认关系始终当前，不恢复已撤销的授权。私有申请、标签和说明不进入公开结果。
+
+GET `/api/me/statistics?dataset=real|demo`，仅登录USER/RESEARCHER，访客401、ADMIN403。响应outcomes为本人有效确认集合的类型/年度/引用/OA等聚合；applications为本人kind/state/count、applicationTotal总数，feedback为本人state/count。成果按dataset分开，申请/反馈涵盖本人全部记录；作用域由会话固定，查询参数中的其他用户ID不能扩大权限。无确认时统计为零，未知引用不按零处理。

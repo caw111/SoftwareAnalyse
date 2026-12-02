@@ -55,7 +55,9 @@ public class CatalogService {
     }
     public Map<String,Object> search(Query q) {return searchCache.get(q,this::loadSearch);}
     private Map<String,Object> loadSearch(Query q) {
-        var f=filter(q);
+        return search(q,filter(q));
+    }
+    Map<String,Object> search(Query q,Filter f) {
         long total=db.count("SELECT COUNT(*) FROM work_revision w WHERE "+f.sql(),f.args().toArray());
         var terms=SearchTerms.query(q.q());
         boolean ranked=!terms.isEmpty();
@@ -107,7 +109,10 @@ public class CatalogService {
         return statsCache.get(new Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),"relevance",0,20,q.revision()),this::loadStats);
     }
     private Map<String,Object> loadStats(Query q) {
-        var f=filter(q);var args=f.args().toArray();
+        return aggregate(q,filter(q));
+    }
+    Map<String,Object> aggregate(Query q,Filter f) {
+        var args=f.args().toArray();
         var metrics=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN w.type='PAPER' THEN 1 ELSE 0 END),0) AS papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.citation_count IS NOT NULL THEN 1 ELSE 0 END),0) AS citation_known,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='OPEN' THEN 1 ELSE 0 END),0) AS open_papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='UNKNOWN' THEN 1 ELSE 0 END),0) AS oa_unknown FROM work_revision w WHERE "+f.sql(),args);
         var institutions=db.rows("SELECT i.id,i.name,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision JOIN institution i ON i.id=wi.institution_id WHERE "+f.sql()+" GROUP BY i.id,i.name ORDER BY count DESC,i.id LIMIT 100",args);
         long previous=-1;int rank=0,position=0;

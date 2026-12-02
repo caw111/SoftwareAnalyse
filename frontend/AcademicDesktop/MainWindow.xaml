@@ -81,7 +81,7 @@
         </StackPanel></ScrollViewer></TabItem>
         <!-- 5: verified personal outcomes -->
         <TabItem><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <DockPanel Margin="0,0,0,16"><Button DockPanel.Dock="Right" Content="刷新" Click="RefreshMine" Style="{StaticResource Secondary}"/><TextBlock x:Name="MyWorksSummary" Text="审核通过的成果将在这里展示" Style="{StaticResource Caption}"/></DockPanel>
+          <DockPanel Margin="0,0,0,16"><Button DockPanel.Dock="Right" Content="本人统计" Click="MyStatisticsClick" Style="{StaticResource Secondary}"/><Button DockPanel.Dock="Right" Content="刷新" Click="RefreshMine" Style="{StaticResource Secondary}"/><TextBlock x:Name="MyWorksSummary" Text="审核通过的成果将在这里展示" Style="{StaticResource Caption}"/></DockPanel>
           <DataGrid x:Name="MyWorks" Grid.Row="1" SelectionChanged="PersonalOutcomeSelected"><DataGrid.Columns><DataGridTextColumn Header="排序" Binding="{Binding DisplayOrder}" Width="70"/><DataGridTextColumn Header="成果名称" Binding="{Binding Title}" Width="*"/><DataGridTextColumn Header="类型" Binding="{Binding TypeLabel}" Width="95"/><DataGridTextColumn Header="年份" Binding="{Binding DateLabel}" Width="90"/><DataGridTextColumn Header="贡献角色" Binding="{Binding ConfirmedRole}" Width="100"/><DataGridTextColumn Header="个人标签" Binding="{Binding PersonalTags}" Width="150"/></DataGrid.Columns></DataGrid>
           <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0"><StackPanel x:Name="PersonalOutcomeEditor" IsEnabled="False">
             <TextBlock Text="本人成果附加信息" FontWeight="SemiBold"/>

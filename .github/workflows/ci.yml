@@ -180,6 +180,9 @@ jobs:
             foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD','index-native-apply-review-progress-PAPER','index-native-apply-review-progress-ISSUE','index-native-apply-review-progress-JOURNAL','index-native-apply-review-progress-CONFERENCE','correction-native-review-and-old-release','quality-native-compare-and-adopt','feedback-native-submit-review-and-receipt')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing native acceptance evidence: $requiredCheck" }
             }
+            foreach ($requiredCheck in @('scholar-native-author-portal-partitions-and-return','personal-native-private-statistics')) {
+              if ($requiredCheck -notin $acceptance.checks) { throw "Missing personal business evidence: $requiredCheck" }
+            }
           } finally {
             ./scripts/stop-local.ps1
           }

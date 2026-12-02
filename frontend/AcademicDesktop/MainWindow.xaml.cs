@@ -188,6 +188,7 @@ public partial class MainWindow : Window
         if (work.Text("type") == "PAPER") AddDetail("引用与开放状态", (work["citationCount"] == null ? "引用未知" : $"引用 {work.Text("citationCount")} · {work.Text("citationSource")}") + "\n" + (work.Text("oaStatus") switch { "OPEN" => "发现开放版本", "NOT_FOUND" => "未发现开放版本", _ => "开放状态未知" }));
         var people = work["contributors"]!.Items().Select(p => $"{p.Text("name")} · {Labels.Role(p.Text("role"))}\n{ContributorAffiliation(p)}  {p.Text("scholarId")}").ToList();
         AddDetail("贡献者与署名机构", people.Count == 0 ? "未公开个人名单；不根据单位推断个人。" : string.Join("\n\n", people));
+        AddContributorLinks(DetailPanel, work, this);
         if (work["institutions"] is JsonArray institutions) AddDetail("成果单位", string.Join("、", institutions.Items().Select(i => i.Text("name"))));
         AddDetail("领域", string.Join("、", work["fields"]!.Items().Select(f => f.Text("fieldName"))));
         AddDetail("摘要 / 说明", work.Text("abstractText", "未提供"));
@@ -225,9 +226,7 @@ public partial class MainWindow : Window
     private async void ScholarWorks(object sender, RoutedEventArgs e)
     {
         if (ScholarsGrid.SelectedItem is not ScholarVm s) return;
-        SearchText.Clear(); WorkType.SelectedIndex = 0; InstitutionFilter.SelectedIndex = 0; FieldFilter.SelectedIndex = 0; YearFrom.Clear(); YearTo.Clear();
-        ScholarFilter.SelectedValue = s.Id; Pages.SelectedIndex = 0; HighlightNavigation(0);
-        await Run(() => Search(true));
+        await Run(() => ShowScholarPortal(s.Id, this));
     }
     private async void ClaimPortal(object sender, RoutedEventArgs e) => await Run(async () =>
     {

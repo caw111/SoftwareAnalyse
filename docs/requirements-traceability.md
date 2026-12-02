@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+FR-STAT-005/008、FR-SCHOLAR-002、FR-PORTAL-001/009新增独立ID人员导航、确认/候选门户分区、公开确认统计和本人私有统计。设计与实现定位见[个人统计设计](design/personal-statistics.md)，当前验证见[验收记录](verification/personal-statistics-2026-12-02.md)；总台账在最终证据取得后更新为通过。
+
 V12补采申请已接通FR-INDEXREQ-001～005，取得119项H2/PG、四类型原生流程/PNG及官方低量FOUND证据，见[补采记录](verification/index-requests-2026-12-02.md)。V13/V14补齐FR-PORTAL-010、FR-FEEDBACK-001及FR-OUTCOME-005/SPEC-QUALITY-01的纠错、反馈和冲突裁决，当前验收状态见[纠错治理记录](verification/corrections-governance-2026-12-02.md)。软删除/归并及其余核心项继续以总台账为准。
 
 全部核心业务的持续交付与最终验收以[总台账](core-business-delivery.md)跟踪。V10接通FR-PORTAL-007新建/关联门户及FR-PORTAL-012/013完整材料版本和再申请历史，接口、并发及原生门户CI证据见[门户记录](verification/portal-history-2026-12-02.md)。V11实现FR-OUTCOME-002/004与FR-PORTAL-010的非论文补录及审核发布，当前验证范围见[补录记录](verification/supplements-2026-12-02.md)。未取得最终证据的核心项继续保持未完成。

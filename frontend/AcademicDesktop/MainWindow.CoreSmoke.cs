@@ -284,6 +284,14 @@ public partial class MainWindow
             var feedbackRows = await owner.Get("api/me/feedback"); string feedbackId = feedbackRows["items"]!.Items().First().Text("id");
             api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8);
             await CoreReviewFeedback(feedbackId, output, screenshots); AssertSmoke((await owner.Get("api/feedback/" + feedbackId)).Text("state") == "RESOLVED", "反馈原生受理未完成。"); checks.Add("feedback-native-submit-review-and-receipt");
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(0);
+            await CreateAndSubmit("OUTCOME", correctionWork, "原生门户统计验收，单独确认个人贡献。", "INVENTOR");
+            var contribution = (await owner.Get("api/claims")).Items().Single(item => item.Text("kind") == "OUTCOME" && item.Text("targetId") == correctionWork);
+            await ApproveSmokeClaim(reviewer, contribution.Text("id"), account.Text("id"));
+            await ShowDetail(correctionWork, null); string scholarId = account.Text("scholarId");
+            await CoreInspectPersonalPortal(scholarId, correctionWork, output, screenshots); checks.Add("scholar-native-author-portal-partitions-and-return");
+            AssertSmoke(WorkList.Items.Count == 0 || activeQuery == null || DetailPanel.Children.OfType<TextBlock>().Any(item => item.Text.Contains(correctionWork)), "返回门户后成果详情丢失。");
+            SwitchPage(5); await LoadMine(); await CoreInspectMyStatistics(output, screenshots); checks.Add("personal-native-private-statistics");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
@@ -368,5 +376,60 @@ public partial class MainWindow
                 CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-feedback-reviewed.png")); screenshots["feedbackReviewed"] = "core-feedback-reviewed.png"; stage = 4; viewer.Close(); timer.Stop();
             } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
         }; timer.Start();try {await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "数据反馈 / 受理查询")));}finally {timer.Stop();}if (failure != null) throw failure;AssertSmoke(stage==4,"反馈审核未完成。");
+    }
+    private async Task CoreInspectPersonalPortal(string scholarId, string workId, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; int stage = 0; DateTime deadline = DateTime.UtcNow.AddSeconds(40); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "学者公开门户" && item.IsVisible);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("学者门户导航超时。"); foreach (var child in Application.Current.Windows.OfType<Window>().Where(w => w != this).ToList()) child.Close(); timer.Stop(); return; } if (viewer == null) return;
+            try
+            {
+                var root = (Grid)viewer.Content; if (!root.IsEnabled) return;
+                var rows = CoreControls<DataGrid>(viewer).Single(); var section = CoreControls<ComboBox>(viewer).Single(item => AutomationProperties.GetAutomationId(item) == "PortalSection");
+                if (stage == 0)
+                {
+                    AssertSmoke(rows.Items.OfType<WorkVm>().Single().Id == workId, "确认分区未显示独立审核的成果。");
+                    AssertSmoke(CoreControls<TextBlock>(viewer).Any(item => item.Text.Contains(scholarId) && item.Text.Contains("确认成果 1 项")), "公开确认统计不正确。");
+                    CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-public-portal-confirmed.png")); screenshots["publicPortalConfirmed"] = "core-public-portal-confirmed.png";
+                    stage = 1; section.SelectedIndex = 1; return;
+                }
+                if (stage == 1)
+                {
+                    AssertSmoke(rows.Items.Count == 2 && rows.Items.OfType<WorkVm>().All(w => w.Id != workId), "来源候选分区未排除已确认成果。");
+                    CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-public-portal-candidates.png")); screenshots["publicPortalCandidates"] = "core-public-portal-candidates.png";
+                    stage = 2; section.SelectedIndex = 0; return;
+                }
+                if (stage == 2)
+                {
+                    var tabs = CoreControls<TabControl>(viewer).Single(); tabs.SelectedIndex = 1; viewer.UpdateLayout();
+                    CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-public-portal-statistics.png")); screenshots["publicPortalStatistics"] = "core-public-portal-statistics.png";
+                    tabs.SelectedIndex = 0; stage = 3; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "查看所选成果")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
+                }
+                if (stage == 4) { viewer.Close(); stage = 5; timer.Stop(); }
+            } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        // Opening the detail is modal; a second timer can inspect and return from that child.
+        var detailTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        detailTimer.Tick += (_, _) =>
+        {
+            if (stage != 3) return; var child = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "公开成果详情" && item.IsVisible); if (child == null) return;
+            try { AssertSmoke(CoreControls<Button>(child).Any(item => AutomationProperties.GetAutomationId(item) == "ScholarPortal:" + scholarId), "成果详情没有独立人物导航。"); stage = 4; child.Close(); }
+            catch (Exception ex) { failure = ex; child.Close(); }
+        };
+        timer.Start(); detailTimer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(item => AutomationProperties.GetAutomationId(item) == "ScholarPortal:" + scholarId)); } finally { timer.Stop(); detailTimer.Stop(); }
+        if (failure != null) throw failure; AssertSmoke(stage == 5, "学者门户未返回原成果。");
+    }
+    private async Task CoreInspectMyStatistics(string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool seen = false; var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "本人统计" && item.IsVisible); if (viewer == null) return;
+            try { var labels = CoreControls<TextBlock>(viewer).Select(item => item.Text).ToList(); AssertSmoke(labels.Any(text => text.Contains("确认成果 1 项")) && labels.Any(text => text.Contains("本人申请状态")) && labels.Any(text => text.Contains("已通过")), "本人统计缺少成果或私有申请分布。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-personal-statistics.png")); screenshots["personalStatistics"] = "core-personal-statistics.png"; seen = true; viewer.Close(); timer.Stop(); }
+            catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "本人统计"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "本人统计窗口未完成验收。");
     }
 }
