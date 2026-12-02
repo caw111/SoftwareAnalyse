@@ -145,6 +145,31 @@ class HttpContractTest {
     }
     String annotationPath(OwnedOutcome owner) { return "/api/me/outcomes/" + owner.workId() + "/annotation"; }
 
+    @Test void annotationMigrationPreservesLegacyBindings() {
+        String schema = "annotation_upgrade_" + Db.id().replace("-", "");
+        String url = System.getenv().getOrDefault("TEST_DB_URL", "jdbc:h2:mem:" + schema + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=YEAR;DB_CLOSE_DELAY=-1");
+        var source = new org.springframework.jdbc.datasource.SingleConnectionDataSource(url,
+            System.getenv().getOrDefault("TEST_DB_USER", "sa"), System.getenv().getOrDefault("TEST_DB_PASSWORD", ""), true);
+        var legacy = new org.springframework.jdbc.core.JdbcTemplate(source);
+        String prefix = schema + ".";
+        try {
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("7").load().migrate();
+            legacy.update("INSERT INTO " + prefix + "app_user(id,username,password_hash,display_name,role,created_at) VALUES('legacy-user','legacy','fixture','Legacy','RESEARCHER',0)");
+            legacy.update("INSERT INTO " + prefix + "scholar(id,name,bio,simulated) VALUES('legacy-scholar','Legacy','Fixture',TRUE)");
+            legacy.update("INSERT INTO " + prefix + "work(id,canonical_key,type,title,search_text,date_kind,abstract_text,venue,oa_status,simulated,revision,created_at,details_json) VALUES('legacy-work','legacy-key','PAPER','Legacy','legacy','publication_date','','','UNKNOWN',TRUE,0,0,'{}')");
+            legacy.update("INSERT INTO " + prefix + "outcome_binding(user_id,work_id,scholar_id,contribution_role) VALUES('legacy-user','legacy-work','legacy-scholar','AUTHOR')");
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("8").load().migrate();
+            assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
+            assertTrue(legacy.queryForObject("SELECT binding_id FROM " + prefix + "outcome_binding",Long.class)>0);
+            assertEquals("",legacy.queryForObject("SELECT personal_note FROM " + prefix + "outcome_binding",String.class));
+            assertEquals(0,legacy.queryForObject("SELECT annotation_version FROM " + prefix + "outcome_binding",Integer.class));
+            assertEquals("AUTHOR",legacy.queryForObject("SELECT contribution_role FROM " + prefix + "outcome_binding",String.class));
+        } finally {
+            try { legacy.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
+            finally { source.destroy(); }
+        }
+    }
+
     @Test void outcomeAnnotationsPersistPrivatelyAndPreservePublicMetadata() throws Exception {
         var owner = ownedOutcome();
         var coauthor = ownedOutcome();
