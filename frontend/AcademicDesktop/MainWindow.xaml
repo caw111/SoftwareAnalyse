@@ -87,7 +87,7 @@
             <TextBlock Text="本人成果附加信息" FontWeight="SemiBold"/>
             <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
               <StackPanel><TextBlock Text="个人标签" Style="{StaticResource Caption}"/><TextBox x:Name="PersonalOutcomeTags" MaxLength="500"/></StackPanel>
-              <StackPanel Grid.Column="1" Margin="12,0,0,0"><TextBlock Text="展示顺序（0–100000，较小在前）" Style="{StaticResource Caption}"/><TextBox x:Name="PersonalOutcomeOrder" MaxLength="6"/></StackPanel>
+              <StackPanel Grid.Column="1" Margin="12,0,0,0"><TextBlock Text="展示顺序（0–100000）" Style="{StaticResource Caption}"/><TextBox x:Name="PersonalOutcomeOrder" MaxLength="6" ToolTip="数字较小的成果优先展示"/></StackPanel>
             </Grid>
             <TextBlock Text="个人说明（仅本人可见）" Style="{StaticResource Caption}" Margin="0,8,0,0"/><TextBox x:Name="PersonalOutcomeNote" Height="64" MaxLength="4000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="保存个人信息" Click="SavePersonalOutcome"/><Button Content="取消编辑" Click="PersonalOutcomeCancel" Style="{StaticResource Secondary}"/></StackPanel>
