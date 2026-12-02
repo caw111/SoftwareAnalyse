@@ -99,7 +99,11 @@ class PlatformIntegrationTest {
     }
     @Test void duplicateOrcidCannotCreateAnotherScholarAndHomonymsAreNeverAutoMerged() {
         var a=user("RESEARCHER");var b=user("RESEARCHER");String name="同名独立"+Db.id().substring(0,6);
-        var data=new PortalApplicationService.Details(name,"I1","","https://example.org/person","0000-0002-1825-0097",true,"真实机构材料由管理员核验");
+        String digits=Long.toString(ThreadLocalRandom.current().nextLong(100000000000000L,999999999999999L));
+        int sum=0;for(char digit:digits.toCharArray()) sum=(sum+digit-'0')*2;
+        int check=(12-sum%11)%11;String value=digits+(check==10?"X":Integer.toString(check));
+        String orcid=value.substring(0,4)+"-"+value.substring(4,8)+"-"+value.substring(8,12)+"-"+value.substring(12);
+        var data=new PortalApplicationService.Details(name,"I1","","https://example.org/person",orcid,true,"真实机构材料由管理员核验");
         var first=action(action(portalApplications.create(data,a),"SUBMIT",a),"TAKE",admin);
         portalApprove(first,"CREATE",admin);
         var second=action(action(portalApplications.create(data,b),"SUBMIT",b),"TAKE",admin);
