@@ -25,7 +25,7 @@ class RegisteredSourceIntegrationTest {
     AuthService.Actor admin;final Map<String,RegisteredSourceTransport.Response> replies=new HashMap<>();
     final AtomicInteger businessRequests=new AtomicInteger();String robots="User-agent: *\nAllow: /";
     @BeforeEach void setup() throws Exception {
-        db.update("DELETE FROM crawl_document");db.update("DELETE FROM crawl_page");db.update("DELETE FROM crawl_task_log");db.update("DELETE FROM crawl_checkpoint");db.update("DELETE FROM crawl_task");db.update("DELETE FROM crawl_http_cache");
+        db.update("UPDATE index_application SET current_task_id=NULL");db.update("DELETE FROM index_task_link");db.update("DELETE FROM crawl_document");db.update("DELETE FROM crawl_page");db.update("DELETE FROM crawl_task_log");db.update("DELETE FROM crawl_checkpoint");db.update("DELETE FROM crawl_task");db.update("DELETE FROM crawl_http_cache");
         db.update("UPDATE crawl_source SET enabled=CASE WHEN id='lynu-patents' THEN FALSE ELSE TRUE END,config_version=0,min_interval_ms=1,next_request_at=0,lease_token=NULL,lease_until=NULL,schedule_enabled=FALSE,schedule_user_id=NULL");
         var user=db.one("SELECT * FROM app_user WHERE username='admin'");admin=new AuthService.Actor(user.get("id").toString(),"admin","Admin","ADMIN");
         reset(transport);replies.clear();businessRequests.set(0);robots="User-agent: *\nAllow: /";

@@ -84,6 +84,7 @@ public sealed class WorkVm(JsonNode data)
     public JsonNode Data { get; } = data;
     public string Id => Data.Text("id"); public string Title => Data.Text("title"); public string Type => Data.Text("type");
     public string TypeLabel => Labels.Type(Type);
+    public string Identifier => Data.Text("doi", Data.Text("identifier"));
     public string DateLabel => Data.Text("dateValue", Data.Text("year", "年份未知"));
     public string People => Data["contributors"] is JsonArray people && people.Count > 0 ? string.Join("  ·  ", people.Items().Select(p => p.Text("name"))) : "未公开个人贡献名单";
     public string Footer => Data.Text("venue") + (Type == "PAPER" ? "   ·   " + (Data["citationCount"] == null ? "引用未知" : "引用 " + Data.Text("citationCount")) : "") + (Data.Flag("simulated") ? "   ·   模拟" : "");
@@ -98,7 +99,7 @@ public sealed class ClaimVm(JsonNode data)
     public JsonNode Data { get; } = data;
     public string Id => Data.Text("id"); public int Version => (int)Data.Number("version");
     public string KindLabel => Labels.Kind(Data.Text("kind")); public string StateLabel => Labels.State(Data.Text("state"));
-    public string StageLabel => Data.Text("kind") switch { "SUPPLEMENT" => "非论文审核发布", "PORTAL_NEW" => "新建或关联学者", "INSTITUTION" => "机构资料审核", "IDENTITY" => "科研身份核验", "PORTAL" => "学者门户认领", "REVOKE" => "撤销关联", _ => "确认贡献" };
+    public string StageLabel => Data.Text("kind") switch { "INDEX" => Labels.IndexState(Data.Text("processingState", "REVIEW_PENDING")), "SUPPLEMENT" => "非论文审核发布", "PORTAL_NEW" => "新建或关联学者", "INSTITUTION" => "机构资料审核", "IDENTITY" => "科研身份核验", "PORTAL" => "学者门户认领", "REVOKE" => "撤销关联", _ => "确认贡献" };
     public string TargetLabel => Data.Text("targetLabel"); public string ApplicantName => Data.Text("applicantName");
 }
 public sealed class ImportVm(JsonNode data)
@@ -110,16 +111,23 @@ public sealed class ImportVm(JsonNode data)
 }
 public static class Labels
 {
+    public static string IndexKind(string kind) => kind switch { "PAPER" => "单篇论文", "ISSUE" => "期次", "JOURNAL" => "期刊", "CONFERENCE" => "会议", _ => kind };
+    public static string IndexState(string state) => state switch
+    {
+        "DRAFT" => "草稿", "REVIEW_PENDING" => "等待审核", "NEED_MORE_INFO" => "待补充材料", "WAITING" => "待采集", "RUNNING" => "采集中", "RETRYING" => "等待重试",
+        "PARTIAL" => "部分完成，需核对或接续", "REVIEW_REQUIRED" => "来源冲突待复核", "NEEDS_SELECTION" => "候选成果待确认", "COMPLETED" => "已收录",
+        "NO_DATA" => "无可用匹配", "FAILED" => "采集失败", "STOPPED" => "已停止", "REJECTED" => "已驳回", "WITHDRAWN" => "已撤回", "TASK_MISSING" => "任务记录异常", _ => "处理状态待核对"
+    };
     public static string DateKind(string kind) => kind switch { "publication_date" => "出版时间", "grant_date" => "授权时间", "funding_year" => "资助年度", "award_year" => "奖励年度", _ => kind };
     public static string Precision(string precision) => precision switch { "year" => "年精度", "month" => "月精度", "day" => "日精度", _ => "精度未知" };
     public static string Identifier(string type) => type switch { "application_number" => "申请号", "approval_number" => "批准号", "award_project_number" => "奖励项目编号", _ => type };
     public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", _ => field };
     public static string Type(string type) => type switch { "PAPER" => "论文", "PATENT" => "授权专利", "PROJECT" => "科研项目", "AWARD" => "获奖", _ => type };
-    public static string Kind(string kind) => kind switch { "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "门户认证申请", "PORTAL" => "门户认证申请", "OUTCOME" => "成果申领", "REVOKE" => "成果申领", _ => kind };
+    public static string Kind(string kind) => kind switch { "INDEX" => "论文补采申请", "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "门户认证申请", "PORTAL" => "门户认证申请", "OUTCOME" => "成果申领", "REVOKE" => "成果申领", _ => kind };
     public static string State(string state) => state switch
     {
         "DRAFT" => "草稿", "PENDING_VERIFICATION" => "待验证", "VERIFYING" => "验证中", "PENDING_REVIEW" => "待审核",
-        "UNDER_REVIEW" => "审核中", "NEED_MORE_INFO" => "待补充材料", "APPROVED" => "已通过", "REJECTED" => "已驳回", "WITHDRAWN" => "已撤回", _ => state
+        "NO_DATA" => "Crossref暂无数据", "UNDER_REVIEW" => "审核中", "NEED_MORE_INFO" => "待补充材料", "APPROVED" => "已通过", "REJECTED" => "已驳回", "WITHDRAWN" => "已撤回", _ => state
     };
     public static string Role(string role) => role switch { "USER" => "普通用户", "RESEARCHER" => "科研人员", "ADMIN" => "管理员", "AUTHOR" => "作者", "INVENTOR" => "发明人", "PI" => "负责人", "AWARDEE" => "完成人", _ => role };
 }

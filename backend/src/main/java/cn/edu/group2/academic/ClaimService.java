@@ -7,9 +7,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClaimService {
-    final Db db;final ImportService audit;final InstitutionService institutions;final PortalApplicationService portals;final ClaimHistory history;final OutcomeApplicationService supplements;
-    static final Set<String> TERMINAL=Set.of("APPROVED","REJECTED","WITHDRAWN");
-    ClaimService(Db db,ImportService audit,InstitutionService institutions,PortalApplicationService portals,ClaimHistory history,OutcomeApplicationService supplements) {this.db=db;this.audit=audit;this.institutions=institutions;this.portals=portals;this.history=history;this.supplements=supplements;}
+    final Db db;final ImportService audit;final InstitutionService institutions;final PortalApplicationService portals;final ClaimHistory history;final OutcomeApplicationService supplements;final IndexRequestService indexes;
+    static final Set<String> TERMINAL=Set.of("APPROVED","REJECTED","WITHDRAWN","NO_DATA");
+    ClaimService(Db db,ImportService audit,InstitutionService institutions,PortalApplicationService portals,ClaimHistory history,OutcomeApplicationService supplements,IndexRequestService indexes) {this.db=db;this.audit=audit;this.institutions=institutions;this.portals=portals;this.history=history;this.supplements=supplements;this.indexes=indexes;}
     public record Create(@NotBlank String kind,@NotBlank @Size(max=80) String targetId,
         @NotBlank @Size(max=10000) String evidence,@NotNull @Size(max=40) String contributionRole) {}
     public record Action(@Min(0) int version,@NotBlank String action,@NotNull @Size(max=2000) String reason,
@@ -38,7 +38,7 @@ public class ClaimService {
     }
     @Transactional
     public Map<String,Object> create(Create input,AuthService.Actor actor) {
-        if(Set.of("INSTITUTION","PORTAL_NEW","SUPPLEMENT").contains(input.kind())) throw ApiException.bad("请使用对应的专用申请入口填写完整资料");
+        if(Set.of("INSTITUTION","PORTAL_NEW","SUPPLEMENT","INDEX").contains(input.kind())) throw ApiException.bad("请使用对应的专用申请入口填写完整资料");
         String label=validateTarget(input.kind(),input.targetId(),input.contributionRole(),actor.id());
         String active=actor.id()+":"+input.kind()+":"+input.targetId();
         var existing=db.rows("SELECT * FROM claim WHERE active_key=?",active);
@@ -63,6 +63,7 @@ public class ClaimService {
             return "科研人员身份申请";
         }
         if(!userRole.equals("RESEARCHER")) throw ApiException.forbidden();
+        if(kind.equals("INDEX")) {indexes.validate(target,userId);return db.one("SELECT target_label FROM claim WHERE id=?",target).get("targetLabel").toString();}
         if(kind.equals("SUPPLEMENT")) {
             supplements.validate(target,userId);
             return db.one("SELECT target_label FROM claim WHERE id=?",target).get("targetLabel").toString();
@@ -86,8 +87,9 @@ public class ClaimService {
         return work.get("title").toString();
     }
     public Object list(AuthService.Actor actor,boolean review) {
-        if(review) {actor.admin();return db.rows("SELECT c.*,u.display_name AS applicant_name FROM claim c JOIN app_user u ON u.id=c.user_id ORDER BY c.updated_at DESC,c.id LIMIT 200");}
-        return db.rows("SELECT * FROM claim WHERE user_id=? ORDER BY updated_at DESC,id LIMIT 200",actor.id());
+        if(review) actor.admin();
+        var items=review?db.rows("SELECT c.*,u.display_name AS applicant_name FROM claim c JOIN app_user u ON u.id=c.user_id ORDER BY c.updated_at DESC,c.id LIMIT 200"):db.rows("SELECT * FROM claim WHERE user_id=? ORDER BY updated_at DESC,id LIMIT 200",actor.id());
+        indexes.decorate(items);return items;
     }
     public Map<String,Object> page(AuthService.Actor actor,boolean review,int page,int size) {
         if(review) actor.admin();
@@ -97,18 +99,20 @@ public class ClaimService {
         var items=review
             ?db.rows("SELECT c.*,u.display_name AS applicant_name FROM claim c JOIN app_user u ON u.id=c.user_id ORDER BY c.updated_at DESC,c.id LIMIT ? OFFSET ?",size,offset)
             :db.rows("SELECT * FROM claim WHERE user_id=? ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",actor.id(),size,offset);
-        return Map.of("items",items,"total",total,"page",page,"size",size);
+        indexes.decorate(items);return Map.of("items",items,"total",total,"page",page,"size",size);
     }
     public Object detail(String id,AuthService.Actor actor) {
         var claim=db.one("SELECT * FROM claim WHERE id=?",id);
         if(!claim.get("userId").equals(actor.id())&&!actor.role().equals("ADMIN")) throw ApiException.forbidden();
         claim.put("history",db.rows("SELECT actor_id,sequence_no,action,before_state,after_state,reason,created_at FROM audit_event WHERE object_id=? ORDER BY sequence_no",id));
-        claim.put("events",db.rows("SELECT * FROM claim_event WHERE claim_id=? ORDER BY version",id));
+        var events=db.rows("SELECT e.*,u.display_name AS actor_name FROM claim_event e LEFT JOIN app_user u ON u.id=e.actor_id WHERE e.claim_id=? ORDER BY e.version",id);
+        claim.put("events",events);claim.put("legacyMaterialSnapshot",events.stream().anyMatch(event->event.get("action").equals("MIGRATION_SNAPSHOT")));
         claim.put("materials",history.materials(id));
         claim.put("relatedApplications",db.rows("SELECT id,kind,state,reason,predecessor_id,created_at FROM claim WHERE user_id=? AND (id=? OR predecessor_id=?) ORDER BY created_at,id",claim.get("userId"),claim.get("predecessorId"),id));
         if(claim.get("kind").equals("INSTITUTION")) claim.put("institution",institutions.detail(id));
         if(claim.get("kind").equals("PORTAL_NEW")) claim.put("portal",portals.detail(id));
         if(claim.get("kind").equals("SUPPLEMENT")) claim.put("supplement",supplements.detail(id));
+        if(claim.get("kind").equals("INDEX")) claim.put("indexRequest",indexes.detail(id));
         return claim;
     }
     @Transactional
@@ -152,11 +156,12 @@ public class ClaimService {
                 requireLease(claim,actor);
                 transition(claim,"PENDING_REVIEW",actor.id(),"主动释放审核占用");
             }
-            case "APPROVE","REJECT","NEED_MORE_INFO" -> {
+            case "APPROVE","REJECT","NEED_MORE_INFO","NO_DATA" -> {
                 requireLease(claim,actor);
+                if(input.action().equals("NO_DATA")&&!kind.equals("INDEX")) throw ApiException.bad("暂无数据结论仅用于补采申请");
                 if(input.reason().isBlank()) throw ApiException.bad("审核必须填写依据或补充项");
                 if(input.action().equals("APPROVE")) authorize(claim,input.resolution(),actor);
-                String next=switch(input.action()) {case "APPROVE"->"APPROVED";case "REJECT"->"REJECTED";default->"NEED_MORE_INFO";};
+                String next=switch(input.action()) {case "APPROVE"->"APPROVED";case "REJECT"->"REJECTED";case "NO_DATA"->"NO_DATA";default->"NEED_MORE_INFO";};
                 transition(claim,next,actor.id(),input.reason());
             }
             default -> throw ApiException.bad("不支持的操作");
@@ -171,6 +176,7 @@ public class ClaimService {
         String user=claim.get("userId").toString(),target=claim.get("targetId").toString(),kind=claim.get("kind").toString(),role=claim.get("contributionRole").toString();
         validateTarget(kind,target,role,user);
         switch(kind) {
+            case "INDEX" -> indexes.approve(target,actor);
             case "SUPPLEMENT" -> supplements.approve(target,actor,resolution);
             case "PORTAL_NEW" -> portals.approve(target,user,resolution);
             case "INSTITUTION" -> institutions.approve(target);

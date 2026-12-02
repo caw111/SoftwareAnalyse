@@ -311,6 +311,7 @@ public partial class MainWindow : Window
     }
     private void MyClaimSelected(object sender, SelectionChangedEventArgs e)
     {
+        if (InspectIndexRequest != null) InspectIndexRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm index && index.Data.Text("kind") == "INDEX";
         if (InspectSupplementRequest != null) InspectSupplementRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm supplement && supplement.Data.Text("kind") == "SUPPLEMENT";
         if (InspectPortalRequest != null) InspectPortalRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm portal && portal.Data.Text("kind") == "PORTAL_NEW";
         if (EditInstitutionRequest != null) EditInstitutionRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm item && item.Data.Text("kind") == "INSTITUTION";
@@ -320,7 +321,7 @@ public partial class MainWindow : Window
             MyClaimReason.Text = $"{c.KindLabel} · {c.StageLabel} · {c.StateLabel} · 材料版本 {c.Data.Number("materialVersion")}\n{c.Data.Text("reason")}";
             SupplementEvidence.Text = c.Data.Text("evidence");
             ResubmitClaim.IsEnabled = c.Data.Text("state") is "DRAFT" or "NEED_MORE_INFO";
-            WithdrawClaim.IsEnabled = c.Data.Text("state") is not ("APPROVED" or "REJECTED" or "WITHDRAWN");
+            WithdrawClaim.IsEnabled = c.Data.Text("state") is not ("APPROVED" or "REJECTED" or "WITHDRAWN" or "NO_DATA");
         }
         else { SupplementEvidence.Clear(); MyClaimReason.Text = "选择申请以查看材料与审核意见。"; }
     }
@@ -342,7 +343,7 @@ public partial class MainWindow : Window
         var response = await api.Get($"api/claims?review=true&page={reviewPage}&size={ApplicationPageSize}");
         ReviewGrid.ItemsSource = response["items"]!.Items().Select(c => new ClaimVm(c)).ToList();
         UpdatePager(response, ReviewPageInfo, ReviewPrevious, ReviewNext);
-        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed;
+        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
         ImportsGrid.ItemsSource = (await api.Get("api/admin/imports")).Items().Select(i => new ImportVm(i)).ToList();
     }
     private async void RefreshAdmin(object sender, RoutedEventArgs e) => await Run(LoadPage);
@@ -354,7 +355,8 @@ public partial class MainWindow : Window
             var data = await api.Get("api/claims/" + claim.Id);
             ReviewPortalResolution.Visibility = data.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
             ReviewSupplementDistinct.Visibility = data.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false;
-            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + PortalSummary(data) + SupplementSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
+            ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = data.Text("kind") == "INDEX" ? Visibility.Visible : Visibility.Collapsed;
+            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + PortalSummary(data) + SupplementSummary(data) + IndexRequestSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
         });
     }
     private async void ReviewAction(object sender, RoutedEventArgs e) => await Run(async () =>
@@ -375,7 +377,8 @@ public partial class MainWindow : Window
         var detail = await api.Get("api/claims/" + claim.Id);
         ReviewPortalResolution.Visibility = detail.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
         ReviewSupplementDistinct.Visibility = detail.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed;
-        ReviewEvidence.Text = InstitutionSummary(detail) + PortalSummary(detail) + SupplementSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
+        ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = detail.Text("kind") == "INDEX" ? Visibility.Visible : Visibility.Collapsed;
+        ReviewEvidence.Text = InstitutionSummary(detail) + PortalSummary(detail) + SupplementSummary(detail) + IndexRequestSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
         ShowMessage("操作完成：" + Labels.State(updated.Text("state")));
     });
     private async void ImportFile(object sender, RoutedEventArgs e) => await Run(async () =>

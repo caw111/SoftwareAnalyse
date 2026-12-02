@@ -18,6 +18,7 @@ concurrency:
 env:
   CI: 'true'
   CRAWL_WORKER_ENABLED: 'false'
+  CRAWL_PRECHECK_ENABLED: 'false'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   IMAGE_NAME: ghcr.io/caw111/softwareanalyse-api
 
@@ -176,7 +177,7 @@ jobs:
             if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
             $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
             if (!$acceptance.ok) { throw "Native business acceptance failed: $($acceptance.error)" }
-            foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD')) {
+            foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD','index-native-apply-review-progress-PAPER','index-native-apply-review-progress-ISSUE','index-native-apply-review-progress-JOURNAL','index-native-apply-review-progress-CONFERENCE')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing native acceptance evidence: $requiredCheck" }
             }
           } finally {

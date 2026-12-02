@@ -19,18 +19,34 @@ public class CrossrefClient {
     }
     boolean contactConfigured() {return !mailto.isEmpty();}
     static String encode(String value) {return URLEncoder.encode(value,java.nio.charset.StandardCharsets.UTF_8);}
-    URI requestUri(CrawlStore.Lease lease) {
-        var task=lease.task();String doi=CrawlStore.str(task,"doi");
+    URI requestUri(CrawlStore.Lease lease) {return requestUri(lease.task());}
+    URI requestUri(Map<String,Object> task) {
+        String doi=CrawlStore.str(task,"doi");
         if(!doi.isEmpty()) return URI.create(ENDPOINT+"/works/"+encode(doi)+(mailto.isEmpty()?"":"?mailto="+encode(mailto)));
+        var direct=store.directScope(task);
+        if(direct!=null) {
+            var filters=new ArrayList<String>();
+            if(!CrawlStore.str(task,"issn").isBlank()) filters.add("issn:"+task.get("issn"));
+            if(task.get("fromPublicationYear")!=null) filters.add("from-pub-date:"+task.get("fromPublicationYear"));
+            if(task.get("toPublicationYear")!=null) filters.add("until-pub-date:"+task.get("toPublicationYear"));
+            if(Set.of("JOURNAL","ISSUE").contains(direct.kind())) filters.add("type:journal-article");
+            if(direct.kind().equals("CONFERENCE")) filters.add("type:proceedings-article");
+            String query=direct.kind().equals("PAPER")?direct.paperTitle():direct.volume()+" "+direct.issue();
+            return URI.create(ENDPOINT+"/works?rows="+rowsFor(task)+"&cursor="+encode(CrawlStore.str(task,"nextCursor"))
+                +(filters.isEmpty()?"":"&filter="+encode(String.join(",",filters)))
+                +(direct.containerTitle().isBlank()?"":"&query.container-title="+encode(direct.containerTitle()))
+                +(query.isBlank()?"":"&query.bibliographic="+encode(query.strip()))+(mailto.isEmpty()?"":"&mailto="+encode(mailto)));
+        }
         String filter="from-index-date:"+task.get("fromDate")+",until-index-date:"+task.get("untilDate");
         if(!CrawlStore.str(task,"issn").isEmpty()) filter+=",issn:"+task.get("issn");
         if(task.get("fromPublicationYear")!=null) filter+=",from-pub-date:"+task.get("fromPublicationYear");
         if(task.get("toPublicationYear")!=null) filter+=",until-pub-date:"+task.get("toPublicationYear");
         String query=CrawlStore.str(task,"queryText");
-        return URI.create(ENDPOINT+"/works?filter="+encode(filter)+"&rows="+rowsFor(lease)+"&cursor="+encode(CrawlStore.str(task,"nextCursor"))
+        return URI.create(ENDPOINT+"/works?filter="+encode(filter)+"&rows="+rowsFor(task)+"&cursor="+encode(CrawlStore.str(task,"nextCursor"))
             +(query.isEmpty()?"":"&query="+encode(query))+(mailto.isEmpty()?"":"&mailto="+encode(mailto)));
     }
-    private static long rowsFor(CrawlStore.Lease lease) {return Math.min(CrawlStore.num(lease.task(),"pageSize"),CrawlStore.num(lease.task(),"maxRecords")-CrawlStore.num(lease.task(),"received"));}
+    private static long rowsFor(CrawlStore.Lease lease) {return rowsFor(lease.task());}
+    private static long rowsFor(Map<String,Object> task) {return Math.min(CrawlStore.num(task,"pageSize"),CrawlStore.num(task,"maxRecords")-CrawlStore.num(task,"received"));}
     CrawlPage fetch(CrawlStore.Lease lease) {
         URI uri=requestUri(lease);checkRobots(lease,uri.getRawPath());
         var cached=store.cached(uri.toString());var headers=headers();
@@ -49,9 +65,9 @@ public class CrossrefClient {
             if(!response.header("Content-Type").toLowerCase(Locale.ROOT).contains("json")) throw new CrawlFailure("NON_JSON","来源未返回 JSON，可能是登录页或访问条件页面",false);
             store.cache(lease,uri.toString(),response,Db.now()+86_400_000);
         }
-        return parse(lease,uri.toString(),body,response);
+        return parse(lease.task(),uri.toString(),body,response);
     }
-    private Map<String,String> headers() {
+    Map<String,String> headers() {
         var headers=new LinkedHashMap<String,String>();headers.put("Accept","application/json");
         headers.put("User-Agent","AcademicPlatform/0.3 (Crossref metadata adapter"+(mailto.isEmpty()?"":"; mailto:"+mailto)+")");return headers;
     }
@@ -67,7 +83,8 @@ public class CrossrefClient {
         } catch(NumberFormatException ignored) { }
         return response;
     }
-    private void requireSuccess(CrossrefTransport.Response response,CrawlStore.Lease lease) {
+    private void requireSuccess(CrossrefTransport.Response response,CrawlStore.Lease lease) {requireSuccess(response,lease.task());}
+    void requireSuccess(CrossrefTransport.Response response,Map<String,Object> task) {
         int status=response.status();
         String body=response.body().toLowerCase(Locale.ROOT);
         boolean html=response.header("Content-Type").toLowerCase(Locale.ROOT).contains("html")||body.stripLeading().startsWith("<html")||body.stripLeading().startsWith("<!doctype html");
@@ -75,8 +92,8 @@ public class CrossrefClient {
             throw new CrawlFailure("ACCESS_CHALLENGE","来源要求验证码或人机核验，需人工复核访问条件；不会绕过挑战",false);
         if(status==200) return;
         if(status==401||status==403||status==412||status>=300&&status<400) throw new CrawlFailure("ACCESS_RESTRICTED","来源拒绝访问或要求跳转，请管理员核查访问条件；不会绕过限制",false);
-        if((status==400||status==404)&&!CrawlStore.str(lease.task(),"doi").isEmpty()) throw new CrawlFailure("DOI_NOT_FOUND","来源未返回该 DOI，请核对标识",false);
-        if((status==400||status==404)&&!CrawlStore.str(lease.task(),"nextCursor").equals("*"))
+        if((status==400||status==404)&&!CrawlStore.str(task,"doi").isEmpty()) throw new CrawlFailure("DOI_NOT_FOUND","来源未返回该 DOI，请核对标识",false);
+        if((status==400||status==404)&&!CrawlStore.str(task,"nextCursor").equals("*"))
             throw new CrawlFailure("CURSOR_EXPIRED","游标可能已过期，将幂等重扫原固定窗口",true,0,true);
         boolean retry=status==408||status==429||status>=500;
         throw new CrawlFailure(status==429?"RATE_LIMITED":"HTTP_"+status,"来源返回 HTTP "+status,retry,retryAfter(response.header("Retry-After")),false);
@@ -129,30 +146,31 @@ public class CrossrefClient {
         }
         return allowed;
     }
-    private CrawlPage parse(CrawlStore.Lease lease,String url,String body,CrossrefTransport.Response response) {
+    CrawlPage parse(Map<String,Object> task,String url,String body,CrossrefTransport.Response response) {
         JsonNode root;
         try {root=json.readTree(body);} catch(RuntimeException e) {throw new CrawlFailure("INVALID_RESPONSE","来源 JSON 无法解析，未推进断点或水位",false);}
-        boolean single=!CrawlStore.str(lease.task(),"doi").isEmpty();
+        boolean single=!CrawlStore.str(task,"doi").isEmpty();
         if(root==null||!root.path("status").asText().equals("ok")||!root.path("message").isObject()) throw new CrawlFailure("INVALID_RESPONSE","缺少有效 Crossref 响应信封",false);
         if(!root.path("message-type").asText().equals(single?"work":"work-list")) throw new CrawlFailure("INVALID_RESPONSE","Crossref 响应类型与请求不一致",false);
         var message=root.path("message");var items=new ArrayList<JsonNode>();
         if(single) {
-            try {if(!CrawlStore.str(lease.task(),"doi").equals(ImportService.normalizeDoi(message.path("DOI").asText("")))) throw new IllegalArgumentException();}
+            try {if(!CrawlStore.str(task,"doi").equals(ImportService.normalizeDoi(message.path("DOI").asText("")))) throw new IllegalArgumentException();}
             catch(RuntimeException invalid) {throw new CrawlFailure("INVALID_RESPONSE","单条响应 DOI 与请求标识不一致",false);}
             items.add(message);
         }
         else {
             if(!message.path("items").isArray()||(!message.path("total-results").isIntegralNumber()||message.path("total-results").asLong()<0)) throw new CrawlFailure("INVALID_RESPONSE","列表缺少 items 或 total-results，不能视为有效空结果",false);
             message.path("items").forEach(items::add);
-            if(items.size()>rowsFor(lease)) throw new CrawlFailure("INVALID_RESPONSE","来源返回数量超过请求页大小",false);
+            if(items.size()>rowsFor(task)) throw new CrawlFailure("INVALID_RESPONSE","来源返回数量超过请求页大小",false);
         }
         var works=new ArrayList<ImportService.WorkInput>();var exclusions=new ArrayList<Map<String,Object>>();int index=0;
+        var direct=store.directScope(task);
         for(var item:items) {
-            try {works.add(map(item));}
+            try {var work=map(item);if(direct!=null&&!direct.matches(item,work,task)) throw new IllegalArgumentException("DIRECT_SCOPE_MISMATCH");works.add(work);}
             catch(RuntimeException e) {exclusions.add(Map.of("index",index,"doi",item.path("DOI").asText(""),"reason",Objects.toString(e.getMessage(),"INVALID_ITEM"),"checksum",AuthService.hash(item.toString())));}
             index++;
         }
-        boolean finished=single||items.size()<rowsFor(lease);String next=single?"":message.path("next-cursor").asText("");
+        boolean finished=single||items.size()<rowsFor(task);String next=single?"":message.path("next-cursor").asText("");
         if(!finished&&next.isBlank()) throw new CrawlFailure("INVALID_RESPONSE","非末页缺少可前进游标，不能报告完成",false);
         return new CrawlPage(url,body,response.status(),response.header("ETag"),response.header("Last-Modified"),items.size(),works,exclusions,next,finished);
     }
@@ -161,7 +179,7 @@ public class CrossrefClient {
         String type=item.path("type").asText("");
         if(!Set.of("journal-article","proceedings-article").contains(type)) throw new IllegalArgumentException("UNSUPPORTED_GENRE:"+type);
         String doi=ImportService.normalizeDoi(item.path("DOI").asText(""));if(doi==null) throw new IllegalArgumentException("MISSING_DOI");
-        if(doi.length()>200) throw new IllegalArgumentException("DOI_EXCEEDS_SOURCE_KEY_LIMIT");
+        if(doi.length()>300) throw new IllegalArgumentException("DOI_EXCEEDS_SOURCE_KEY_LIMIT");
         String title=cleanText(firstText(item.path("title")));
         if(title.isBlank()||title.length()>1000) throw new IllegalArgumentException("INVALID_TITLE");
         String normalized=title.toLowerCase(Locale.ROOT).replaceAll("<[^>]+>","").strip();

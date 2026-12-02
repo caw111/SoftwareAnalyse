@@ -18,7 +18,7 @@ public class CatalogService {
                         String dataset,String sort,int page,int size,long revision) {}
     Query query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
         q=q==null?"":q.strip().toLowerCase(Locale.ROOT);
-        if(q.length()>120||page<0||size<1||size>50||(long)page*size>10000) throw ApiException.bad("关键词最多 120 字，分页最多 50 条，深度不超过 10,000 条");
+        if(q.length()>500||page<0||size<1||size>50||(long)page*size>10000) throw ApiException.bad("关键词最多 500 字，分页最多 50 条，深度不超过 10,000 条");
         if(!Set.of("","PAPER","PATENT","PROJECT","AWARD").contains(type)||!Set.of("real","demo").contains(dataset)||!Set.of("relevance","year","citations","title").contains(sort)) throw ApiException.bad("类型、数据集或排序不受支持");
         SearchTerms.query(q);
         if((from!=null&&(from<1000||from>2200))||(to!=null&&(to<1000||to>2200))||(from!=null&&to!=null&&from>to)) throw ApiException.bad("年份范围不合法");

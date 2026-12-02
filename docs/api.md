@@ -26,6 +26,12 @@
 | POST `/api/portal-applications/{id}` | 本人 RESEARCHER | 带version修改草稿/待补充门户资料 |
 | POST `/api/outcome-applications` | RESEARCHER | 保存非论文补录草稿 |
 | POST `/api/outcome-applications/{id}` | 本人 RESEARCHER | 带version修改草稿/待补充补录资料 |
+| POST `/api/index-applications` | RESEARCHER | 保存四类型补采草稿 |
+| POST `/api/index-applications/{id}` | 本人 RESEARCHER | version及details修改草稿/待补充范围 |
+| POST `/api/index-applications/{id}/precheck` | 本人 RESEARCHER | version，显式重查本地及Crossref预览 |
+| GET `/api/index-applications/{id}` | 本人或ADMIN | 范围、预检查、审核及执行进度 |
+| GET `/api/index-applications/{id}/results` | 本人或ADMIN | page/size分页公开结果 |
+| POST `/api/index-applications/{id}/actions` | ADMIN | version/action/reason，停止、接续或候选确认 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
 | POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
@@ -42,7 +48,7 @@ GET /api/works?dataset=demo&type=PAPER&q=并发&from=2020&to=2026&scholar=S1&ins
 GET /api/works/{id}?revision=1
 ```
 
-条件包括 q（最多 120 字）、type、scholar、institution、field、from/to、sort=`relevance|year|citations|title`、page、size（1–50）、revision。默认 relevance：精确规范标识命中优先，其后按加权 TF 的 BM25 变体排序；拉丁词、中文二元组与独立单字按 AND 求交。空查询按最近内容版本排序。跨维度 AND；指定 scholar 时 institution 必须属于同一个人的贡献记录。排序最终以成果 ID 打破并列，未知年份/引用置后。排序公式、词规则、权重和局限见 [构件设计](design/component-design.md)。
+条件包括 q（最多 500 字）、type、scholar、institution、field、from/to、sort=`relevance|year|citations|title`、page、size（1–50）、revision。默认 relevance：精确规范标识命中优先，其后按加权 TF 的 BM25 变体排序；拉丁词、中文二元组与独立单字按 AND 求交。空查询按最近内容版本排序。跨维度 AND；指定 scholar 时 institution 必须属于同一个人的贡献记录。排序最终以成果 ID 打破并列，未知年份/引用置后。排序公式、词规则、权重和局限见 [构件设计](design/component-design.md)。
 
 不传 revision 时读取当前公开版本，后续分页/详情/统计继续携带该版本。成果、贡献、机构、领域和检索倒排按不可变内容修订及 `[revision, valid_to)` 有效区间查询；来源证据同时按接受状态与发布版本过滤。现阶段旧版本不回收，非法/未来版本返回 410。增量更新同一成果不会改变旧版详情、旧版排序和统计。
 
@@ -189,3 +195,15 @@ GET `/api/admin/crawl/tasks/{id}/pages/{page}`：
 首批冻结文档、成果及修订/倒排、页记录与断点同事务提交。后续页从已冻结文档恢复，不混用源站后来的版本。来源发布日期独立于fetchedAt，也不等同记录修订时间；本轮公告解析器sourceUpdatedAt为null，无可信更晚源时间的内容变化进入质量复核，不依据抓取时间覆盖主值。
 
 NSFC固定来源使用主机限定的PKIX信任配置，详见 [TLS说明](../backend/src/main/resources/tls/README.md)。TLS_VALIDATION_FAILED是不可自动/手动重试的来源失败；管理员应复核证书/运行时配置后创建新任务，不能用RETRY跳过验证。配置不修改全局信任库，源站主机名与标准证书校验继续生效。
+
+## 补采申请（V12）
+
+创建`{scope,evidence}`，scope含kind=PAPER/ISSUE/JOURNAL/CONFERENCE、doi、issn、paperTitle、containerTitle、year（可空）、volume、issue、sourceUrl、publisher、maxRecords（默认1000，1–10000）。可选文本传空字符串；单篇标题必填，无DOI须按标题核对；期刊/会议需ISSN或容器；期次必须单年度+卷+期。编辑为`{version,details:{scope,evidence}}`，仅本人草稿/待补充可改。
+
+SUBMIT会先做无锁外部预检查，再在版本/状态校验下提交；预检查可显式POST `/index-applications/{id}/precheck`。返回FOUND、AMBIGUOUS、NO_DATA、NO_MATCH_IN_PREVIEW或UNAVAILABLE，预览不等于完整扫描/审核或公开收录。预检查6秒超时，错误不阻止人工核验；默认生产开启，可用CRAWL_PRECHECK_ENABLED关闭，CI关闭外网检查。
+
+管理员APPROVE自动建并启动有界定向任务；NO_DATA为有依据的终态人工结论，可重新申请。与审核版本独立的processingVersion用于`/index-applications/{id}/actions`：`{version,action,reason,workId,maxRecords}`，action=STOP/RETRY/SELECT_RESULT。RETRY对已结束任务建立同范围关联任务并接续游标；最多3次人工接续。SELECT_RESULT仅用于无DOI单篇、结束后的实际公开候选，必须说明依据。通用crawl动作不允许绕过关联申请控制。
+
+详情返回claimState/claimVersion、scope、precheck、processingState、processingVersion、tasks摘要、resultCount及前50条results。完整结果GET `/results?page=0&size=20`，size1–100；两接口均仅本人或管理员。执行状态明确区分WAITING/RUNNING/RETRYING/COMPLETED/NO_DATA/FAILED/STOPPED/PARTIAL/REVIEW_REQUIRED/NEEDS_SELECTION，不将APPROVED等同收录成功。预算耗尽、来源错误和冲突不标全部完成。未确认多候选保持待核对。
+
+DOI/来源键最大300字符，公开检索关键词上限相应提高为500字符以便精确查找长DOI；词项预算仍受40个限制。详细范围及证据见[补采验证](verification/index-requests-2026-12-02.md)。

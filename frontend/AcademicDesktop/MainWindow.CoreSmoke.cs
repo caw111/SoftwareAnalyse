@@ -216,7 +216,43 @@ public partial class MainWindow
                 AssertSmoke((await owner.Get("api/me/outcomes")).Items().Count() == 0, "补录发布意外确认了个人贡献。");
                 publishedWorks.Add(workId); checks.Add("supplement-native-publish-" + kind);
             }
-            report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
+            var indexClaims = new JsonArray();
+            foreach (string kind in new[] { "PAPER", "ISSUE", "JOURNAL", "CONFERENCE" })
+            {
+                api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(6); await LoadMine();
+                string paper = "补采界面合成论文" + suffix[..8], venue = "合成来源" + kind + suffix[..8];
+                await CoreFillRequest("论文补采申请", editor =>
+                {
+                    CoreControls<ComboBox>(editor).Single().SelectedValue = kind;
+                    var boxes = CoreControls<TextBox>(editor).Where(item => System.Windows.Automation.AutomationProperties.GetName(item) != "").ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
+                    boxes["论文标题（单篇必填）"].Text = paper;
+                    boxes["期刊 / 会议名称（期刊可用ISSN代替）"].Text = venue;
+                    boxes["出版年度（期次必填，其余可空）"].Text = "2010";
+                    if (kind == "ISSUE") { boxes["卷（期次必填）"].Text = "13"; boxes["期（期次必填）"].Text = "2"; }
+                    boxes["源站页面 *（http:// 或 https://）"].Text = "https://example.org/index-scope/" + suffix;
+                    boxes["申请说明与依据 *（仅本人和审核员可见）"].Text = "合成范围，仅用于本地表单、审核建任务和进度验收，未宣称来源有此记录。";
+                    boxes["本次原始记录预算（1–10000，到量未扫描完会标记部分完成）"].Text = "5";
+                }, output, "core-index-" + kind, screenshots);
+                var index = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Data.Text("kind") == "INDEX" && item.Data.Text("state") == "DRAFT");
+                MyClaims.SelectedItem = index; await CoreClick(ResubmitClaim);
+                AssertSmoke((await owner.Get("api/claims/" + index.Id)).Text("state") == "PENDING_REVIEW", "补采提交未完成：" + BannerText.Text);
+                api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8); await LoadAdmin();
+                busy = false; ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().Single(item => item.Id == index.Id);
+                DateTime limit = DateTime.UtcNow.AddSeconds(20); while (busy) { if (DateTime.UtcNow > limit) throw new TimeoutException("补采审核资料没有加载。"); await Task.Delay(100); } busy = true;
+                AssertSmoke(ReviewIndexProgress.Visibility == Visibility.Visible && ReviewEvidence.Text.Contains(venue), "补采审核入口或范围未显示。");
+                await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "领取审核")));
+                ReviewReason.Text = "合成范围，核对类型和出版年度；批准仅建待采集任务。";
+                await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "通过")));
+                var state = await owner.Get("api/index-applications/" + index.Id);
+                AssertSmoke(state.Text("processingState") == "WAITING" && state["tasks"]!.Items().Count() == 1, "补采批准未建立唯一待执行任务。");
+                await CoreInspectIndexProgress(index.Id, output, "core-index-progress-" + kind, screenshots, true);
+                AssertSmoke((await owner.Get("api/index-applications/" + index.Id)).Text("processingState") == "STOPPED", "桌面停止补采没有生效。");
+                api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(6); await LoadMine();
+                MyClaims.SelectedItem = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Id == index.Id);
+                await CoreInspectIndexProgress(index.Id, output, "core-index-owner-" + kind, screenshots, false);
+                indexClaims.Add(index.Id); checks.Add("index-native-apply-review-progress-" + kind);
+            }
+            report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
         finally
@@ -225,5 +261,43 @@ public partial class MainWindow
             try { if (reviewer.Token != null) await reviewer.Post("api/auth/logout", new { }); } catch { }
             await File.WriteAllTextAsync(output, report.ToJsonString()); busy = false; Close();
         }
+    }
+    private async Task CoreInspectIndexProgress(string id, string output, string picture, JsonObject screenshots, bool admin)
+    {
+        Exception? failure = null; bool stopped = false, seen = false; DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "补采申请与进度" && item.IsVisible && item.IsLoaded);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("补采进度操作超时：" + id); viewer?.Close(); timer.Stop(); return; }
+            if (viewer == null) return;
+            try
+            {
+                var root = (Grid)viewer.Content; if (!root.IsEnabled) return;
+                var heading = root.Children.OfType<TextBlock>().First();
+                var buttons = CoreControls<Button>(viewer).ToList();
+                if (admin && !stopped)
+                {
+                    AssertSmoke(heading.Text.Contains("待采集"), "管理员进度没有显示待采集。");
+                    CoreControls<TextBox>(viewer).Single(item => !item.IsReadOnly && item.MaxLength == 2000).Text = "合成范围验收后停止，避免请求真实不存在的内容。";
+                    var stop = buttons.Single(item => Equals(item.Content, "停止采集")); AssertSmoke(stop.IsEnabled, "停止按钮不可用。");
+                    stopped = true; stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
+                }
+                if (admin && !heading.Text.Contains("已停止")) return;
+                if (!admin)
+                {
+                    AssertSmoke(heading.Text.Contains("已停止"), "申请人进度没有更新停止状态。");
+                    AssertSmoke(buttons.Where(item => Equals(item.Content, "停止采集") || Equals(item.Content, "接续 / 重试")).All(item => !item.IsVisible), "普通申请人看到了管理员控制按钮。");
+                }
+                CoreControls<TabControl>(viewer).Single().SelectedIndex = 1; viewer.UpdateLayout();
+                AssertSmoke(CoreControls<TextBox>(viewer).Single(item => item.IsReadOnly && item.AcceptsReturn).Text.Contains("2010"), "补采范围和历史执行信息未显示。");
+                CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, picture + ".png")); screenshots[picture] = picture + ".png";
+                seen = true; viewer.Close(); timer.Stop();
+            }
+            catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        timer.Start();
+        try { await CoreClick(admin ? ReviewIndexProgress : InspectIndexRequest); } finally { timer.Stop(); }
+        if (failure != null) throw failure; AssertSmoke(seen, "补采进度未完成验收。");
     }
 }

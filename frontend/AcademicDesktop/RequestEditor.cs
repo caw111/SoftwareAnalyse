@@ -40,6 +40,7 @@ internal sealed class RequestEditor : Window
     public TextBox TextField(string title, string value, int maxLength, bool editable, bool multiline = false)
     {
         var input = new TextBox { Text = value, MaxLength = maxLength, IsReadOnly = !editable, Height = multiline ? 90 : 36,
+            VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
             AcceptsReturn = multiline, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         AddField(title, input); return input;
     }

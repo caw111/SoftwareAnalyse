@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class WorkflowController {
-    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;
-    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;}
+    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;final IndexRequestService indexes;
+    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals,IndexRequestService indexes) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;this.indexes=indexes;}
     @PostMapping("/institution-applications") Object institutionApplication(HttpServletRequest r,@Valid @RequestBody InstitutionService.Details input) {
         return institutions.create(input,auth.require(r));
     }
@@ -50,7 +50,10 @@ public class WorkflowController {
     }
     @GetMapping("/claims/{id}") Object detail(HttpServletRequest r,@PathVariable String id) {return claims.detail(id,auth.require(r));}
     @PostMapping("/claims") Object create(HttpServletRequest r,@Valid @RequestBody ClaimService.Create input) {return claims.create(input,auth.require(r));}
-    @PostMapping("/claims/{id}/actions") Object action(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody ClaimService.Action input) {return claims.action(id,input,auth.require(r));}
+    @PostMapping("/claims/{id}/actions") Object action(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody ClaimService.Action input) {
+        var actor=auth.require(r);if(input.action().equals("SUBMIT")) indexes.prepareSubmission(id,input.version(),actor);
+        return claims.action(id,input,actor);
+    }
     @GetMapping("/me/outcomes") Object outcomes(HttpServletRequest r) {return claims.myOutcomes(auth.require(r));}
     @PostMapping("/me/outcomes/{id}/annotation") Object annotation(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody ClaimService.Annotation input) {
         return claims.annotate(id,input,auth.require(r));

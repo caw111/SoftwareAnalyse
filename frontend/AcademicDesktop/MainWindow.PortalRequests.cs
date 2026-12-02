@@ -62,16 +62,16 @@ public partial class MainWindow
         var buttons = new WrapPanel(); DockPanel.SetDock(buttons, Dock.Top); panel.Children.Add(buttons);
         var previous = new Button { Content = "查看前次申请" }; var original = new Button { Content = "返回当前申请" };
         buttons.Children.Add(previous); buttons.Children.Add(original);
-        var text = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var text = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top };
         panel.Children.Add(text); dialog.Content = panel;
         void Fill()
         {
             previous.IsEnabled = current.Text("predecessorId") != "";
-            string events = string.Join("\n", current["events"]!.Items().Select(item => $"版本 {item.Number("version")} · {Labels.State(item.Text("beforeState"))} → {Labels.State(item.Text("afterState"))} · {item.Text("reason")} · {DisplayTime(item, "createdAt")}"));
+            string events = string.Join("\n", current["events"]!.Items().Select(item => $"版本 {item.Number("version")} · {Labels.State(item.Text("beforeState"))} → {Labels.State(item.Text("afterState"))} · {item.Text("reason")} · 操作者 {item.Text("actorName", "旧记录操作者未知")}（{item.Text("actorId")}） · {DisplayTime(item, "createdAt")}"));
             var labels = new Dictionary<string, string> { ["name"] = "名称", ["institutionId"] = "机构ID", ["englishName"] = "英文名", ["country"] = "国家/地区", ["website"] = "官网", ["emailDomain"] = "邮箱域名", ["rorId"] = "ROR", ["bio"] = "简介", ["sourceUrl"] = "来源", ["orcid"] = "ORCID", ["simulated"] = "模拟资料" };
             string materials = string.Join("\n\n", current["materials"]!.Items().Select(item =>
-                $"材料版本 {item.Number("materialVersion")} · {DisplayTime(item, "createdAt")}\n{item.Text("evidence")}\n" + (item["details"] is JsonObject details ? string.Join("\n", details.Where(pair => labels.ContainsKey(pair.Key)).Select(pair => labels[pair.Key] + "：" + pair.Value)) + (details["work"] is JsonNode materialWork ? WorkSummary(materialWork) : "") : "")));
-            text.Text = $"{current.Text("id")}\n{Labels.Kind(current.Text("kind"))} · {Labels.State(current.Text("state"))}\n前次申请：{current.Text("predecessorId", "无")}\n\n状态历史：\n{events}\n\n材料快照：\n{materials}\n\n既有审计记录：\n" + string.Join("\n", current["history"]!.Items().Select(item => $"{Labels.State(item.Text("beforeState"))} → {Labels.State(item.Text("afterState"))} · {item.Text("reason")}"));
+                $"材料版本 {item.Number("materialVersion")} · {DisplayTime(item, "createdAt")}\n{item.Text("evidence")}\n" + (item["details"] is JsonObject details ? string.Join("\n", details.Where(pair => labels.ContainsKey(pair.Key)).Select(pair => labels[pair.Key] + "：" + pair.Value)) + (details["work"] is JsonNode materialWork ? WorkSummary(materialWork) : "") + (details["scope"] is JsonNode materialScope ? IndexScopeSummary(materialScope) : "") : "")));
+            text.Text = $"{current.Text("id")}\n{Labels.Kind(current.Text("kind"))} · {Labels.State(current.Text("state"))}\n前次申请：{current.Text("predecessorId", "无")}\n{(current.Flag("legacyMaterialSnapshot") ? "旧申请升级时仅保留已有材料快照；此前遗失的原文无法补回，以下保留可用审计。" : "")}\n状态历史：\n{events}\n\n材料快照：\n{materials}\n\n既有审计记录：\n" + string.Join("\n", current["history"]!.Items().Select(item => $"{Labels.State(item.Text("beforeState"))} → {Labels.State(item.Text("afterState"))} · {item.Text("reason")}"));
         }
         async Task Fetch(string id)
         {

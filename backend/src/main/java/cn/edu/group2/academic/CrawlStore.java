@@ -2,6 +2,7 @@ package cn.edu.group2.academic;
 
 import java.time.*;
 import java.util.*;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,7 +16,11 @@ public class CrawlStore {
     public record Create(@NotBlank String sourceId,@Size(max=9) String issn,@Size(max=200) String query,
         @Size(max=300) String doi,String fromDate,String untilDate,@Min(1) @Max(100) int pageSize,
         @Min(1) @Max(100) int maxPages,String parentTaskId,String mode,@Min(1) @Max(10000) Integer maxRecords,
-        @Min(1000) @Max(2200) Integer fromPublicationYear,@Min(1000) @Max(2200) Integer toPublicationYear,@Size(max=80) String batchId) {
+        @Min(1000) @Max(2200) Integer fromPublicationYear,@Min(1000) @Max(2200) Integer toPublicationYear,@Size(max=80) String batchId,@Valid CrossrefScope directScope) {
+        public Create(String sourceId,String issn,String query,String doi,String fromDate,String untilDate,int pageSize,int maxPages,
+            String parentTaskId,String mode,Integer maxRecords,Integer fromPublicationYear,Integer toPublicationYear,String batchId) {
+            this(sourceId,issn,query,doi,fromDate,untilDate,pageSize,maxPages,parentTaskId,mode,maxRecords,fromPublicationYear,toPublicationYear,batchId,null);
+        }
         public Create(String sourceId,String issn,String query,String doi,String fromDate,String untilDate,int pageSize,int maxPages,
             String parentTaskId,String mode,Integer maxRecords,Integer fromPublicationYear,Integer toPublicationYear) {
             this(sourceId,issn,query,doi,fromDate,untilDate,pageSize,maxPages,parentTaskId,mode,maxRecords,fromPublicationYear,toPublicationYear,null);
@@ -56,11 +61,16 @@ public class CrawlStore {
         String issn=blank(input.issn()).toUpperCase(Locale.ROOT),query=blank(input.query()),doi=blank(input.doi());
         if(!issn.isEmpty()&&!issn.matches("[0-9]{4}-[0-9]{3}[0-9X]")) throw ApiException.bad("ISSN 格式不正确");
         if(!doi.isEmpty()) {doi=ImportService.normalizeDoi(doi);if(!issn.isEmpty()||!query.isEmpty()) throw ApiException.bad("DOI 定向采集不能同时设置 ISSN 或关键词");}
-        if(!registered&&doi.isEmpty()&&issn.isEmpty()&&query.isEmpty()) throw ApiException.bad("请指定 ISSN、关键词或单条 DOI，避免无范围采集");
+        if(!registered&&doi.isEmpty()&&issn.isEmpty()&&query.isEmpty()&&input.directScope()==null) throw ApiException.bad("请指定 ISSN、关键词或单条 DOI，避免无范围采集");
         if(input.pageSize()<1||input.pageSize()>100||input.maxPages()<1||input.maxPages()>100) throw ApiException.bad("每页条数和页预算应为 1–100");
         String mode=blank(input.mode()).isEmpty()?"BOUNDED":input.mode();
         int maxRecords=input.maxRecords()==null?input.pageSize()*input.maxPages():input.maxRecords();
         if(!Set.of("BOUNDED","INCREMENTAL").contains(mode)||maxRecords<1||maxRecords>10000) throw ApiException.bad("采集模式或原始记录预算不合法");
+        var direct=input.directScope();
+        if(direct!=null) {
+            if(registered||!mode.equals("BOUNDED")) throw ApiException.bad("定向补采只支持Crossref有界任务，不推进增量水位");
+            direct.validate(issn,doi,input.fromPublicationYear(),input.toPublicationYear());
+        }
         if(input.fromPublicationYear()!=null&&input.toPublicationYear()!=null&&input.fromPublicationYear()>input.toPublicationYear()) throw ApiException.bad("出版起始年不能晚于终止年");
         if(!doi.isEmpty()&&(input.fromPublicationYear()!=null||input.toPublicationYear()!=null)) throw ApiException.bad("单条 DOI 模式不使用出版年筛选");
         String from,to;
@@ -73,8 +83,8 @@ public class CrawlStore {
         } else {
             if(!batch.isEmpty()) throw ApiException.bad("Crossref 不使用公告批次");
             try {
-                LocalDate first=LocalDate.parse(doi.isEmpty()?input.fromDate():LocalDate.now(ZoneOffset.UTC).toString());
-                LocalDate last=LocalDate.parse(doi.isEmpty()?input.untilDate():first.toString());
+                LocalDate first=LocalDate.parse(doi.isEmpty()&&direct==null?input.fromDate():LocalDate.now(ZoneOffset.UTC).toString());
+                LocalDate last=LocalDate.parse(doi.isEmpty()&&direct==null?input.untilDate():first.toString());
                 if(first.isAfter(last)||first.plusDays(30).isBefore(last)||last.isAfter(LocalDate.now(ZoneOffset.UTC))) throw ApiException.bad("采集窗口须为过去或当前日期内的 1–31 天");
                 from=first.toString();to=last.toString();
             } catch(DateTimeException|NullPointerException e) {throw ApiException.bad("固定窗口日期须为 YYYY-MM-DD");}
@@ -89,9 +99,20 @@ public class CrawlStore {
             INSERT INTO crawl_task(id,source_id,created_by,parent_task_id,scope_key,issn,query_text,doi,from_date,until_date,page_size,max_pages,mode,max_records,from_publication_year,to_publication_year,state,runnable,next_cursor,source_config_version,created_at,updated_at,batch_id)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,'*',?,?,?,?)
             """,id,input.sourceId(),actor.id(),parent.isEmpty()?null:parent,scope,issn,query,doi,from.toString(),to.toString(),input.pageSize(),input.maxPages(),mode,maxRecords,input.fromPublicationYear(),input.toPublicationYear(),runnable,source.get("configVersion"),now,now,registered?batch:null);
+        if(direct!=null) {
+            String directJson=json.writeValueAsString(direct),directKey=AuthService.hash("direct\n"+scope+"\n"+directJson);
+            String cursor="*";
+            if(!parent.isEmpty()) {
+                var old=db.one("SELECT scope_key,next_cursor,committed_pages FROM crawl_task WHERE id=?",parent);
+                if(!directKey.equals(old.get("scopeKey"))) throw ApiException.bad("接续任务必须保留相同定向范围");
+                if(num(old,"committedPages")>0&&!str(old,"nextCursor").isBlank()) cursor=str(old,"nextCursor");
+            }
+            db.update("UPDATE crawl_task SET direct_scope_json=?,scope_key=?,next_cursor=? WHERE id=?",directJson,directKey,cursor,id);
+        }
         var result=db.one("SELECT * FROM crawl_task WHERE id=?",id);event(result,"CREATE","PENDING",runnable?"定时计划创建有界任务":"管理员创建任务，等待明确启动");
         return result;
     }
+    CrossrefScope directScope(Map<String,Object> task) {String value=str(task,"directScopeJson");return value.isBlank()||value.equals("{}")?null:json.readValue(value,CrossrefScope.class);}
     public List<Map<String,Object>> sources() {var rows=db.rows("SELECT id,name,enabled,config_version,min_interval_ms,next_request_at,schedule_enabled,schedule_every_minutes,schedule_issn,schedule_page_size,schedule_max_pages,schedule_lookback_days,next_schedule_at FROM crawl_source ORDER BY id");rows.forEach(CrawlSourceCatalog::describe);return rows;}
     public Object checkpoints() {return db.rows("SELECT * FROM crawl_checkpoint ORDER BY source_id,scope_key");}
     public Object list(int page,int size) {
@@ -128,6 +149,17 @@ public class CrawlStore {
     }
     @Transactional
     public Object action(String id,Action input,AuthService.Actor actor) {
+        actor.admin();
+        if(db.count("SELECT COUNT(*) FROM index_task_link WHERE task_id=?",id)>0) throw ApiException.bad("关联补采任务请在对应申请的进度窗口中处理");
+        return actionInternal(id,input,actor);
+    }
+    @Transactional
+    public Object indexAction(String id,Action input,AuthService.Actor actor,String claimId) {
+        actor.admin();
+        if(db.count("SELECT COUNT(*) FROM index_task_link WHERE task_id=? AND claim_id=?",id,claimId)!=1) throw ApiException.forbidden();
+        return actionInternal(id,input,actor);
+    }
+    private Object actionInternal(String id,Action input,AuthService.Actor actor) {
         actor.admin();var task=taskLock(id);String state=str(task,"state");
         if(num(task,"version")!=input.version()) throw ApiException.conflict("采集任务已变化，请刷新");
         var definition=CrawlSourceCatalog.source(str(task,"sourceId"));
@@ -219,6 +251,9 @@ public class CrawlStore {
     @Transactional
     public void cache(Lease lease,String url,CrossrefTransport.Response response,long expires) {
         var source=sourceLock(lease.sourceId());var task=taskLock(lease.id());if(!valid(lease,source,task)||flag(task,"stopRequested")||!CrawlSourceCatalog.source(lease.sourceId()).available()) return;
+        writeCache(url,response,expires);
+    }
+    private void writeCache(String url,CrossrefTransport.Response response,long expires) {
         String key=AuthService.hash(url);db.update("DELETE FROM crawl_http_cache WHERE url_hash=?",key);
         String control=response.header("Cache-Control").toLowerCase(Locale.ROOT);
         if(control.contains("no-store")) return;
@@ -233,6 +268,35 @@ public class CrawlStore {
         }
         if(db.count("SELECT COUNT(*) FROM crawl_http_cache")>=64) db.update("DELETE FROM crawl_http_cache WHERE url_hash IN (SELECT url_hash FROM crawl_http_cache ORDER BY stored_at LIMIT 1)");
         db.update("INSERT INTO crawl_http_cache VALUES(?,?,?,?,?,?,?)",key,url,response.body(),etag,modified,expires,Db.now());
+    }
+    @Transactional
+    public String acquireProbe() {
+        var source=sourceLock("crossref");
+        if(!flag(source,"enabled")) throw new CrawlFailure("SOURCE_DISABLED","Crossref来源已停用，预检查暂不可用",false);
+        if(num(source,"leaseUntil")>Db.now()) throw new CrawlFailure("SOURCE_BUSY","来源正在执行其他任务，保留申请供人工审核",true);
+        String token=Db.id();db.update("UPDATE crawl_source SET lease_token=?,lease_until=? WHERE id='crossref'",token,Db.now()+30_000);return token;
+    }
+    private Map<String,Object> probeLock(String token) {
+        var source=sourceLock("crossref");
+        if(!token.equals(source.get("leaseToken"))||num(source,"leaseUntil")<=Db.now()||!flag(source,"enabled")) throw new CrawlFailure("SOURCE_BUSY","预检查来源占用已失效",true);
+        return source;
+    }
+    @Transactional
+    public long reserveProbeRequest(String token) {
+        var source=probeLock(token);long now=Db.now(),start=Math.max(now,num(source,"nextRequestAt"));
+        if(start-now>2000) throw new CrawlFailure("SOURCE_WAIT","来源要求等待，外部预检查暂不可用",true);
+        db.update("UPDATE crawl_source SET next_request_at=? WHERE id='crossref'",start+num(source,"minIntervalMs"));return start-now;
+    }
+    @Transactional
+    public void cacheProbe(String token,String url,CrossrefTransport.Response response,long expires) {probeLock(token);writeCache(url,response,expires);}
+    @Transactional
+    public void probeRate(String token,long until) {
+        var source=probeLock(token);db.update("UPDATE crawl_source SET next_request_at=? WHERE id='crossref'",Math.max(num(source,"nextRequestAt"),until));
+    }
+    @Transactional
+    public void releaseProbe(String token) {
+        var source=sourceLock("crossref");
+        if(token.equals(source.get("leaseToken"))) db.update("UPDATE crawl_source SET lease_token=NULL,lease_until=NULL WHERE id='crossref'");
     }
     @Transactional
     public void advertisedRate(Lease lease,long interval) {
@@ -269,8 +333,8 @@ public class CrawlStore {
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,lease.id(),number,lease.attempt(),page.url(),pageRaw,AuthService.hash(page.raw()),page.status(),page.etag().length()<=1000?page.etag():null,page.lastModified().length()<=200?page.lastModified():null,json.writeValueAsString(page.exclusions()),imported.get("id"),imported.get("revision"),page.received(),page.works().size(),page.exclusions().size(),Db.now());
         db.update("""
-            UPDATE crawl_task SET next_cursor=?,committed_pages=committed_pages+1,received=received+?,inserted=inserted+?,updated=updated+?,unchanged=unchanged+?,excluded=excluded+?,conflicts=conflicts+?,publication_revision=COALESCE(?,publication_revision),error_code='',error_message='' WHERE id=?
-            """,page.nextCursor(),page.received(),num(imported,"inserted"),num(imported,"updated"),num(imported,"unchanged"),page.exclusions().size(),num(imported,"conflicts"),imported.get("revision"),lease.id());
+            UPDATE crawl_task SET next_cursor=?,committed_pages=committed_pages+1,received=received+?,inserted=inserted+?,updated=updated+?,unchanged=unchanged+?,excluded=excluded+?,invalid_excluded=invalid_excluded+?,conflicts=conflicts+?,publication_revision=COALESCE(?,publication_revision),error_code='',error_message='' WHERE id=?
+            """,page.nextCursor(),page.received(),num(imported,"inserted"),num(imported,"updated"),num(imported,"unchanged"),page.exclusions().size(),page.exclusions().stream().filter(e->{String reason=Objects.toString(e.get("reason"),"");return !reason.startsWith("DIRECT_SCOPE_MISMATCH")&&!reason.startsWith("UNSUPPORTED_GENRE")&&!reason.equals("NON_RESEARCH_FRONT_MATTER");}).count(),num(imported,"conflicts"),imported.get("revision"),lease.id());
         boolean limited=num(task,"received")+page.received()>=num(task,"maxRecords")||number>=num(task,"maxPages");
         if(page.finished()||limited&&str(task,"mode").equals("BOUNDED")) {
             String completion=page.finished()?"SOURCE_EXHAUSTED":"LIMIT_REACHED";

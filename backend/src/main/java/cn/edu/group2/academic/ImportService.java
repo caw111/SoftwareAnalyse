@@ -28,7 +28,7 @@ public class ImportService {
         @Size(max=80) String identifierType,@Size(max=200) String authority,
         @Size(max=16000) String abstractText,@Size(max=300) String venue,@PositiveOrZero Integer citationCount,
         @Size(max=200) String citationSource,@Size(max=20) String oaStatus,boolean simulated,
-        @NotBlank @Size(max=200) String sourceKey,@NotBlank @Size(max=2000) String sourceUrl,
+        @NotBlank @Size(max=300) String sourceKey,@NotBlank @Size(max=2000) String sourceUrl,
         @NotNull @Size(max=40) List<@NotNull @Valid Contributor> contributors,
         @NotNull @Size(max=20) List<@NotBlank @Size(max=80) String> institutionIds,
         @NotNull @Size(max=20) List<@NotBlank @Size(max=100) String> fields,
