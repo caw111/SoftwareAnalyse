@@ -35,21 +35,24 @@ public partial class MainWindow
         var previous = SecondaryButton("上一页"); var next = SecondaryButton("下一页"); var pageInfo = Text("", 12); toolbar.Children.Add(previous); toolbar.Children.Add(pageInfo); toolbar.Children.Add(next);
         var body = new Grid(); body.RowDefinitions.Add(new RowDefinition()); body.RowDefinitions.Add(new RowDefinition()); Grid.SetRow(body, 1); root.Children.Add(body);
         var rows = new DataGrid { Margin = new Thickness(0, 8, 0, 8) };
-        rows.Columns.Add(new DataGridTextColumn { Header = "受理编号", Binding = new Binding("Id"), Width = 235 }); rows.Columns.Add(new DataGridTextColumn { Header = "目标", Binding = new Binding("Target"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) }); rows.Columns.Add(new DataGridTextColumn { Header = "状态", Binding = new Binding("State"), Width = 90 }); body.Children.Add(rows);
+        rows.Columns.Add(new DataGridTextColumn { Header = "受理编号", Binding = new Binding("Id"), Width = 285 }); rows.Columns.Add(new DataGridTextColumn { Header = "目标", Binding = new Binding("Target"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) }); rows.Columns.Add(new DataGridTextColumn { Header = "状态", Binding = new Binding("State"), Width = 90 }); body.Children.Add(rows);
         var detail = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }; Grid.SetRow(detail, 1); body.Children.Add(detail);
         var bottom = new StackPanel { Margin = new Thickness(0, 10, 0, 0) }; Grid.SetRow(bottom, 2); root.Children.Add(bottom);
-        var lookup = new WrapPanel(); bottom.Children.Add(Text("匿名查询：填写此前保存的受理编号与查询凭据；登录用户也可直接选择自己的列表记录。", 12)); bottom.Children.Add(lookup);
-        var id = new TextBox { Width = 250, MaxLength = 36, ToolTip = "受理编号" }; var receipt = new PasswordBox { Width = 260, MaxLength = 64, ToolTip = "查询凭据" }; var find = new Button { Content = "凭据查询" }; lookup.Children.Add(id); lookup.Children.Add(receipt); lookup.Children.Add(find);
-        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Visibility = IsAdmin ? Visibility.Visible : Visibility.Collapsed }; bottom.Children.Add(controls);
-        var reason = new TextBox { Width = 330, Height = 48, MaxLength = 2000, TextWrapping = TextWrapping.Wrap, ToolTip = "处理依据" }; bottom.Children.Add(reason);
+        var lookup = new WrapPanel { Visibility = IsAdmin ? Visibility.Collapsed : Visibility.Visible }; var lookupLabel = Text("受理编号 / 查询凭据：匿名用户填写保存的信息；登录用户也可选择本人列表记录。", 12); lookupLabel.Visibility = lookup.Visibility; bottom.Children.Add(lookupLabel); bottom.Children.Add(lookup);
+        var id = new TextBox { Width = 300, MaxLength = 36, ToolTip = "受理编号" }; var receipt = new PasswordBox { Width = 260, MaxLength = 64, ToolTip = "查询凭据" }; var find = new Button { Content = "凭据查询" }; lookup.Children.Add(id); lookup.Children.Add(receipt); lookup.Children.Add(find);
+        var controls = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Visibility = IsAdmin ? Visibility.Visible : Visibility.Collapsed };
+        var reasonLabel = Text("处理依据（终审或要求补充时必填）", 12); reasonLabel.Visibility = controls.Visibility; bottom.Children.Add(reasonLabel);
+        var reason = new TextBox { Height = 48, MaxLength = 2000, TextWrapping = TextWrapping.Wrap, ToolTip = "处理依据", Visibility = controls.Visibility }; bottom.Children.Add(reason);
+        var changeLabel = Text("相关公开修订编号（可空，必须属于此反馈成果）", 12); changeLabel.Visibility = controls.Visibility; bottom.Children.Add(changeLabel);
         var change = new TextBox { Width = 280, MaxLength = 36, ToolTip = "相关公开修订编号（可空）", HorizontalAlignment = HorizontalAlignment.Left, Visibility = IsAdmin ? Visibility.Visible : Visibility.Collapsed }; bottom.Children.Add(change);
+        bottom.Children.Add(controls);
         var supplement = SecondaryButton("补充反馈材料"); bottom.Children.Add(supplement);
         var message = Text("", 12, false, "#A54B35"); bottom.Children.Add(message); viewer.Content = root;
         JsonNode? selected = null; int page = 0; bool running = false, newAfterClose = false;
         void Fill(JsonNode data)
         {
             selected = data; id.Text = data.Text("id");
-            detail.Text = $"{FeedbackState(data.Text("state"))} · 版本 {data.Number("version")}\n目标：{data.Text("targetKind")} / {data.Text("targetId")}\n{data.Text("description")}\n证据：{data.Text("evidenceUrl")}\n处理意见：{data.Text("reason")}\n相关修订：{data.Text("relatedChangeId")}\n\n历次材料：\n" + string.Join("\n\n", data["materials"]!.Items().Select(item => $"版本 {item.Number("version")} · {DisplayTime(item, "createdAt")}\n{item.Text("description")}\n{item.Text("evidenceUrl")}")) + "\n\n状态历史：\n" + string.Join("\n", data["history"]!.Items().Select(item => $"{FeedbackState(item.Text("beforeState"))} → {FeedbackState(item.Text("afterState"))} · {item.Text("reason")} · {item.Text("actorName", "匿名提交或旧记录")}"));
+            detail.Text = $"{FeedbackState(data.Text("state"))} · 版本 {data.Number("version")}\n目标：{(data.Text("targetKind") == "WORK" ? "成果" : "学者门户")} / {data.Text("targetId")}\n{data.Text("description")}\n证据：{data.Text("evidenceUrl")}\n处理意见：{data.Text("reason")}\n相关修订：{data.Text("relatedChangeId")}\n\n历次材料：\n" + string.Join("\n\n", data["materials"]!.Items().Select(item => $"版本 {item.Number("version")} · {DisplayTime(item, "createdAt")}\n{item.Text("description")}\n{item.Text("evidenceUrl")}")) + "\n\n状态历史：\n" + string.Join("\n", data["history"]!.Items().Select(item => $"{FeedbackState(item.Text("beforeState"))} → {FeedbackState(item.Text("afterState"))} · {item.Text("reason")} · {item.Text("actorName", "匿名提交或旧记录")}"));
             supplement.Visibility = !IsAdmin && data.Text("state") == "NEED_MORE_INFO" ? Visibility.Visible : Visibility.Collapsed;
         }
         async Task Refresh()

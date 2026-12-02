@@ -108,7 +108,7 @@ public partial class MainWindow
     {
         string people = work["contributors"] is JsonArray contributors ? string.Join("\n", contributors.Items().Select(item => $"{item.Text("name")} · {Labels.Role(item.Text("role"))} · 人员ID {item.Text("scholarId")} · 发生时机构 {item.Text("institutionId")}")) : "";
         string extra = work["details"] is JsonObject details ? string.Join("\n", details.Where(pair => SupplementFields.ContainsKey(pair.Key)).Select(pair => SupplementFields[pair.Key] + "：" + (pair.Value is JsonArray list ? string.Join("；", list.Select(item => item?.ToString())) : pair.Value?.ToString()))) : "";
-        return $"\n{Labels.Type(work.Text("type"))} · {work.Text("title")}\n时间：{work.Text("date", "未知")} · 编号：{work.Text("identifier")}（{work.Text("identifierType")}）\n主管/资助/奖励体系：{work.Text("authority")}\n来源：{work.Text("sourceUrl")}\n人员角色：\n{people}\n成果机构：{work["institutionIds"]}\n{extra}\n";
+        return $"\n{Labels.Type(work.Text("type"))} · {work.Text("title")}\n时间：{work.Text("date", "未知")} · 编号：{work.Text("identifier")}（{Labels.Identifier(work.Text("identifierType"))}）\n主管/资助/奖励体系：{work.Text("authority")}\n来源：{work.Text("sourceUrl")}\n人员角色：\n{people}\n成果机构ID：{(work["institutionIds"] is JsonArray organizations ? string.Join("、", organizations.Select(item => item?.ToString())) : "")}\n{extra}\n";
     }
     private static string SupplementSummary(JsonNode data) => data["supplement"]?["work"] is JsonNode work ? WorkSummary(work) + "公开成果ID：" + data["supplement"]!.Text("approvedWorkId", "待审核") + "\n疑似重复（请逐项核对）：\n" + (data["supplement"]?["possibleDuplicates"] is JsonArray possible ? string.Join("\n", possible.Items().Select(item => item.Text("id") + " · " + item.Text("title") + " · " + item.Text("identifier"))) : "") + "\n" : "";
 }

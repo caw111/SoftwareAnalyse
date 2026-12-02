@@ -2,7 +2,7 @@
 
 版本：Group2 / v0.5，结构核对日期：2026-11-18。
 
-2026年12月2日增补：当前实现已到V9。下述32表Mermaid/draw.io文件保留V1–V7快照；V8/V9的当前增量如下，不能把旧图字段数视为当前总数。
+2026年12月2日增补：当前实现已到V14。下述32表Mermaid/draw.io文件保留V1–V7快照；V8/V9的当前增量如下，不能把旧图字段数视为当前总数。
 
 ## 0. 个人成果与机构申请增量
 
@@ -20,6 +20,8 @@ erDiagram
 登记锁无外键，只有固定id=1行。批准事务按claim→申请人账号→登记锁顺序加锁，再查重并写入机构、资料、通过状态和审计。管理员直接新增使用同一登记锁。申请编辑与审核共享claim行锁和version；草稿及待补充资料仅本人可改。扩展表避免变更既有institution两列写入契约，旧数据无域名/ROR时不臆造该信息。
 
 V10/V11增补后共41张业务表：portal_application保存私有门户资料及终审目标，scholar_profile保存公开来源与ORCID，portal_registry_lock串行化新建/关联复核；claim_material按(claim_id,material_version)保存不可覆盖快照，claim_event按(claim_id,version)保存状态/材料事件，claim.predecessor_id关联原终态申请；outcome_application保存完整非论文草稿JSON和批准后的work外键/发布版本。门户/补录表均通过claim_id主键外键归属申请，候选姓名不能替代portal_binding。补录批准按claim→申请人→catalog_release加锁，ImportService同事务写入修订与倒排，任一失败回滚终审和公开写入。
+
+V12～V14增补后共50张业务表：index_application/index_task_link保存私有补采范围、预检查和历史采集任务；correction_application指向目标work及基准修订，governance_change保存修订前后、操作者、依据及公开版本；metadata_conflict保存当时规范提案candidate_json和观测修订，防止后续重解析改变待审核内容。feedback_gate、feedback_challenge、public_feedback、feedback_event、feedback_material分别负责匿名反馈并发/限流、一次性校验、受理、带版本处理和原文快照。客户端标识与查询凭据哈希不经公开接口返回。软删除/归并尚未加入物理模型，约束见[下一阶段治理设计](record-governance.md)。
 
 本设计将需求概念映射到实际 Flyway V1–V7 迁移。图中的实体均已在迁移中定义；计划扩展单独列出。生产使用 PostgreSQL，H2 提供兼容的开发和功能测试环境。
 
