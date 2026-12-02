@@ -405,7 +405,7 @@ public partial class MainWindow
                 {
                     var tabs = CoreControls<TabControl>(viewer).Single(); tabs.SelectedIndex = 1; viewer.UpdateLayout();
                     CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-public-portal-statistics.png")); screenshots["publicPortalStatistics"] = "core-public-portal-statistics.png";
-                    tabs.SelectedIndex = 0; stage = 3; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "查看所选成果")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
+                    tabs.SelectedIndex = 0; viewer.UpdateLayout(); stage = 3; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "查看所选成果")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
                 }
                 if (stage == 4) { viewer.Close(); stage = 5; timer.Stop(); }
             } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
