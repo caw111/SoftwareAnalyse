@@ -88,6 +88,9 @@ public sealed class WorkVm(JsonNode data)
     public string People => Data["contributors"] is JsonArray people && people.Count > 0 ? string.Join("  ·  ", people.Items().Select(p => p.Text("name"))) : "未公开个人贡献名单";
     public string Footer => Data.Text("venue") + (Type == "PAPER" ? "   ·   " + (Data["citationCount"] == null ? "引用未知" : "引用 " + Data.Text("citationCount")) : "") + (Data.Flag("simulated") ? "   ·   模拟" : "");
     public string ConfirmedRole => Labels.Role(Data.Text("contributionRole", ContributionRole));
+    public string PersonalTags => Data.Text("personalTags");
+    public string PersonalNote => Data.Text("personalNote");
+    public long DisplayOrder => Data.Number("displayOrder");
     public string ContributionRole => Type switch { "PAPER" => "AUTHOR", "PATENT" => "INVENTOR", "PROJECT" => "PI", _ => "AWARDEE" };
 }
 public sealed class ClaimVm(JsonNode data)

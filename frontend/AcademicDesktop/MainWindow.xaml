@@ -80,10 +80,19 @@
           </StackPanel></Border>
         </StackPanel></ScrollViewer></TabItem>
         <!-- 5: verified personal outcomes -->
-        <TabItem><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TabItem><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <DockPanel Margin="0,0,0,16"><Button DockPanel.Dock="Right" Content="刷新" Click="RefreshMine" Style="{StaticResource Secondary}"/><TextBlock x:Name="MyWorksSummary" Text="审核通过的成果将在这里展示" Style="{StaticResource Caption}"/></DockPanel>
-          <DataGrid x:Name="MyWorks" Grid.Row="1"><DataGrid.Columns><DataGridTextColumn Header="成果名称" Binding="{Binding Title}" Width="*"/><DataGridTextColumn Header="类型" Binding="{Binding TypeLabel}" Width="110"/><DataGridTextColumn Header="年份" Binding="{Binding DateLabel}" Width="100"/><DataGridTextColumn Header="贡献角色" Binding="{Binding ConfirmedRole}" Width="110"/></DataGrid.Columns></DataGrid>
-          <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0"><DockPanel><Button DockPanel.Dock="Right" Content="申请撤销本人关联" Click="RevokeOutcome" Style="{StaticResource Secondary}"/><StackPanel><TextBlock Text="还没有找到你的成果？" FontWeight="SemiBold"/><TextBlock Margin="0,8,0,0"><Hyperlink Click="NewOutcomeApplication">申报成果 → 前往我的申请</Hyperlink></TextBlock></StackPanel></DockPanel></Border>
+          <DataGrid x:Name="MyWorks" Grid.Row="1" SelectionChanged="PersonalOutcomeSelected"><DataGrid.Columns><DataGridTextColumn Header="排序" Binding="{Binding DisplayOrder}" Width="70"/><DataGridTextColumn Header="成果名称" Binding="{Binding Title}" Width="*"/><DataGridTextColumn Header="类型" Binding="{Binding TypeLabel}" Width="95"/><DataGridTextColumn Header="年份" Binding="{Binding DateLabel}" Width="90"/><DataGridTextColumn Header="贡献角色" Binding="{Binding ConfirmedRole}" Width="100"/><DataGridTextColumn Header="个人标签" Binding="{Binding PersonalTags}" Width="150"/></DataGrid.Columns></DataGrid>
+          <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0"><StackPanel x:Name="PersonalOutcomeEditor" IsEnabled="False">
+            <TextBlock Text="本人成果附加信息" FontWeight="SemiBold"/>
+            <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
+              <StackPanel><TextBlock Text="个人标签" Style="{StaticResource Caption}"/><TextBox x:Name="PersonalOutcomeTags" MaxLength="500"/></StackPanel>
+              <StackPanel Grid.Column="1" Margin="12,0,0,0"><TextBlock Text="展示顺序（0–100000，较小在前）" Style="{StaticResource Caption}"/><TextBox x:Name="PersonalOutcomeOrder" MaxLength="6"/></StackPanel>
+            </Grid>
+            <TextBlock Text="个人说明（仅本人可见）" Style="{StaticResource Caption}" Margin="0,8,0,0"/><TextBox x:Name="PersonalOutcomeNote" Height="64" MaxLength="4000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="保存个人信息" Click="SavePersonalOutcome"/><Button Content="取消编辑" Click="PersonalOutcomeCancel" Style="{StaticResource Secondary}"/></StackPanel>
+          </StackPanel></Border>
+          <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0"><DockPanel><Button DockPanel.Dock="Right" Content="申请撤销本人关联" Click="RevokeOutcome" Style="{StaticResource Secondary}"/><StackPanel><TextBlock Text="还没有找到你的成果？" FontWeight="SemiBold"/><TextBlock Margin="0,8,0,0"><Hyperlink Click="NewOutcomeApplication">申报成果 → 前往我的申请</Hyperlink></TextBlock></StackPanel></DockPanel></Border>
         </Grid></TabItem>
         <!-- 6: private applications and inline composer -->
         <TabItem><ScrollViewer VerticalScrollBarVisibility="Auto"><Grid MinHeight="650"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

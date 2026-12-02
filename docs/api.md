@@ -21,6 +21,7 @@
 | GET `/api/claims/{id}` | 本人或 ADMIN | 私有证据及有序状态历史 |
 | POST `/api/claims/{id}/actions` | 按动作 | 带 version 的状态迁移 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
+| POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
 | GET `/api/admin/audit` | ADMIN | 最近 200 条操作记录 |
 | POST `/api/admin/institutions` | ADMIN | 显式登记独立机构 id、name |
@@ -53,6 +54,14 @@ GET /api/works/{id}?revision=1
 - 本人 WITHDRAW：任一非终态撤回。终态不可覆盖，再申请创建新 ID；同类在审申请返回本人原记录。
 
 申请行锁 + version 条件更新防止过期写入；审批时再次锁定申请人账号并核对绑定，数据库约束保证门户两端唯一、每人每成果唯一。批准授权、状态、审计同事务；门户授权不改变 RESEARCHER 角色，也不确认任何源贡献。管理材料仅本人和管理员可见，未引入私人笔记权限。
+
+## 本人成果附加信息
+
+`GET /api/me/outcomes`增加bindingId、personalTags、personalNote、displayOrder和annotationVersion，按displayOrder升序、年份降序、成果ID稳定排序。旧记录通过V8迁移获得空标签/说明、默认排序0和版本0。
+
+保存请求为`{bindingId,version,tags,note,displayOrder}`。tags最多500字符，note最多4000字符，允许空字符串清除内容；displayOrder为0–100000整数，较小值在前。这些信息仅本人可见，服务端只更新有效outcome_binding下的附加字段。
+
+缺少有效本人关联返回404，非科研人员返回403。关联编号或版本过期返回409，包括撤销后重新认领的旧表单。批准撤销会删除关联及其附加信息，新认领产生新的关联编号。更新写入审计，公共成果元数据、公开目录版本和其他贡献者信息保持各自的数据边界。
 
 ## 导入
 

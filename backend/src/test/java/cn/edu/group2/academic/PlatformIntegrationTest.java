@@ -163,6 +163,18 @@ class PlatformIntegrationTest {
         action(action(pending(a,"REVOKE",work,"AUTHOR"),"TAKE",admin),"APPROVE",admin);
         assertEquals(1,db.count("SELECT COUNT(*) FROM outcome_binding WHERE work_id=?",work));assertEquals(1,db.count("SELECT COUNT(*) FROM work WHERE id=?",work));
     }
+    @Test void concurrentAnnotationUpdatesHaveExactlyOneWinner() throws Exception {
+        var owner = user("RESEARCHER");
+        portal(owner,scholar());
+        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE ORDER BY id LIMIT 1").get("id").toString();
+        action(action(pending(owner,"OUTCOME",workId,"AUTHOR"),"TAKE",admin),"APPROVE",admin);
+        long bindingId = db.count("SELECT binding_id FROM outcome_binding WHERE user_id=? AND work_id=?",owner.id(),workId);
+        var a = new ClaimService.Annotation(bindingId,0,"A","First",1);
+        var b = new ClaimService.Annotation(bindingId,0,"B","Second",2);
+        var results = race(() -> claims.annotate(workId,a,owner),() -> claims.annotate(workId,b,owner));
+        assertEquals(1,results.stream().filter(Boolean::booleanValue).count());
+        assertEquals(1,db.count("SELECT annotation_version FROM outcome_binding WHERE user_id=? AND work_id=?",owner.id(),workId));
+    }
     @Test void graphReturnsEvidenceAndDistinguishesSameNamePeople() {
         var q=catalog.query("","PAPER","","","",null,null,"demo","year",0,20,null);
         @SuppressWarnings("unchecked") var result=(Map<String,Object>)graph.path("S1","S2",q);

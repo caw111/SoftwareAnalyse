@@ -14,6 +14,26 @@ public class ClaimService {
         @NotBlank @Size(max=10000) String evidence,@NotNull @Size(max=40) String contributionRole) {}
     public record Action(@Min(0) int version,@NotBlank String action,@NotNull @Size(max=2000) String reason,
         @Size(max=10000) String evidence) {}
+    public record Annotation(@Positive long bindingId, @Min(0) int version,
+        @NotNull @Size(max=500) String tags, @NotNull @Size(max=4000) String note,
+        @Min(0) @Max(100000) int displayOrder) {}
+
+    @Transactional
+    public Object annotate(String workId, Annotation input, AuthService.Actor actor) {
+        actor.researcher();
+        var user = db.one("SELECT role FROM app_user WHERE id=? FOR UPDATE", actor.id());
+        if (!user.get("role").equals("RESEARCHER")) throw ApiException.forbidden();
+        var binding = db.one("SELECT * FROM outcome_binding WHERE user_id=? AND work_id=? FOR UPDATE", actor.id(), workId);
+        if (((Number)binding.get("bindingId")).longValue() != input.bindingId()
+            || ((Number)binding.get("annotationVersion")).intValue() != input.version())
+            throw ApiException.conflict("成果关联或个人信息版本已变化，请刷新后重新编辑");
+        db.update("""
+            UPDATE outcome_binding SET personal_tags=?,personal_note=?,display_order=?,annotation_version=annotation_version+1
+            WHERE user_id=? AND work_id=?
+            """, input.tags().strip(), input.note().strip(), input.displayOrder(), actor.id(), workId);
+        audit.audit(actor.id(), workId, "OUTCOME_ANNOTATION_UPDATED", null, null, "更新本人已确认贡献的标签、说明和排序");
+        return db.one("SELECT binding_id,personal_tags,personal_note,display_order,annotation_version FROM outcome_binding WHERE user_id=? AND work_id=?", actor.id(), workId);
+    }
     @Transactional
     public Map<String,Object> create(Create input,AuthService.Actor actor) {
         String label=validateTarget(input.kind(),input.targetId(),input.contributionRole(),actor.id());
@@ -146,6 +166,6 @@ public class ClaimService {
     }
     Object myOutcomes(AuthService.Actor actor) {
         actor.researcher();
-        return db.rows("SELECT w.id,w.title,w.type,w.year,b.contribution_role FROM outcome_binding b JOIN work w ON w.id=b.work_id WHERE b.user_id=? ORDER BY w.year DESC NULLS LAST,w.id LIMIT 500",actor.id());
+        return db.rows("SELECT w.id,w.title,w.type,w.year,b.contribution_role,b.binding_id,b.personal_tags,b.personal_note,b.display_order,b.annotation_version FROM outcome_binding b JOIN work w ON w.id=b.work_id WHERE b.user_id=? ORDER BY b.display_order,w.year DESC NULLS LAST,w.id LIMIT 500",actor.id());
     }
 }

@@ -40,6 +40,9 @@ public class WorkflowController {
     @PostMapping("/claims") Object create(HttpServletRequest r,@Valid @RequestBody ClaimService.Create input) {return claims.create(input,auth.require(r));}
     @PostMapping("/claims/{id}/actions") Object action(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody ClaimService.Action input) {return claims.action(id,input,auth.require(r));}
     @GetMapping("/me/outcomes") Object outcomes(HttpServletRequest r) {return claims.myOutcomes(auth.require(r));}
+    @PostMapping("/me/outcomes/{id}/annotation") Object annotation(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody ClaimService.Annotation input) {
+        return claims.annotate(id,input,auth.require(r));
+    }
     @PostMapping("/admin/imports") Object ingest(HttpServletRequest r,@Valid @RequestBody ImportService.Batch batch) {return imports.ingest(batch,auth.require(r));}
     @GetMapping("/admin/imports") Object imports(HttpServletRequest r) {auth.require(r).admin();return db.rows("SELECT * FROM import_task ORDER BY created_at DESC LIMIT 100");}
     @GetMapping("/admin/audit") Object audit(HttpServletRequest r) {auth.require(r).admin();return db.rows("SELECT * FROM audit_event ORDER BY created_at DESC LIMIT 200");}

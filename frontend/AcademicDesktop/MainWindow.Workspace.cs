@@ -132,6 +132,31 @@ public partial class MainWindow
             UpdatePager(response, ClaimsPageInfo, ClaimsPrevious, ClaimsNext);
         }
     }
+    private void PersonalOutcomeSelected(object sender, SelectionChangedEventArgs e) => FillPersonalOutcomeEditor();
+    private void PersonalOutcomeCancel(object sender, RoutedEventArgs e) => FillPersonalOutcomeEditor();
+    private void FillPersonalOutcomeEditor()
+    {
+        if (PersonalOutcomeEditor == null) return;
+        var work = MyWorks.SelectedItem as WorkVm;
+        PersonalOutcomeEditor.IsEnabled = work != null;
+        PersonalOutcomeTags.Text = work?.PersonalTags ?? "";
+        PersonalOutcomeNote.Text = work?.PersonalNote ?? "";
+        PersonalOutcomeOrder.Text = work?.DisplayOrder.ToString() ?? "0";
+    }
+    private async void SavePersonalOutcome(object sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        RequireAccount("RESEARCHER");
+        if (MyWorks.SelectedItem is not WorkVm work) throw new InvalidOperationException("请选择已确认成果。");
+        if (!int.TryParse(PersonalOutcomeOrder.Text, out int order) || order < 0 || order > 100000)
+            throw new InvalidOperationException("展示顺序须为0至100000的整数。");
+        await api.Post($"api/me/outcomes/{work.Id}/annotation", new {
+            bindingId = work.Data.Number("bindingId"), version = work.Data.Number("annotationVersion"),
+            tags = PersonalOutcomeTags.Text, note = PersonalOutcomeNote.Text, displayOrder = order
+        });
+        await LoadMine();
+        MyWorks.SelectedItem = MyWorks.Items.OfType<WorkVm>().FirstOrDefault(item => item.Id == work.Id);
+        ShowMessage("个人标签、说明和展示顺序已保存。");
+    });
     private async void RefreshMine(object sender, RoutedEventArgs e) => await Run(LoadMine);
     private static void UpdatePager(JsonNode response, TextBlock label, Button previous, Button next)
     {

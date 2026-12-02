@@ -127,6 +127,84 @@ class HttpContractTest {
         var unchanged=json.readTree(request("GET","/api/auth/me",null,token).body());
         assertEquals(0,unchanged.get("profileVersion").asInt());assertEquals("Original",unchanged.get("displayName").asText());
     }
+    record OwnedOutcome(String token, String userId, String workId) {}
+    OwnedOutcome ownedOutcome() throws Exception {
+        String token = newAccount();
+        String userId = json.readTree(request("GET", "/api/auth/me", null, token).body()).get("id").asText();
+        String scholarId = "annotation-" + Db.id();
+        db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?", userId);
+        db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,'Annotation test','I1','Fixture',TRUE)", scholarId);
+        db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)", userId, scholarId);
+        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE ORDER BY id LIMIT 1").get("id").toString();
+        db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) VALUES(?,?,?,'AUTHOR')", userId, workId, scholarId);
+        return new OwnedOutcome(token, userId, workId);
+    }
+    String annotationBody(OwnedOutcome owner, String tags, String note, int order) throws Exception {
+        var binding = db.one("SELECT binding_id,annotation_version FROM outcome_binding WHERE user_id=? AND work_id=?", owner.userId(), owner.workId());
+        return json.writeValueAsString(Map.of("bindingId",binding.get("bindingId"),"version",binding.get("annotationVersion"),"tags",tags,"note",note,"displayOrder",order));
+    }
+    String annotationPath(OwnedOutcome owner) { return "/api/me/outcomes/" + owner.workId() + "/annotation"; }
+
+    @Test void outcomeAnnotationsPersistPrivatelyAndPreservePublicMetadata() throws Exception {
+        var owner = ownedOutcome();
+        var coauthor = ownedOutcome();
+        var original = db.one("SELECT title,doi,revision FROM work WHERE id=?", owner.workId());
+        var payload = json.readValue(annotationBody(owner,"  阅读重点  ","  本人贡献说明  ",7),Map.class);
+        payload.put("doi","10.99999/forged");
+        payload.put("userId",coauthor.userId());
+        assertEquals(200,request("POST",annotationPath(owner),json.writeValueAsString(payload),owner.token()).statusCode());
+        var mine = json.readTree(request("GET","/api/me/outcomes",null,owner.token()).body()).get(0);
+        assertEquals("阅读重点",mine.get("personalTags").asText());
+        assertEquals("本人贡献说明",mine.get("personalNote").asText());
+        assertEquals(7,mine.get("displayOrder").asInt());
+        assertEquals(1,mine.get("annotationVersion").asInt());
+        var other = json.readTree(request("GET","/api/me/outcomes",null,coauthor.token()).body()).get(0);
+        assertEquals("",other.get("personalNote").asText());
+        assertEquals(original,db.one("SELECT title,doi,revision FROM work WHERE id=?",owner.workId()));
+        var publicDetail = request("GET","/api/works/"+owner.workId(),null,null).body();
+        assertFalse(publicDetail.contains("本人贡献说明"));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM audit_event WHERE actor_id=? AND object_id=? AND action='OUTCOME_ANNOTATION_UPDATED'",owner.userId(),owner.workId()));
+    }
+
+    @Test void outcomeAnnotationRejectsStaleEditsAndReplacedBindings() throws Exception {
+        var owner = ownedOutcome();
+        String stale = annotationBody(owner,"旧标签","旧说明",0);
+        assertEquals(200,request("POST",annotationPath(owner),annotationBody(owner,"新标签","新说明",5),owner.token()).statusCode());
+        assertEquals(409,request("POST",annotationPath(owner),stale,owner.token()).statusCode());
+        String removed = annotationBody(owner,"撤销前","旧关联",0);
+        db.update("DELETE FROM outcome_binding WHERE user_id=? AND work_id=?",owner.userId(),owner.workId());
+        assertEquals(404,request("POST",annotationPath(owner),removed,owner.token()).statusCode());
+        db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) SELECT user_id,?,scholar_id,'AUTHOR' FROM portal_binding WHERE user_id=?",owner.workId(),owner.userId());
+        assertEquals(409,request("POST",annotationPath(owner),stale,owner.token()).statusCode());
+        assertEquals("",db.one("SELECT personal_note FROM outcome_binding WHERE user_id=? AND work_id=?",owner.userId(),owner.workId()).get("personalNote"));
+    }
+
+    @Test void outcomeAnnotationEnforcesRoleOwnershipAndInputLimits() throws Exception {
+        var owner = ownedOutcome();
+        String body = annotationBody(owner,"标签","说明",0);
+        assertEquals(401,request("POST",annotationPath(owner),body,null).statusCode());
+        String unrelated = newAccount();
+        assertEquals(403,request("POST",annotationPath(owner),body,unrelated).statusCode());
+        assertEquals(403,request("POST",annotationPath(owner),body,login("admin","DemoPass2026!")).statusCode());
+        String id = json.readTree(request("GET","/api/auth/me",null,unrelated).body()).get("id").asText();
+        db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",id);
+        assertEquals(404,request("POST",annotationPath(owner),body,unrelated).statusCode());
+        for (String invalid : List.of(annotationBody(owner,"x".repeat(501),"",0),annotationBody(owner,"","x".repeat(4001),0),annotationBody(owner,"","",-1),annotationBody(owner,"","",100001)))
+            assertEquals(400,request("POST",annotationPath(owner),invalid,owner.token()).statusCode());
+        assertEquals(0,db.count("SELECT annotation_version FROM outcome_binding WHERE user_id=? AND work_id=?",owner.userId(),owner.workId()));
+    }
+
+    @Test void personalOutcomeOrderAndClearingFollowTheCurrentBinding() throws Exception {
+        var owner = ownedOutcome();
+        String secondWork = db.one("SELECT id FROM work WHERE id<>? ORDER BY id LIMIT 1",owner.workId()).get("id").toString();
+        db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) SELECT user_id,?,scholar_id,'AUTHOR' FROM portal_binding WHERE user_id=?",secondWork,owner.userId());
+        assertEquals(200,request("POST",annotationPath(owner),annotationBody(owner,"置后","说明",99),owner.token()).statusCode());
+        var list = json.readTree(request("GET","/api/me/outcomes",null,owner.token()).body());
+        assertEquals(secondWork,list.get(0).get("id").asText());
+        assertEquals(200,request("POST",annotationPath(owner),annotationBody(owner,"","",0),owner.token()).statusCode());
+        assertEquals("",db.one("SELECT personal_tags FROM outcome_binding WHERE user_id=? AND work_id=?",owner.userId(),owner.workId()).get("personalTags"));
+    }
+
     @Test void pagedApplicationsIncludeOnlyOwnerAndAdminSummaryRequiresAdmin() throws Exception {
         String token=newAccount(),other=newAccount();
         String owner=json.readTree(request("GET","/api/auth/me",null,token).body()).get("id").asText();
