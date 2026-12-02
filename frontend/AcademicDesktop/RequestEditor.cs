@@ -13,6 +13,7 @@ internal sealed class RequestEditor : Window
     public RequestEditor(Window owner, string title, string description, bool editable)
     {
         Owner = owner; Icon = owner.Icon; Title = title; Width = 600; Height = 740;
+        Style = (Style)owner.FindResource(typeof(Window));
         MaxHeight = SystemParameters.WorkArea.Height - 40; MaxWidth = SystemParameters.WorkArea.Width - 40;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Margin = new Thickness(24) };
@@ -34,7 +35,7 @@ internal sealed class RequestEditor : Window
             finally { saving = false; panel.IsEnabled = true; }
         };
         Closing += (_, e) => { if (saving) e.Cancel = true; };
-        Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Content = new ScrollViewer { Content = panel, Background = Background, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
     public TextBox TextField(string title, string value, int maxLength, bool editable, bool multiline = false)
     {

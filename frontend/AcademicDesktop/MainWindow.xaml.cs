@@ -311,6 +311,7 @@ public partial class MainWindow : Window
     }
     private void MyClaimSelected(object sender, SelectionChangedEventArgs e)
     {
+        if (InspectSupplementRequest != null) InspectSupplementRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm supplement && supplement.Data.Text("kind") == "SUPPLEMENT";
         if (InspectPortalRequest != null) InspectPortalRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm portal && portal.Data.Text("kind") == "PORTAL_NEW";
         if (EditInstitutionRequest != null) EditInstitutionRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm item && item.Data.Text("kind") == "INSTITUTION";
         ResubmitClaim.IsEnabled = false; WithdrawClaim.IsEnabled = false;
@@ -341,7 +342,7 @@ public partial class MainWindow : Window
         var response = await api.Get($"api/claims?review=true&page={reviewPage}&size={ApplicationPageSize}");
         ReviewGrid.ItemsSource = response["items"]!.Items().Select(c => new ClaimVm(c)).ToList();
         UpdatePager(response, ReviewPageInfo, ReviewPrevious, ReviewNext);
-        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed;
+        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed;
         ImportsGrid.ItemsSource = (await api.Get("api/admin/imports")).Items().Select(i => new ImportVm(i)).ToList();
     }
     private async void RefreshAdmin(object sender, RoutedEventArgs e) => await Run(LoadPage);
@@ -352,7 +353,8 @@ public partial class MainWindow : Window
         {
             var data = await api.Get("api/claims/" + claim.Id);
             ReviewPortalResolution.Visibility = data.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
-            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + PortalSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
+            ReviewSupplementDistinct.Visibility = data.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false;
+            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + PortalSummary(data) + SupplementSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
         });
     }
     private async void ReviewAction(object sender, RoutedEventArgs e) => await Run(async () =>
@@ -366,12 +368,14 @@ public partial class MainWindow : Window
             if (target == "") throw new InvalidOperationException("请明确填写“新建”或要关联的学者ID，并核对同名候选。");
             resolution = target == "新建" ? "CREATE" : "LINK:" + target;
         }
+        if (claim.Data.Text("kind") == "SUPPLEMENT" && action == "APPROVE" && ReviewSupplementDistinct.IsChecked == true) resolution = "DISTINCT";
         var updated = await api.Post($"api/claims/{claim.Id}/actions", new { version = claim.Version, action, reason = ReviewReason.Text, evidence = (string?)null, resolution });
         await LoadAdmin();
         ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().FirstOrDefault(c => c.Id == claim.Id);
         var detail = await api.Get("api/claims/" + claim.Id);
         ReviewPortalResolution.Visibility = detail.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
-        ReviewEvidence.Text = InstitutionSummary(detail) + PortalSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
+        ReviewSupplementDistinct.Visibility = detail.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed;
+        ReviewEvidence.Text = InstitutionSummary(detail) + PortalSummary(detail) + SupplementSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
         ShowMessage("操作完成：" + Labels.State(updated.Text("state")));
     });
     private async void ImportFile(object sender, RoutedEventArgs e) => await Run(async () =>

@@ -36,9 +36,81 @@ public partial class MainWindow
         var content = (FrameworkElement)window.Content;
         AssertSmoke(content.ActualWidth > 100 && content.ActualHeight > 100, "业务窗口未完成可见布局。");
         var image = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(content.ActualWidth)), Math.Max(1, (int)Math.Ceiling(content.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
+        var background = new DrawingVisual();
+        using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background ?? Brushes.White, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        image.Render(background);
         image.Render(content);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));
         using var file = File.Create(path); encoder.Save(file);
+    }
+    private async Task CoreFillRequest(string entry, Action<RequestEditor> fill, string output, string picture, JsonObject screenshots)
+    {
+        Exception? failure = null; bool submitted = false;
+        DateTime deadline = DateTime.UtcNow.AddSeconds(40);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var editor = Application.Current.Windows.OfType<RequestEditor>().FirstOrDefault(item => item.IsVisible && item.IsLoaded);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("申请表单操作未完成：" + entry); editor?.Close(); timer.Stop(); return; }
+            if (editor == null) return;
+            try
+            {
+                editor.UpdateLayout();
+                if (submitted)
+                {
+                    var error = CoreControls<TextBlock>(editor).FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "RequestError");
+                    if (error?.Text.Length > 0) throw new InvalidOperationException(error.Text);
+                    return;
+                }
+                fill(editor);
+                var scroll = CoreControls<ScrollViewer>(editor).First(); scroll.ScrollToTop(); editor.UpdateLayout();
+                string directory = Path.GetDirectoryName(output)!;
+                CoreCapture(editor, Path.Combine(directory, picture + "-top.png")); screenshots[picture + "Top"] = picture + "-top.png";
+                scroll.ScrollToEnd(); editor.UpdateLayout();
+                CoreCapture(editor, Path.Combine(directory, picture + "-bottom.png")); screenshots[picture + "Bottom"] = picture + "-bottom.png";
+                submitted = true;
+                CoreControls<Button>(editor).Single(item => AutomationProperties.GetAutomationId(item) == "SaveRequest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            catch (Exception ex) { failure = ex; editor.Close(); timer.Stop(); }
+        };
+        timer.Start();
+        try { await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, entry))); }
+        finally { timer.Stop(); }
+        if (failure != null) throw failure;
+        AssertSmoke(submitted, "申请表单没有保存：" + BannerText.Text);
+    }
+    private async Task CoreInspectHistory(string previousId, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool clicked = false, inspected = false;
+        DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "申请材料与历史" && item.IsVisible);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("申请历史导航未完成。"); viewer?.Close(); timer.Stop(); return; }
+            if (viewer == null) return;
+            try
+            {
+                string text = CoreControls<TextBox>(viewer).Single().Text;
+                if (!clicked)
+                {
+                    AssertSmoke(text.Contains("真实WPF保存事件") && text.Contains("材料版本"), "当前申请原文未显示。");
+                    var previous = CoreControls<Button>(viewer).Single(item => Equals(item.Content, "查看前次申请"));
+                    AssertSmoke(previous.IsEnabled, "前次申请导航未启用。"); clicked = true;
+                    previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
+                }
+                if (!text.Contains(previousId) || !text.Contains("前次撤回材料")) return;
+                AssertSmoke(text.Contains("已撤回"), "历史终态被覆盖。");
+                CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-claim-history.png")); screenshots["claimHistory"] = "core-claim-history.png";
+                inspected = true; viewer.Close(); timer.Stop();
+            }
+            catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        timer.Start();
+        try { await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "材料与申请历史") && item.Tag == null)); }
+        finally { timer.Stop(); }
+        if (failure != null) throw failure;
+        AssertSmoke(inspected, "申请材料历史未完成桌面导航。");
     }
     private async Task RunCoreSmoke()
     {
@@ -63,46 +135,21 @@ public partial class MainWindow
             var identity = (await owner.Get("api/claims")).Items().Single(item => item.Text("kind") == "IDENTITY");
             await ApproveSmokeClaim(reviewer, identity.Text("id"), account.Text("id"));
             account = await owner.Get("api/auth/me"); ConfigureWorkspace(); UpdateAccount();
+            var previous = await owner.Post("api/portal-applications", new { name = "前次合成门户", institutionId = "I1", bio = "", sourceUrl = "https://example.org/previous/" + suffix, orcid = "", simulated = true, evidence = "前次撤回材料，必须留在历史申请中。" });
+            await owner.Post("api/claims/" + previous.Text("id") + "/actions", new { version = previous.Number("version"), action = "WITHDRAW", reason = "合成历史导航验收", evidence = (string?)null });
+            report["previousClaimId"] = previous.Text("id");
             Dataset.SelectedIndex = 0; SwitchPage(6); await LoadMine();
 
-            Exception? editorFailure = null; bool submitted = false;
-            DateTime editorDeadline = DateTime.UtcNow.AddSeconds(40);
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-            timer.Tick += (_, _) =>
+            await CoreFillRequest("申请新建门户", editor =>
             {
-                var editor = Application.Current.Windows.OfType<RequestEditor>().FirstOrDefault();
-                if (DateTime.UtcNow > editorDeadline)
-                {
-                    editorFailure = new TimeoutException("新建门户弹窗操作未完成。"); editor?.Close(); timer.Stop(); return;
-                }
-                if (editor == null) return;
-                try
-                {
-                    editor.UpdateLayout();
-                    if (submitted)
-                    {
-                        var error = CoreControls<TextBlock>(editor).FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "RequestError");
-                        if (error?.Text.Length > 0) throw new InvalidOperationException(error.Text);
-                        return;
-                    }
-                    var boxes = CoreControls<TextBox>(editor).Where(item => AutomationProperties.GetName(item) != "").ToDictionary(AutomationProperties.GetName);
-                    boxes["姓名 *"].Text = "门户界面模拟" + suffix[..8];
-                    boxes["公开来源页面 *（http:// 或 https://）"].Text = "https://example.org/core-portal/" + suffix;
-                    boxes["身份、机构及新建依据 *"].Text = "门户表单经真实WPF保存事件提交的私有合成材料。";
-                    CoreControls<ComboBox>(editor).Single().SelectedValue = "I1";
-                    CoreControls<CheckBox>(editor).Single().IsChecked = true;
-                    CoreControls<ScrollViewer>(editor).First().ScrollToEnd(); editor.UpdateLayout();
-                    string path = Path.Combine(Path.GetDirectoryName(output)!, "core-portal-form.png"); CoreCapture(editor, path); screenshots["portalForm"] = path;
-                    submitted = true;
-                    CoreControls<Button>(editor).Single(item => AutomationProperties.GetAutomationId(item) == "SaveRequest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                }
-                catch (Exception ex) { editorFailure = ex; editor.Close(); timer.Stop(); }
-            };
-            timer.Start();
-            try { await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "申请新建门户"))); }
-            finally { timer.Stop(); }
-            if (editorFailure != null) throw editorFailure;
-            var draft = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Data.Text("kind") == "PORTAL_NEW");
+                var boxes = CoreControls<TextBox>(editor).Where(item => AutomationProperties.GetName(item) != "").ToDictionary(AutomationProperties.GetName);
+                boxes["姓名 *"].Text = "门户界面模拟" + suffix[..8];
+                boxes["公开来源页面 *（http:// 或 https://）"].Text = "https://example.org/core-portal/" + suffix;
+                boxes["身份、机构及新建依据 *"].Text = "门户表单经真实WPF保存事件提交的私有合成材料。";
+                CoreControls<ComboBox>(editor).Single().SelectedValue = "I1";
+                CoreControls<CheckBox>(editor).Single().IsChecked = true;
+            }, output, "core-portal-form", screenshots);
+            var draft = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Data.Text("kind") == "PORTAL_NEW" && item.Data.Text("state") == "DRAFT");
             AssertSmoke(draft.Data.Text("state") == "DRAFT", "新建门户表单没有保存草稿。"); checks.Add("portal-native-form-save");
             MyClaims.SelectedItem = draft; await CoreClick(ResubmitClaim);
             AssertSmoke((await owner.Get("api/claims/" + draft.Id)).Text("state") == "PENDING_REVIEW", "桌面提交没有进入待审。"); checks.Add("portal-native-submit");
@@ -122,7 +169,54 @@ public partial class MainWindow
             AssertSmoke((await owner.Get("api/me/outcomes")).Items().Count() == 0, "新建门户意外确认了成果。"); checks.Add("portal-native-admin-resolution-and-approval");
             AssertSmoke(approved["materials"]!.Items().Any(item => item.Text("evidence").Contains("真实WPF保存事件")), "原始表单材料没有保留。");
             CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-portal-approved.png")); screenshots["portalApproved"] = "core-portal-approved.png";
-            report["claimId"] = draft.Id; report["ok"] = true;
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(6); await LoadMine();
+            MyClaims.SelectedItem = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Id == draft.Id);
+            await CoreInspectHistory(previous.Text("id"), output, screenshots); checks.Add("claim-native-material-history");
+            var publishedWorks = new JsonArray();
+            foreach (string kind in new[] { "PATENT", "PROJECT", "AWARD" })
+            {
+                api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(6); await LoadMine();
+                string title = "界面补录" + kind + suffix[..8];
+                await CoreFillRequest("补录非论文成果", editor =>
+                {
+                    CoreControls<ComboBox>(editor).Single(item => AutomationProperties.GetName(item) == "成果类型 *").SelectedValue = kind;
+                    editor.UpdateLayout();
+                    var boxes = CoreControls<TextBox>(editor).Where(item => AutomationProperties.GetName(item) != "").ToDictionary(AutomationProperties.GetName);
+                    boxes["成果名称 *"].Text = title;
+                    boxes["成果时间（专利：授权时间，可空；项目/获奖：资助/奖励年度YYYY）"].Text = kind == "PATENT" ? "" : "2026";
+                    boxes["实际编号或来源行编号 *（保留前导零）"].Text = "00" + suffix + kind;
+                    boxes["司法辖区 / 资助机构 / 奖励体系 *"].Text = "模拟主管" + suffix;
+                    boxes["来源记录标识 *（编号或来源页面加行号）"].Text = suffix + kind;
+                    boxes["可追溯的公开来源 *（http:// 或 https://）"].Text = "https://example.org/core-supplement/" + suffix + kind;
+                    boxes["核验依据 *（仅本人和审核员可见）"].Text = "真实WPF补录表单产生的私有核验材料。";
+                    boxes.Single(pair => pair.Key.StartsWith("来源贡献人")).Value.Text = account!.Text("scholarName") + " | " + account.Text("scholarId") + " | I1";
+                    CoreControls<ListBox>(editor).Single().SelectedItem = CoreControls<ListBox>(editor).Single().Items.OfType<ReferenceItem>().Single(item => item.Id == "I1");
+                    CoreControls<CheckBox>(editor).Single().IsChecked = true;
+                    CoreControls<ComboBox>(editor).Single(item => AutomationProperties.GetName(item) == "编号的实际类型 *").SelectedValue = kind == "PATENT" ? "application_number" : kind == "PROJECT" ? "approval_number" : "award_project_number";
+                    if (kind == "PATENT") { boxes[SupplementFields["grantEvidence"]].Text = "https://example.org/official-grant/" + suffix; boxes[SupplementFields["applicants"]].Text = "模拟申请单位"; }
+                    if (kind == "AWARD") { boxes[SupplementFields["awardName"]].Text = "模拟奖项"; boxes[SupplementFields["awardeeInstitutions"]].Text = "模拟正式完成单位"; }
+                }, output, "core-supplement-" + kind, screenshots);
+                var supplement = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Data.Text("kind") == "SUPPLEMENT" && item.TargetLabel == title);
+                MyClaims.SelectedItem = supplement; await CoreClick(ResubmitClaim);
+                AssertSmoke((await owner.Get("api/claims/" + supplement.Id)).Text("state") == "PENDING_REVIEW", "补录未进入待审。");
+                api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8); await LoadAdmin();
+                busy = false; ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().Single(item => item.Id == supplement.Id);
+                DateTime loadDeadline = DateTime.UtcNow.AddSeconds(20);
+                while (busy) { if (DateTime.UtcNow > loadDeadline) throw new TimeoutException("补录审核资料未加载。"); await Task.Delay(100); }
+                busy = true; AssertSmoke(ReviewEvidence.Text.Contains(title), "补录类型资料未展示给审核员。");
+                await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "领取审核")));
+                ReviewReason.Text = "合成资料审核，核对角色、时间、来源和重复候选后发布。";
+                await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "通过")));
+                var decision = await owner.Get("api/claims/" + supplement.Id);
+                AssertSmoke(decision.Text("state") == "APPROVED", "补录审核失败：" + BannerText.Text);
+                string workId = decision["supplement"]!.Text("approvedWorkId");
+                var record = await owner.Get("api/works/" + workId);
+                AssertSmoke(record.Text("type") == kind && record.Text("title") == title, "公开目录未展示已通过的补录成果。");
+                AssertSmoke(record["contributors"]!.Items().Single().Text("role") == (kind == "PATENT" ? "INVENTOR" : kind == "PROJECT" ? "PI" : "AWARDEE"), "补录角色语义错误。");
+                AssertSmoke((await owner.Get("api/me/outcomes")).Items().Count() == 0, "补录发布意外确认了个人贡献。");
+                publishedWorks.Add(workId); checks.Add("supplement-native-publish-" + kind);
+            }
+            report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
         finally

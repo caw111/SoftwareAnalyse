@@ -19,6 +19,8 @@ erDiagram
 
 登记锁无外键，只有固定id=1行。批准事务按claim→申请人账号→登记锁顺序加锁，再查重并写入机构、资料、通过状态和审计。管理员直接新增使用同一登记锁。申请编辑与审核共享claim行锁和version；草稿及待补充资料仅本人可改。扩展表避免变更既有institution两列写入契约，旧数据无域名/ROR时不臆造该信息。
 
+V10/V11增补后共41张业务表：portal_application保存私有门户资料及终审目标，scholar_profile保存公开来源与ORCID，portal_registry_lock串行化新建/关联复核；claim_material按(claim_id,material_version)保存不可覆盖快照，claim_event按(claim_id,version)保存状态/材料事件，claim.predecessor_id关联原终态申请；outcome_application保存完整非论文草稿JSON和批准后的work外键/发布版本。门户/补录表均通过claim_id主键外键归属申请，候选姓名不能替代portal_binding。补录批准按claim→申请人→catalog_release加锁，ImportService同事务写入修订与倒排，任一失败回滚终审和公开写入。
+
 本设计将需求概念映射到实际 Flyway V1–V7 迁移。图中的实体均已在迁移中定义；计划扩展单独列出。生产使用 PostgreSQL，H2 提供兼容的开发和功能测试环境。
 
 ## 1. 图文件

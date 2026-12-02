@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+全部核心业务的持续交付与最终验收以[总台账](core-business-delivery.md)跟踪。V10接通FR-PORTAL-007新建/关联门户及FR-PORTAL-012/013完整材料版本和再申请历史，接口、并发及原生门户CI证据见[门户记录](verification/portal-history-2026-12-02.md)。V11实现FR-OUTCOME-002/004与FR-PORTAL-010的非论文补录及审核发布，当前验证范围见[补录记录](verification/supplements-2026-12-02.md)。未取得最终证据的核心项继续保持未完成。
+
 2026年12月2日第二轮补充：FR-INST-002/003/004已接通机构注册草稿、结构化补充、统一审核、名称/域名/ROR查重和批准后认证词表。实现见[InstitutionService](../backend/src/main/java/cn/edu/group2/academic/InstitutionService.java)、[V9迁移](../backend/src/main/java/db/migration/V9__institution_applications.java)与[桌面入口](../frontend/AcademicDesktop/MainWindow.Institutions.cs)。机构编辑、禁用、归并仍未实现。
 
 2026年12月2日补充。本人已确认成果的标签、说明与展示顺序已接入桌面和API，关联FR-PORTAL-006、UC-AM-03及AC-R04。完整当前业务差距和后续实施顺序见[业务缺口清单](business-backlog.md)。下方历史快照继续保持原提交的状态与定位。

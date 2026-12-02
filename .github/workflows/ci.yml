@@ -175,7 +175,10 @@ jobs:
             if (!$business.WaitForExit(180000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
             if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
             $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
-            if (!$acceptance.ok -or $acceptance.checks.Count -lt 3) { throw "Native business acceptance failed: $($acceptance.error)" }
+            if (!$acceptance.ok) { throw "Native business acceptance failed: $($acceptance.error)" }
+            foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD')) {
+              if ($requiredCheck -notin $acceptance.checks) { throw "Missing native acceptance evidence: $requiredCheck" }
+            }
           } finally {
             ./scripts/stop-local.ps1
           }

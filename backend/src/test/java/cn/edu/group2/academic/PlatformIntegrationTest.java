@@ -17,6 +17,7 @@ class PlatformIntegrationTest {
     @Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired GraphService graph;
     @Autowired InstitutionService institutions;
     @Autowired PortalApplicationService portalApplications;
+    @Autowired OutcomeApplicationService supplements;
     AuthService.Actor admin;
     @BeforeEach void setup() {
         var u=db.one("SELECT * FROM app_user WHERE username='admin'");
@@ -67,6 +68,39 @@ class PlatformIntegrationTest {
         assertThrows(ApiException.class,()->catalog.query("","","","","",2025,2020,"demo","year",0,20,null));
         assertEquals(0L,catalog.search(query("no-such-title-123456",null)).get("total"));
         assertThrows(ApiException.class,()->query("",Long.MAX_VALUE));
+    }
+    OutcomeApplicationService.Details supplementDetails(String identifier,String sourceKey) {
+        var record=new ImportService.WorkInput("PROJECT","补录并发及事务测试","2026",null,identifier,"approval_number","测试资助机构",
+            "","",null,null,"UNKNOWN",true,sourceKey,"https://example.org/project/"+sourceKey,
+            List.of(new ImportService.Contributor(null,"来源负责人","PI","I1")),List.of("I1"),List.of("软件工程"),Map.of());
+        return new OutcomeApplicationService.Details(record,"核验来源及正式编号的私有材料");
+    }
+    @Test void competingSupplementApprovalsPublishOnlyOneCanonicalOutcome() throws Exception {
+        var a=user("RESEARCHER");var b=user("RESEARCHER");String identifier="00"+Db.id();
+        var first=action(action(supplements.create(supplementDetails(identifier,Db.id()),a),"SUBMIT",a),"TAKE",admin);
+        var second=action(action(supplements.create(supplementDetails(identifier,Db.id()),b),"SUBMIT",b),"TAKE",admin);
+        var result=race(()->action(first,"APPROVE",admin),()->action(second,"APPROVE",admin));
+        assertEquals(1,result.stream().filter(Boolean::booleanValue).count());
+        assertEquals(1,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",identifier));
+        var loser=result.getFirst()?second:first;
+        assertEquals(409,assertThrows(ApiException.class,()->action(loser,"APPROVE",admin)).status);
+    }
+    @Test void supplementIndexFailureRollsBackPublicationAndApprovalThenRetrySucceeds() {
+        var applicant=user("RESEARCHER");String identifier="rollback-"+Db.id();
+        var taken=action(action(supplements.create(supplementDetails(identifier,Db.id()),applicant),"SUBMIT",applicant),"TAKE",admin);
+        long revision=db.count("SELECT revision FROM catalog_release WHERE id=1"), sources=db.count("SELECT COUNT(*) FROM source_record");
+        db.update("ALTER TABLE search_document ADD CONSTRAINT supplement_rollback_fixture CHECK(revision<="+revision+")");
+        try {
+            assertThrows(DataIntegrityViolationException.class,()->action(taken,"APPROVE",admin));
+            assertEquals(revision,db.count("SELECT revision FROM catalog_release WHERE id=1"));
+            assertEquals(sources,db.count("SELECT COUNT(*) FROM source_record"));
+            assertEquals(0,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",identifier));
+            assertEquals("UNDER_REVIEW",db.one("SELECT state FROM claim WHERE id=?",taken.get("id")).get("state"));
+            assertNull(db.one("SELECT approved_work_id FROM outcome_application WHERE claim_id=?",taken.get("id")).get("approvedWorkId"));
+        } finally {db.update("ALTER TABLE search_document DROP CONSTRAINT supplement_rollback_fixture");}
+        action(taken,"APPROVE",admin);
+        assertEquals(1,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",identifier));
+        assertEquals(revision+1,db.count("SELECT revision FROM catalog_release WHERE id=1"));
     }
     PortalApplicationService.Details portalDetails(String name) {
         return new PortalApplicationService.Details(name,"I1","私有草稿简介","https://example.org/portal/"+Db.id(),"",true,"人工核验依据");

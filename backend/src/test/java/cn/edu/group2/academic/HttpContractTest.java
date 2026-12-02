@@ -190,6 +190,97 @@ class HttpContractTest {
         String id=json.readTree(request("GET","/api/auth/me",null,token).body()).get("id").asText();
         db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",id); return token;
     }
+    Map<String,Object> supplementInput(String type) {
+        String suffix=Db.id().replace("-", "");
+        var details=new LinkedHashMap<String,Object>();
+        String role=type.equals("PATENT")?"INVENTOR":type.equals("PROJECT")?"PI":"AWARDEE";
+        if(type.equals("PATENT")) {details.put("grantEvidence","https://example.org/grants/"+suffix);details.put("applicants",List.of("申请单位"));details.put("legalStatus","未核验当前法律状态");}
+        if(type.equals("AWARD")) {details.put("awardName","测试奖项");details.put("awardeeInstitutions",List.of("正式公布的完成单位"));details.put("nominators",List.of("提名单位"));}
+        var work=new LinkedHashMap<String,Object>(Map.of("type",type,"title","私有补录"+suffix,"date",type.equals("PATENT")?"":"2026",
+            "identifier","00"+suffix,"identifierType",type.equals("PATENT")?"application_number":type.equals("PROJECT")?"approval_number":"award_project_number",
+            "authority","核验主管机构"+suffix,"sourceKey",suffix,"sourceUrl","https://example.org/records/"+suffix,"simulated",true));
+        work.put("abstractText","补录摘要");work.put("venue","");work.put("oaStatus","UNKNOWN");
+        work.put("contributors",List.of(Map.of("name","来源贡献人","role",role,"institutionId","I1")));
+        work.put("institutionIds",List.of("I1"));work.put("fields",List.of("补录检索测试"));work.put("details",details);
+        return new LinkedHashMap<>(Map.of("work",work,"evidence","仅本人和审核员可见的补录核验材料"));
+    }
+    String supplementDraft(String token,Map<String,Object> input) throws Exception {
+        var response=request("POST","/api/outcome-applications",json.writeValueAsString(input),token);
+        assertEquals(200,response.statusCode(),response.body());return json.readTree(response.body()).get("id").asText();
+    }
+    @Test void supplementsPublishAllNonPaperTypesOnlyAfterReviewWithPrivateEvidence() throws Exception {
+        String token=newResearcher(),admin=login("admin","DemoPass2026!");
+        for(String type:List.of("PATENT","PROJECT","AWARD")) {
+            var input=supplementInput(type);@SuppressWarnings("unchecked") var work=(Map<String,Object>)input.get("work");
+            String id=supplementDraft(token,input);
+            assertEquals(0,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",work.get("identifier")));
+            assertFalse(request("GET","/api/works?dataset=demo&q="+work.get("identifier"),null,null).body().contains(work.get("title").toString()));
+            institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);institutionAction(id,"APPROVE",admin);
+            var detail=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+            String published=detail.get("supplement").get("approvedWorkId").asText();
+            var publicResponse=request("GET","/api/works/"+published,null,null);
+            assertEquals(200,publicResponse.statusCode());assertFalse(publicResponse.body().contains("仅本人和审核员"));
+            var record=json.readTree(publicResponse.body());assertEquals(type,record.get("type").asText());
+            assertEquals(work.get("identifier"),record.get("identifier").asText());
+            assertEquals(1,db.count("SELECT COUNT(*) FROM search_document WHERE work_id=?",published));
+            assertEquals(1,db.count("SELECT COUNT(*) FROM work_revision WHERE id=?",published));
+            assertEquals(409,request("POST","/api/outcome-applications",json.writeValueAsString(input),token).statusCode());
+            var variant=new LinkedHashMap<>(work);variant.put("sourceKey",Db.id());
+            variant.put("identifier",work.get("identifier").toString().toUpperCase(Locale.ROOT));variant.put("authority",work.get("authority").toString().toUpperCase(Locale.ROOT));
+            assertEquals(409,request("POST","/api/outcome-applications",json.writeValueAsString(Map.of("work",variant,"evidence","大小写规范化重复核验")),token).statusCode());
+            assertEquals(0,db.count("SELECT COUNT(*) FROM outcome_binding WHERE work_id=?",published));
+            if(type.equals("PATENT")) {assertTrue(record.get("dateValue").isNull());assertEquals("grant_date",record.get("dateKind").asText());}
+            else assertEquals("2026",record.get("dateValue").asText());
+        }
+    }
+    @Test void supplementEditsVersionsAndReapplicationsPreserveOriginalMaterials() throws Exception {
+        String token=newResearcher(),other=newResearcher(),admin=login("admin","DemoPass2026!");
+        var input=supplementInput("PROJECT");String id=supplementDraft(token,input);
+        assertEquals(403,request("GET","/api/claims/"+id,null,other).statusCode());
+        assertEquals(403,request("POST","/api/outcome-applications/"+id,json.writeValueAsString(Map.of("version",0,"details",input)),other).statusCode());
+        institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);var more=institutionAction(id,"NEED_MORE_INFO",admin);
+        @SuppressWarnings("unchecked") var work=(Map<String,Object>)input.get("work");String before=work.get("title").toString();work.put("title","修订后的项目名称");input.put("evidence","补充后的私有证据");
+        String edit=json.writeValueAsString(Map.of("version",more.get("version").asInt(),"details",input));
+        assertEquals(200,request("POST","/api/outcome-applications/"+id,edit,token).statusCode());
+        assertEquals(409,request("POST","/api/outcome-applications/"+id,edit,token).statusCode());
+        var detail=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+        assertEquals(before,detail.get("materials").get(0).get("details").get("work").get("title").asText());
+        institutionAction(id,"WITHDRAW",token);String next=supplementDraft(token,input);
+        assertEquals(id,json.readTree(request("GET","/api/claims/"+next,null,token).body()).get("predecessorId").asText());
+        assertEquals(0,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",work.get("identifier")));
+    }
+    @Test void supplementValidationRejectsWrongRolesTypesDatesAndUnprovenOrganizationAwards() throws Exception {
+        String token=newResearcher();var input=supplementInput("PATENT");
+        assertEquals(401,request("POST","/api/outcome-applications",json.writeValueAsString(input),null).statusCode());
+        assertEquals(403,request("POST","/api/outcome-applications",json.writeValueAsString(input),newAccount()).statusCode());
+        @SuppressWarnings("unchecked") var work=(Map<String,Object>)input.get("work");
+        for(var invalid:List.<Map<String,Object>>of(Map.of("type","PAPER"),Map.of("doi","10.1234/invalid-nonpaper"),Map.of("date","2026-02-30"),Map.of("rawPayload",Map.of("injected","internal")),Map.of("details",Map.of("grantEvidence","public","applicants",List.of("单位"),"awardName","wrong type")),Map.of("details",Map.of("grantEvidence","public","applicants",List.of("单位"),"legalStatusCheckedAt","invalid-date")),Map.of("contributors",List.of(Map.of("name","申请人","role","AUTHOR"))))) {
+            var changed=new LinkedHashMap<>(work);changed.putAll(invalid);
+            var response=request("POST","/api/outcome-applications",json.writeValueAsString(Map.of("work",changed,"evidence","核验材料")),token);
+            assertEquals(400,response.statusCode(),response.body());
+        }
+        var award=supplementInput("AWARD");@SuppressWarnings("unchecked") var awardWork=(Map<String,Object>)award.get("work");
+        awardWork.put("contributors",List.of());awardWork.put("details",Map.of("nominators",List.of("仅提名者")));
+        assertEquals(400,request("POST","/api/outcome-applications",json.writeValueAsString(award),token).statusCode());
+        awardWork.put("details",Map.of("awardeeInstitutions",List.of("正式公布单位"),"nominators",List.of("提名者")));
+        String id=supplementDraft(token,award);String admin=login("admin","DemoPass2026!");
+        institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);institutionAction(id,"APPROVE",admin);
+        String published=json.readTree(request("GET","/api/claims/"+id,null,token).body()).get("supplement").get("approvedWorkId").asText();
+        assertEquals(0,db.count("SELECT COUNT(*) FROM contributor WHERE work_id=?",published));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM work_institution WHERE work_id=?",published));
+    }
+    @Test void supplementWeakIdentityCandidatesRequireExplicitDistinctDecision() throws Exception {
+        String token=newResearcher(),admin=login("admin","DemoPass2026!");var first=supplementInput("PROJECT");
+        @SuppressWarnings("unchecked") var work=(Map<String,Object>)first.get("work");work.put("identifierType","scientific_department_number");
+        String id=supplementDraft(token,first);institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);institutionAction(id,"APPROVE",admin);
+        work.put("sourceKey",Db.id());work.put("sourceUrl","https://example.org/independent/"+Db.id());
+        String second=supplementDraft(token,first);var detail=json.readTree(request("GET","/api/claims/"+second,null,admin).body());
+        assertEquals(1,detail.get("supplement").get("possibleDuplicates").size());
+        institutionAction(second,"SUBMIT",token);institutionAction(second,"TAKE",admin);
+        assertEquals(409,portalDecision(second,admin,"").statusCode());
+        assertEquals(200,portalDecision(second,admin,"DISTINCT").statusCode());
+        assertEquals(2,db.count("SELECT COUNT(*) FROM work WHERE identifier=? AND authority=?",work.get("identifier"),work.get("authority")));
+    }
     Map<String,Object> portalInput() {
         return new LinkedHashMap<>(Map.of("name","新门户"+Db.id().substring(0,8),"institutionId","I1","bio","科研简介",
             "sourceUrl","https://example.org/scholars/"+Db.id(),"orcid","","simulated",true,"evidence","第一版私有身份与机构证据"));

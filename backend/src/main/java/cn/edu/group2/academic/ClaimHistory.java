@@ -15,6 +15,7 @@ public class ClaimHistory {
         for(var old:previous) {
             boolean same=claim.get("kind").equals("PORTAL_NEW")
                 || claim.get("targetId").equals(old.get("targetId"))
+                || claim.get("kind").equals("SUPPLEMENT") && sameOutcome(id,old.get("id").toString())
                 || claim.get("kind").equals("INSTITUTION") && InstitutionService.key(claim.get("targetLabel").toString()).equals(InstitutionService.key(old.get("targetLabel").toString()));
             if(same) { db.update("UPDATE claim SET predecessor_id=? WHERE id=?",old.get("id"),id);break; }
         }
@@ -27,6 +28,7 @@ public class ClaimHistory {
         Map<String,Object> details=switch(claim.get("kind").toString()) {
             case "INSTITUTION" -> db.one("SELECT name,english_name,country,website,email_domain,ror_id FROM institution_application WHERE claim_id=?",id);
             case "PORTAL_NEW" -> db.one("SELECT name,institution_id,bio,source_url,orcid,simulated FROM portal_application WHERE claim_id=?",id);
+            case "SUPPLEMENT" -> Map.of("work",json.readTree(db.one("SELECT work_json FROM outcome_application WHERE claim_id=?",id).get("workJson").toString()));
             default -> Map.of();
         };
         db.update("INSERT INTO claim_material(claim_id,material_version,evidence,details_json,created_at) VALUES(?,?,?,?,?)",
@@ -45,5 +47,10 @@ public class ClaimHistory {
         var items=db.rows("SELECT material_version,evidence,details_json,created_at FROM claim_material WHERE claim_id=? ORDER BY material_version",id);
         for(var item:items) item.put("details",json.readTree(item.remove("detailsJson").toString()));
         return items;
+    }
+    private boolean sameOutcome(String one,String two) {
+        var a=json.readValue(db.one("SELECT work_json FROM outcome_application WHERE claim_id=?",one).get("workJson").toString(),ImportService.WorkInput.class);
+        var b=json.readValue(db.one("SELECT work_json FROM outcome_application WHERE claim_id=?",two).get("workJson").toString(),ImportService.WorkInput.class);
+        return ImportService.normalize(a,OutcomeApplicationService.SOURCE).key().equals(ImportService.normalize(b,OutcomeApplicationService.SOURCE).key());
     }
 }

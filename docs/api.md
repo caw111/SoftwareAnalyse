@@ -24,6 +24,8 @@
 | POST `/api/institution-applications/{id}` | 本人 USER / RESEARCHER | 带 version 修改草稿或待补充机构资料 |
 | POST `/api/portal-applications` | RESEARCHER且未绑定门户 | 保存新建门户草稿 |
 | POST `/api/portal-applications/{id}` | 本人 RESEARCHER | 带version修改草稿/待补充门户资料 |
+| POST `/api/outcome-applications` | RESEARCHER | 保存非论文补录草稿 |
+| POST `/api/outcome-applications/{id}` | 本人 RESEARCHER | 带version修改草稿/待补充补录资料 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
 | POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
@@ -78,6 +80,18 @@ GET /api/works/{id}?revision=1
 管理员APPROVE额外传`resolution`：`CREATE`明确新建，或`LINK:学者ID`明确关联。缺失选择返回400；关联的机构及数据集不符、门户已有管理人、重复ORCID新建返回409。姓名相同不会自动归并或授予权限；详情portal.candidates展示同机构同名或相同ORCID候选。新建与绑定、申请状态和审计同事务，角色不升级，来源成果不批量确认为本人贡献。
 
 `GET /claims/{id}`新增materials（按materialVersion保存证据和结构化资料快照）、events（申请版本、操作者、前后状态、原因、时间）、predecessorId和relatedApplications。终态申请重新申请用新ID关联前次驳回/撤回记录。材料和历史仍仅本人/管理员可读；桌面提供“材料与申请历史”及前次申请导航。V10以前只保存迁移时仍存在的材料版本和状态，不能重建此前已被覆盖的原文；旧审计继续保留。
+
+## 非论文补录（V11）
+
+新建请求`{work:WorkInput,evidence}`，编辑为`{version,details:{work,evidence}}`。WorkInput沿用受控导入的类型结构，但只接受PATENT、PROJECT、AWARD，拒绝论文、引用/OA字段、rawPayload和sourceUpdatedAt。私有证据最多8000字；来源、人员、机构和类型字段分别验证，不将申请人/提名者写成人员贡献。
+
+- 专利：申请号及application_number、司法辖区、grantEvidence、发明人和applicants必填；授权日期可未知。申请日期与当前权利状态分别保存；声称已核验权利状态时须有核验日期。
+- 项目：资助年度YYYY、资助机构、负责人及依托单位；identifierType明确区分approval_number/scientific_department_number/source_number，编号文本保留前导零。计划开始日不得晚于结束日。
+- 获奖：奖励年度YYYY、奖励体系、award_project_number/source_number；个人完成人与完成单位、提名者分开。单位获奖可无个人，但须有正式公布的完成单位及已识别机构关系。
+
+三个类型的details只接受各自适用的文本/列表字段。名称/编号/来源和资料编辑均纳入版本快照。提交后进入统一审核中心，批准使用同库发布事务创建成果、来源、修订和倒排；索引失败回滚申请状态与全部公开写入，可按原版本重试。批准不自动确认本人贡献，需后续独立认领。
+
+申请详情的supplement含work、possibleDuplicates、approvedWorkId及publishedRevision。创建、编辑、提交及批准前检查已收录的规范标识与来源键；不同大小写/空白的同一强标识也拒绝。来源编号等弱标识按类型/年度/体系/名称列疑似重复，管理员需核对后驳回重复，或在APPROVE传resolution=DISTINCT明确确认独立成果。DISTINCT不能绕过强标识重复。发布后可用approvedWorkId进入公开目录。
 
 ## 本人成果附加信息（V8）
 
