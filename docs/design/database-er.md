@@ -2,6 +2,23 @@
 
 版本：Group2 / v0.5，结构核对日期：2026-11-18。
 
+2026年12月2日增补：当前实现已到V9。下述32表Mermaid/draw.io文件保留V1–V7快照；V8/V9的当前增量如下，不能把旧图字段数视为当前总数。
+
+## 0. 个人成果与机构申请增量
+
+V8为outcome_binding增加唯一binding_id、personal_tags、personal_note、display_order和annotation_version。复合业务主键不变，保存同时检查关联编号和版本；重新认领生成新编号。
+
+V9将claim.kind扩展为INSTITUTION，增加institution_application（claim_id主键并引用claim.id，approved_institution_id可空并引用institution.id）、institution_profile（institution_id主键并引用institution.id）、institution_registry_lock（单行id主键）。当前共35张业务表，不计Flyway历史表。申请资料保存名称、英文名、国家/地区、官网、邮箱域名和ROR；申请理由继续使用claim.evidence。批准后扩展资料保存独立的官网域名，供跨字段查重使用。
+
+```mermaid
+erDiagram
+    claim ||--o| institution_application : carries
+    institution |o--o{ institution_application : approved_as
+    institution ||--o| institution_profile : describes
+```
+
+登记锁无外键，只有固定id=1行。批准事务按claim→申请人账号→登记锁顺序加锁，再查重并写入机构、资料、通过状态和审计。管理员直接新增使用同一登记锁。申请编辑与审核共享claim行锁和version；草稿及待补充资料仅本人可改。扩展表避免变更既有institution两列写入契约，旧数据无域名/ROR时不臆造该信息。
+
 本设计将需求概念映射到实际 Flyway V1–V7 迁移。图中的实体均已在迁移中定义；计划扩展单独列出。生产使用 PostgreSQL，H2 提供兼容的开发和功能测试环境。
 
 ## 1. 图文件

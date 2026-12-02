@@ -18,10 +18,14 @@ public class V9__institution_applications extends BaseJavaMigration {
             """)) {
             query.setString(1, connection.getSchema());
             try (var rows = query.executeQuery()) {
-                while (rows.next()) if (rows.getString(2).toLowerCase(Locale.ROOT).contains("kind")) constraints.add(rows.getString(1));
+                while (rows.next()) {
+                    String clause=rows.getString(2).toLowerCase(Locale.ROOT);
+                    // PostgreSQL also exposes the column's NOT NULL as a CHECK in information_schema.
+                    if (clause.contains("kind") && clause.contains("'identity'") && clause.contains("'outcome'")) constraints.add(rows.getString(1));
+                }
             }
         }
-        if (constraints.size() != 1) throw new SQLException("Expected exactly one claim kind constraint");
+        if (constraints.size() != 1) throw new SQLException("Expected one allowed-kind CHECK in schema " + connection.getSchema() + ", found " + constraints);
         try (var sql = connection.createStatement()) {
             sql.execute("ALTER TABLE claim DROP CONSTRAINT \"" + constraints.getFirst().replace("\"", "\"\"") + "\"");
             sql.execute("ALTER TABLE claim ADD CONSTRAINT claim_kind_allowed CHECK (kind IN ('IDENTITY','PORTAL','OUTCOME','REVOKE','INSTITUTION'))");
