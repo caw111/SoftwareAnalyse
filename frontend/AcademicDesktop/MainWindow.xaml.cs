@@ -310,7 +310,7 @@ public partial class MainWindow : Window
     }
     private void MyClaimSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (EditInstitutionRequest != null) EditInstitutionRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm item && item.Data.Text("kind") == "INSTITUTION" && item.Data.Text("state") is "DRAFT" or "NEED_MORE_INFO";
+        if (EditInstitutionRequest != null) EditInstitutionRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm item && item.Data.Text("kind") == "INSTITUTION";
         ResubmitClaim.IsEnabled = false; WithdrawClaim.IsEnabled = false;
         if (MyClaims.SelectedItem is ClaimVm c)
         {

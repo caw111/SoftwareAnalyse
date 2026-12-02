@@ -36,19 +36,19 @@ public partial class MainWindow
         RequireAccount();
         if (IsAdmin) throw new InvalidOperationException("管理员请在审核中心处理机构申请。");
         JsonNode? claim = claimId == null ? null : await api.Get("api/claims/" + claimId);
-        if (claim != null && claim.Text("state") is not ("DRAFT" or "NEED_MORE_INFO"))
-            throw new InvalidOperationException("仅草稿或待补充申请可以修改机构资料。");
+        bool editable = claim == null || claim.Text("state") is "DRAFT" or "NEED_MORE_INFO";
         var details = claim?["institution"];
-        var dialog = new Window { Title = claimId == null ? "申请注册机构" : "修改机构申请资料", Icon = Icon, Owner = this,
+        var dialog = new Window { Title = claimId == null ? "申请注册机构" : editable ? "修改机构申请资料" : "查看机构申请资料", Icon = Icon, Owner = this,
             Width = 580, Height = 740, MaxHeight = SystemParameters.WorkArea.Height - 40, MaxWidth = SystemParameters.WorkArea.Width - 40,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin = new Thickness(24) };
-        panel.Children.Add(Text("机构不存在时，可先申请注册，无需提前取得科研身份。保存后到“我的申请”提交审核。", 13));
+        panel.Children.Add(Text(claim == null ? "机构不存在时，可先申请注册，无需提前取得科研身份。保存后到“我的申请”提交审核。"
+            : $"{Labels.State(claim.Text("state"))} · {claim.Text("reason")}\n登记机构ID：{details?.Text("approvedInstitutionId", "尚未生成")}\n仅草稿或待补充时可修改资料。", 13));
         TextBox Field(string title, string value, int length, bool multiline = false)
         {
             panel.Children.Add(Text(title, 12));
             var field = new TextBox { Text = value, MaxLength = length, Margin = new Thickness(0, 0, 0, 10),
-                Height = multiline ? 90 : 36, AcceptsReturn = multiline, TextWrapping = TextWrapping.Wrap,
+                Height = multiline ? 90 : 36, AcceptsReturn = multiline, TextWrapping = TextWrapping.Wrap, IsReadOnly = !editable,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             panel.Children.Add(field); return field;
         }
@@ -61,7 +61,7 @@ public partial class MainWindow
         var reason = Field("申请理由 / 核验依据 *", claim?.Text("evidence") ?? "", 8000, true);
         var error = Text("", 12, false, "#A54B35"); panel.Children.Add(error);
         var buttons = new WrapPanel();
-        var save = new Button { Content = "保存草稿 / 补充资料" };
+        var save = new Button { Content = "保存草稿 / 补充资料", Visibility = editable ? Visibility.Visible : Visibility.Collapsed };
         var cancel = SecondaryButton("取消"); cancel.IsCancel = true;
         cancel.Click += (_, _) => dialog.Close();
         buttons.Children.Add(save); buttons.Children.Add(cancel); panel.Children.Add(buttons);
@@ -69,7 +69,7 @@ public partial class MainWindow
         dialog.Closing += (_, e) => { if (saving) e.Cancel = true; };
         save.Click += async (_, _) =>
         {
-            if (saving) return;
+            if (saving || !editable) return;
             saving = true; panel.IsEnabled = false; error.Text = "";
             try
             {
