@@ -1,6 +1,8 @@
-# 补采申请实施约束（待实现）
+# 补采申请实施与范围约束
 
 这是核心台账C03的实施约束，不是已完成功能声明。基线为SRS的FR-INDEXREQ-001～005。当前Crossref采集器已有DOI和ISSN/关键词窗口任务，但尚无申请业务；不能直接将现有窗口任务标记为全部补采能力。
+
+上述段落为实施前基线。V12已接通IndexRequestService、CrossrefScope、CrossrefProbe和WPF补采表单/进度；99cea56已取得119项H2/PG、四类原生流程、PNG及官方低量预检查证据，见[验证记录](../verification/index-requests-2026-12-02.md)。下述约束用于解释实现边界，不再表示申请业务缺失。
 
 ## 必须覆盖的申请
 

@@ -2,6 +2,14 @@
 
 对应FR-INDEXREQ-001～005，整体目标见[核心台账](../core-business-delivery.md)。实现已完成，最终远端及桌面证据待核对。
 
+## 已核实的最终证据
+
+提交99cea56的[完整流水线](https://github.com/caw111/SoftwareAnalyse/actions/runs/46873055151)通过H2、PostgreSQL各119项回归，失败/错误/跳过均0。Windows编译、完整本地包解压后的JRE/API/EXE连通、镜像发布均通过；当前没有服务器，远程部署明确跳过。
+
+原生core-smoke.json的ok=true，含四项index-native-apply-review-progress-PAPER/ISSUE/JOURNAL/CONFERENCE，连同既有门户/历史/补录共11项具名检查。四种真实WPF表单保存/提交、审核创建唯一待采集任务、管理员停止、本人只读进度均通过。下载检查期次表单、管理员期刊进度、本人单篇进度及材料历史PNG：出版年度/卷期、预检查边界、执行状态、操作者及角色可见性正确。此处没有把已停止的合成任务写为官方收录成功。
+
+2026年12月2日19:43（北京时间）在独立临时内存库启动真实应用，关闭后台worker，经本人补采预检查接口低量查询官方DOI 10.1038/nphys1170，返回FOUND：Measured measurement / Nature Physics / 2009-01。没有发布成果或自动授予贡献，应用退出后临时库销毁。原始结果见[官方预检查记录](evidence/index-live-2026-12-02.json)。这只证明当次官方查询可用，不是持续可用性或整刊采集证据。
+
 ## 业务行为
 
 科研人员填写单篇（有/无DOI）、期次、期刊、会议四种申请，保存标题、DOI、ISSN、容器、年度、卷期、来源、出版社、预算及私有依据。校验DOI、ISSN校验位、URL、类型适用字段和本地重复；范围编辑纳入材料快照，再申请关联历史。
