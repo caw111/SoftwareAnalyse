@@ -7,9 +7,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClaimService {
-    final Db db;final ImportService audit;
+    final Db db;final ImportService audit;final InstitutionService institutions;
     static final Set<String> TERMINAL=Set.of("APPROVED","REJECTED","WITHDRAWN");
-    ClaimService(Db db,ImportService audit) {this.db=db;this.audit=audit;}
+    ClaimService(Db db,ImportService audit,InstitutionService institutions) {this.db=db;this.audit=audit;this.institutions=institutions;}
     public record Create(@NotBlank String kind,@NotBlank @Size(max=80) String targetId,
         @NotBlank @Size(max=10000) String evidence,@NotNull @Size(max=40) String contributionRole) {}
     public record Action(@Min(0) int version,@NotBlank String action,@NotNull @Size(max=2000) String reason,
@@ -36,6 +36,7 @@ public class ClaimService {
     }
     @Transactional
     public Map<String,Object> create(Create input,AuthService.Actor actor) {
+        if(input.kind().equals("INSTITUTION")) throw ApiException.bad("请使用机构申请入口填写完整资料");
         String label=validateTarget(input.kind(),input.targetId(),input.contributionRole(),actor.id());
         String active=actor.id()+":"+input.kind()+":"+input.targetId();
         var existing=db.rows("SELECT * FROM claim WHERE active_key=?",active);
@@ -48,6 +49,12 @@ public class ClaimService {
     private String validateTarget(String kind,String target,String role,String userId) {
         var user=db.one("SELECT role FROM app_user WHERE id=? FOR UPDATE",userId);
         String userRole=user.get("role").toString();
+        if(kind.equals("INSTITUTION")) {
+            if(!Set.of("USER","RESEARCHER").contains(userRole)) throw ApiException.forbidden();
+            var application=db.one("SELECT c.target_label FROM claim c JOIN institution_application a ON a.claim_id=c.id WHERE c.id=? AND c.user_id=? AND c.kind='INSTITUTION'",target,userId);
+            institutions.validateApplication(target);
+            return application.get("targetLabel").toString();
+        }
         if(kind.equals("IDENTITY")) {
             if(!target.equals(userId)||!userRole.equals("USER")) throw ApiException.forbidden();
             return "科研人员身份申请";
@@ -85,6 +92,7 @@ public class ClaimService {
         var claim=db.one("SELECT * FROM claim WHERE id=?",id);
         if(!claim.get("userId").equals(actor.id())&&!actor.role().equals("ADMIN")) throw ApiException.forbidden();
         claim.put("history",db.rows("SELECT action,before_state,after_state,reason,created_at FROM audit_event WHERE object_id=? ORDER BY sequence_no",id));
+        if(claim.get("kind").equals("INSTITUTION")) claim.put("institution",institutions.detail(id));
         return claim;
     }
     @Transactional
@@ -146,6 +154,7 @@ public class ClaimService {
         String user=claim.get("userId").toString(),target=claim.get("targetId").toString(),kind=claim.get("kind").toString(),role=claim.get("contributionRole").toString();
         validateTarget(kind,target,role,user);
         switch(kind) {
+            case "INSTITUTION" -> institutions.approve(target);
             case "IDENTITY" -> db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",user);
             case "PORTAL" -> {
                 if(db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",target)>0) throw ApiException.conflict("门户已有管理绑定，需人工处理争议");

@@ -212,7 +212,7 @@ public partial class MainWindow
         PortalChoice.Visibility = identity || bound ? Visibility.Collapsed : Visibility.Visible;
         CertificationSubmit.IsEnabled = !bound;
         CertificationSubmit.Content = identity ? "提交身份核验申请" : "提交门户认证申请";
-        if (CertificationInstitution.Items.Count == 0) await LoadReference();
+        await ReloadCertificationInstitutions();
         if (selected != null) CertificationInstitution.SelectedValue = selected.Data.Text("institutionId");
         else if (CertificationInstitution.SelectedIndex < 0 && CertificationInstitution.Items.Count > 0) CertificationInstitution.SelectedIndex = 0;
         if (!identity && !bound)

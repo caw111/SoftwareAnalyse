@@ -20,6 +20,8 @@
 | GET `/api/claims?review=true` | ADMIN | 最近 200 条审核记录 |
 | GET `/api/claims/{id}` | 本人或 ADMIN | 私有证据及有序状态历史 |
 | POST `/api/claims/{id}/actions` | 按动作 | 带 version 的状态迁移 |
+| POST `/api/institution-applications` | USER / RESEARCHER | 保存机构注册草稿，无需先认证科研身份 |
+| POST `/api/institution-applications/{id}` | 本人 USER / RESEARCHER | 带 version 修改草稿或待补充机构资料 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
 | POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
@@ -54,6 +56,18 @@ GET /api/works/{id}?revision=1
 - 本人 WITHDRAW：任一非终态撤回。终态不可覆盖，再申请创建新 ID；同类在审申请返回本人原记录。
 
 申请行锁 + version 条件更新防止过期写入；审批时再次锁定申请人账号并核对绑定，数据库约束保证门户两端唯一、每人每成果唯一。批准授权、状态、审计同事务；门户授权不改变 RESEARCHER 角色，也不确认任何源贡献。管理材料仅本人和管理员可见，未引入私人笔记权限。
+
+## 机构注册申请
+
+新建机构使用专用入口，提交`{name,englishName,country,website,emailDomain,rorId,reason}`。名称、国家/地区、官网、理由必填；可选文本传空字符串。名称及英文名最多200字符，国家/地区100，官网2048，邮箱域名253，ROR输入80，理由8000。官网只接受无登录凭据的HTTP/HTTPS地址；邮箱域名不接受邮箱地址。ROR可用短ID或ror.org地址，规范化后检查格式及校验位，不进行远端身份认证。
+
+返回`kind=INSTITUTION`的DRAFT申请；之后沿用`/claims/{id}/actions`提交、领取、待补充、重提、批准、驳回及撤回。通用`POST /claims`不接受INSTITUTION草稿，避免缺少机构字段。申请详情的`institution`包含完整资料及批准后的`approvedInstitutionId`，仅申请人和管理员可读取。普通用户和科研人员可申请，管理员使用审核入口。
+
+修改请求为`{version,details:{上述七个字段}}`。仅本人且DRAFT/NEED_MORE_INFO状态可改，成功递增申请和材料版本，记录审计。名称变更同步更新本人的活动申请键；同名活动申请返回409。修改后仍须显式SUBMIT。
+
+创建、编辑及提交检查已注册机构的规范名称/英文名、官网/邮箱域名和ROR；批准前持有数据库登记锁，再次查重，将机构、扩展资料、申请状态与审计在同一事务写入。两份竞争申请只能批准一份，另一份保留原审核状态并返回409。名称按NFKC、大小写及空白规范化，域名规范化www前缀和大小写；这是强匹配复核，不是自动同名消歧。旧机构只有名称时仅具备名称匹配依据。
+
+未通过的机构不进入`/reference`。批准后成为认证机构词表项，申请人角色仍保持原值，后续身份材料照常人工审核。管理员直接新增机构也执行名称查重并审计；机构编辑、禁用、合并属于后续工作。
 
 ## 本人成果附加信息
 

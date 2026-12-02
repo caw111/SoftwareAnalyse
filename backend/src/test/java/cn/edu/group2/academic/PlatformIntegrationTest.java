@@ -15,6 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 class PlatformIntegrationTest {
     @Autowired Db db;@Autowired AuthService auth;@Autowired ClaimService claims;
     @Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired GraphService graph;
+    @Autowired InstitutionService institutions;
     AuthService.Actor admin;
     @BeforeEach void setup() {
         var u=db.one("SELECT * FROM app_user WHERE username='admin'");
@@ -46,6 +47,20 @@ class PlatformIntegrationTest {
         assertTrue(realItems.stream().allMatch(w->Boolean.FALSE.equals(w.get("simulated"))));
         assertTrue(demoItems.stream().allMatch(w->Boolean.TRUE.equals(w.get("simulated"))));
         assertTrue((long)demoResult.get("total")>=64);
+    }
+    @Test void concurrentInstitutionApprovalsCreateExactlyOneRegisteredInstitution() throws Exception {
+        var first=user("USER"); var second=user("USER");
+        String suffix=Db.id().replace("-", "");
+        var input=new InstitutionService.Details("并发机构"+suffix,"","中国","https://"+suffix+".example.org","","","机构公开核验材料");
+        var one=action(institutions.create(input,first),"SUBMIT",first);
+        var two=action(institutions.create(input,second),"SUBMIT",second);
+        var takenOne=action(one,"TAKE",admin); var takenTwo=action(two,"TAKE",admin);
+        var results=race(()->action(takenOne,"APPROVE",admin),()->action(takenTwo,"APPROVE",admin));
+        assertEquals(1,results.stream().filter(Boolean::booleanValue).count(),results.toString());
+        var loser=results.getFirst()?takenTwo:takenOne;
+        assertEquals(409,assertThrows(ApiException.class,()->action(loser,"APPROVE",admin)).status);
+        assertEquals(1,db.count("SELECT COUNT(*) FROM institution WHERE name=?",input.name()));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM institution_application WHERE name=? AND approved_institution_id IS NOT NULL",input.name()));
     }
     @Test void invalidQueryIsDifferentFromEmptyResult() {
         assertThrows(ApiException.class,()->catalog.query("","","","","",2025,2020,"demo","year",0,20,null));

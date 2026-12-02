@@ -164,10 +164,104 @@ class HttpContractTest {
             assertEquals("",legacy.queryForObject("SELECT personal_note FROM " + prefix + "outcome_binding",String.class));
             assertEquals(0,legacy.queryForObject("SELECT annotation_version FROM " + prefix + "outcome_binding",Integer.class));
             assertEquals("AUTHOR",legacy.queryForObject("SELECT contribution_role FROM " + prefix + "outcome_binding",String.class));
+            legacy.update("INSERT INTO " + prefix + "institution(id,name) VALUES('legacy-institution','Legacy institution')");
+            legacy.update("INSERT INTO " + prefix + "claim(id,user_id,kind,target_id,target_label,evidence,contribution_role,state,version,material_version,reason,created_at,updated_at) VALUES('legacy-claim','legacy-user','PORTAL','legacy-scholar','Legacy','Proof','','DRAFT',0,1,'',0,0)");
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("9").load().migrate();
+            assertEquals("PORTAL",legacy.queryForObject("SELECT kind FROM " + prefix + "claim WHERE id='legacy-claim'",String.class));
+            assertEquals("Legacy institution",legacy.queryForObject("SELECT name FROM " + prefix + "institution WHERE id='legacy-institution'",String.class));
+            assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
         } finally {
             try { legacy.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
             finally { source.destroy(); }
         }
+    }
+
+    Map<String,Object> institutionInput() {
+        String key=Db.id().replace("-", "");
+        return new LinkedHashMap<>(Map.of("name","机构测试"+key,"englishName","Test Institute "+key,
+            "country","中国","website","https://www."+key+".example.org/about","emailDomain",key+".edu.example.org",
+            "rorId","","reason","公开机构资料及申请依据"));
+    }
+    String institutionDraft(String token,Map<String,Object> input) throws Exception {
+        var response=request("POST","/api/institution-applications",json.writeValueAsString(input),token);
+        assertEquals(200,response.statusCode(),response.body());
+        return json.readTree(response.body()).get("id").asText();
+    }
+    tools.jackson.databind.JsonNode institutionAction(String id,String action,String token) throws Exception {
+        var claim=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+        var response=request("POST","/api/claims/"+id+"/actions",json.writeValueAsString(Map.of(
+            "version",claim.get("version").asInt(),"action",action,"reason","机构材料审核依据","evidence","补充后的公开机构核验依据")),token);
+        assertEquals(200,response.statusCode(),response.body());
+        return json.readTree(response.body());
+    }
+    @Test void institutionApplicationNeedsNoResearcherRoleAndCompletesSupplementReviewAndSelection() throws Exception {
+        String token=newAccount(),admin=login("admin","DemoPass2026!");
+        var input=institutionInput(); String id=institutionDraft(token,input);
+        assertFalse(request("GET","/api/reference",null,null).body().contains(input.get("name").toString()));
+        institutionAction(id,"SUBMIT",token); institutionAction(id,"TAKE",admin);
+        var more=institutionAction(id,"NEED_MORE_INFO",admin);
+        input.put("country","中国 / 测试地区"); input.put("reason","补充后的完整机构资料依据");
+        String edit=json.writeValueAsString(Map.of("version",more.get("version").asInt(),"details",input));
+        assertEquals(200,request("POST","/api/institution-applications/"+id,edit,token).statusCode());
+        assertEquals(409,request("POST","/api/institution-applications/"+id,edit,token).statusCode());
+        institutionAction(id,"SUBMIT",token); institutionAction(id,"TAKE",admin); institutionAction(id,"APPROVE",admin);
+        var detail=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+        assertEquals("APPROVED",detail.get("state").asText());
+        assertEquals("中国 / 测试地区",detail.get("institution").get("country").asText());
+        String approved=detail.get("institution").get("approvedInstitutionId").asText();
+        assertEquals(1,db.count("SELECT COUNT(*) FROM institution WHERE id=? AND name=?",approved,input.get("name")));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM institution_profile WHERE institution_id=? AND country=?",approved,input.get("country")));
+        var reference=json.readTree(request("GET","/api/reference",null,null).body()).get("institutions");
+        assertTrue(reference.toString().contains(approved));
+        assertFalse(reference.toString().contains("补充后的"));
+        var me=json.readTree(request("GET","/api/auth/me",null,token).body());
+        assertEquals("USER",me.get("role").asText());
+        // The newly registered institution can now be selected for the existing identity-review flow.
+        var identity=request("POST","/api/claims",json.writeValueAsString(Map.of("kind","IDENTITY","targetId",me.get("id").asText(),
+            "contributionRole","","evidence","认证机构："+approved+"；人工身份核验材料")),token);
+        assertEquals(200,identity.statusCode(),identity.body());
+        institutionAction(json.readTree(identity.body()).get("id").asText(),"SUBMIT",token);
+        assertEquals(409,request("POST","/api/institution-applications/"+id,json.writeValueAsString(Map.of("version",detail.get("version").asInt(),"details",input)),token).statusCode());
+    }
+    @Test void institutionApplicationsValidateInputsAndProtectPrivateMaterialsAndState() throws Exception {
+        String token=newAccount(),other=newAccount(),admin=login("admin","DemoPass2026!");
+        var input=institutionInput(); String id=institutionDraft(token,input);
+        assertEquals(401,request("POST","/api/institution-applications",json.writeValueAsString(input),null).statusCode());
+        assertEquals(403,request("POST","/api/institution-applications",json.writeValueAsString(input),admin).statusCode());
+        assertEquals(403,request("GET","/api/claims/"+id,null,other).statusCode());
+        assertEquals(403,request("GET","/api/claims?review=true",null,other).statusCode());
+        assertEquals(403,request("POST","/api/institution-applications/"+id,json.writeValueAsString(Map.of("version",0,"details",input)),other).statusCode());
+        assertEquals(409,request("POST","/api/institution-applications",json.writeValueAsString(input),token).statusCode());
+        for (var invalid:List.of(Map.of("website","javascript:alert(1)"),Map.of("website","https://user:pass@example.org"),
+            Map.of("emailDomain","person@example.org"),Map.of("rorId","03vek6s53"),Map.of("name"," "),
+            Map.of("country"," "),Map.of("reason"," "),Map.of("englishName","x".repeat(201)))) {
+            var body=new LinkedHashMap<>(input); body.putAll(invalid);
+            assertEquals(400,request("POST","/api/institution-applications",json.writeValueAsString(body),token).statusCode(),invalid.toString());
+        }
+        institutionAction(id,"SUBMIT",token);
+        assertEquals(409,request("POST","/api/institution-applications/"+id,json.writeValueAsString(Map.of("version",1,"details",input)),token).statusCode());
+        assertEquals(403,request("POST","/api/claims/"+id+"/actions",json.writeValueAsString(Map.of("version",1,"action","APPROVE","reason","forged","evidence","")),other).statusCode());
+        institutionAction(id,"WITHDRAW",token);
+        String replacement=institutionDraft(token,input);
+        assertNotEquals(id,replacement);
+        institutionAction(replacement,"SUBMIT",token); institutionAction(replacement,"TAKE",admin); institutionAction(replacement,"REJECT",admin);
+        assertEquals(0,db.count("SELECT COUNT(*) FROM institution WHERE name=?",input.get("name")));
+    }
+    @Test void institutionDuplicateChecksCoverNormalizedNamesEnglishNamesDomainsAndRor() throws Exception {
+        String token=newAccount(),admin=login("admin","DemoPass2026!");
+        var original=institutionInput(); original.put("rorId","https://ror.org/03vek6s52");
+        String id=institutionDraft(token,original);
+        institutionAction(id,"SUBMIT",token); institutionAction(id,"TAKE",admin); institutionAction(id,"APPROVE",admin);
+        for (var duplicate:List.of(Map.of("name","  "+original.get("name")+"  "),
+            Map.of("name",original.get("englishName").toString().toUpperCase(Locale.ROOT)),
+            Map.of("website",original.get("website").toString().replace("www.","")),
+            Map.of("website","https://"+original.get("emailDomain")+"/"),Map.of("emailDomain",URI.create(original.get("website").toString()).getHost()),
+            Map.of("rorId","03vek6s52"))) {
+            var input=institutionInput(); input.putAll(duplicate);
+            var response=request("POST","/api/institution-applications",json.writeValueAsString(input),token);
+            assertEquals(409,response.statusCode(),response.body());
+        }
+        assertEquals(409,request("POST","/api/admin/institutions",json.writeValueAsString(Map.of("id","manual-"+Db.id(),"name",original.get("name"))),admin).statusCode());
     }
 
     @Test void outcomeAnnotationsPersistPrivatelyAndPreservePublicMetadata() throws Exception {

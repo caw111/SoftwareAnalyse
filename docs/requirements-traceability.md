@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+2026年12月2日第二轮补充：FR-INST-002/003/004已接通机构注册草稿、结构化补充、统一审核、名称/域名/ROR查重和批准后认证词表。实现见[InstitutionService](../backend/src/main/java/cn/edu/group2/academic/InstitutionService.java)、[V9迁移](../backend/src/main/java/db/migration/V9__institution_applications.java)与[桌面入口](../frontend/AcademicDesktop/MainWindow.Institutions.cs)。机构编辑、禁用、归并仍未实现。
+
 2026年12月2日补充。本人已确认成果的标签、说明与展示顺序已接入桌面和API，关联FR-PORTAL-006、UC-AM-03及AC-R04。完整当前业务差距和后续实施顺序见[业务缺口清单](business-backlog.md)。下方历史快照继续保持原提交的状态与定位。
 
 2026年11月27日，PR #2已合入Group2，功能测试和EXE/API集成通过。按用户确认暂无云服务器，当前交付改为含Java运行时的本地启动包，远程自动部署已关闭。最终结果见[流水线文档](pipeline.md)及[本轮验证记录](verification/pipeline-2026-11-27.md)。

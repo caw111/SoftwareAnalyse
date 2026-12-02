@@ -310,6 +310,7 @@ public partial class MainWindow : Window
     }
     private void MyClaimSelected(object sender, SelectionChangedEventArgs e)
     {
+        if (EditInstitutionRequest != null) EditInstitutionRequest.IsEnabled = MyClaims.SelectedItem is ClaimVm item && item.Data.Text("kind") == "INSTITUTION" && item.Data.Text("state") is "DRAFT" or "NEED_MORE_INFO";
         ResubmitClaim.IsEnabled = false; WithdrawClaim.IsEnabled = false;
         if (MyClaims.SelectedItem is ClaimVm c)
         {
@@ -348,7 +349,7 @@ public partial class MainWindow : Window
         await Run(async () =>
         {
             var data = await api.Get("api/claims/" + claim.Id);
-            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
+            ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
         });
     }
     private async void ReviewAction(object sender, RoutedEventArgs e) => await Run(async () =>
@@ -357,7 +358,8 @@ public partial class MainWindow : Window
         var updated = await api.Post($"api/claims/{claim.Id}/actions", new { version = claim.Version, action = ((Button)sender).Tag.ToString(), reason = ReviewReason.Text, evidence = (string?)null });
         await LoadAdmin();
         ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().FirstOrDefault(c => c.Id == claim.Id);
-        ReviewEvidence.Text = updated.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
+        var detail = await api.Get("api/claims/" + claim.Id);
+        ReviewEvidence.Text = InstitutionSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
         ShowMessage("操作完成：" + Labels.State(updated.Text("state")));
     });
     private async void ImportFile(object sender, RoutedEventArgs e) => await Run(async () =>

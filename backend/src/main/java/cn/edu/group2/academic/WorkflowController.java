@@ -9,8 +9,14 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class WorkflowController {
-    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;
-    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;}
+    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;
+    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;}
+    @PostMapping("/institution-applications") Object institutionApplication(HttpServletRequest r,@Valid @RequestBody InstitutionService.Details input) {
+        return institutions.create(input,auth.require(r));
+    }
+    @PostMapping("/institution-applications/{id}") Object editInstitutionApplication(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody InstitutionService.Edit input) {
+        return institutions.edit(id,input,auth.require(r));
+    }
     @GetMapping("/claims") Object list(HttpServletRequest r,@RequestParam(defaultValue="false") boolean review,
         @RequestParam(required=false) Integer page,@RequestParam(defaultValue="30") int size) {
         var actor=auth.require(r);return page==null?claims.list(actor,review):claims.page(actor,review,page,size);
@@ -49,7 +55,7 @@ public class WorkflowController {
     record Institution(@NotBlank @Size(max=80) String id,@NotBlank @Size(max=200) String name) {}
     record Scholar(@NotBlank @Size(max=80) String id,@NotBlank @Size(max=100) String name,@NotBlank @Size(max=80) String institutionId,@NotNull @Size(max=2000) String bio,boolean simulated) {}
     @PostMapping("/admin/institutions") Object institution(HttpServletRequest r,@Valid @RequestBody Institution input) {
-        auth.require(r).admin();db.update("INSERT INTO institution VALUES(?,?)",input.id(),input.name());return Map.of("id",input.id());
+        return institutions.createDirect(input.id(),input.name(),auth.require(r));
     }
     @PostMapping("/admin/scholars") Object scholar(HttpServletRequest r,@Valid @RequestBody Scholar input) {
         auth.require(r).admin();db.update("INSERT INTO scholar VALUES(?,?,?,?,?)",input.id(),input.name(),input.institutionId(),input.bio(),input.simulated());return Map.of("id",input.id());
