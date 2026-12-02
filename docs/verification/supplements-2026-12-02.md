@@ -16,3 +16,11 @@
 本机基础三类型接口流程、材料隔离/版本/再申请、输入与单位奖励、并发及索引回滚专项已过。完整回归、弱编号人工复核、PostgreSQL、原生桌面和修复后的视觉证据正在验证，未通过前不标记最终验收完成。
 
 本机完整H2回归已到106项，失败0、错误0、跳过0，含弱编号候选显式决策；WPF Release编译通过。随后补充的权利状态核验日期校验将随远端完整回归验证。原生报告要求包含门户三项、历史导航及三种补录发布的具名检查，不能只凭报告条目数量放行。
+
+## 最终阶段证据（3908ce5）
+
+[本轮流水线](https://github.com/caw111/SoftwareAnalyse/actions/runs/46856645433)的H2和PostgreSQL分别106项通过，失败/错误/跳过均为0，计数来自两份JUnit XML。Windows任务通过编译、自包含发布、原生业务验收、完整ZIP解压后JRE/API/EXE连通。
+
+原生core-smoke.json的ok=true，并包含portal-native-form-save、portal-native-submit、portal-native-admin-resolution-and-approval、claim-native-material-history，以及supplement-native-publish-PATENT/PROJECT/AWARD七项具名证据；三项公开成果ID和原/前次申请ID均保存在报告。该流程通过真实WPF控件及事件提交表单、审核和查看历史，不使用虚构API响应。
+
+已下载检查门户表单、专利/项目/获奖表单尾部及前次撤回申请PNG：标签可读、底色正确、表单可滚动并可保存，前次终态及原文可见。证据在desktop-api-integration产物的core-business目录。本阶段通过不代表整个核心目标通过；补采、纠错、治理、统计等仍见总台账。
