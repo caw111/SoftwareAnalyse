@@ -418,7 +418,14 @@ public partial class MainWindow
             try { AssertSmoke(CoreControls<Button>(child).Any(item => AutomationProperties.GetAutomationId(item) == "ScholarPortal:" + scholarId), "成果详情没有独立人物导航。"); stage = 4; child.Close(); }
             catch (Exception ex) { failure = ex; child.Close(); }
         };
-        timer.Start(); detailTimer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(item => AutomationProperties.GetAutomationId(item) == "ScholarPortal:" + scholarId)); } finally { timer.Stop(); detailTimer.Stop(); }
+        timer.Start(); detailTimer.Start();
+        try
+        {
+            await CoreClick(CoreControls<Button>(this).Single(item => AutomationProperties.GetAutomationId(item) == "ScholarPortal:" + scholarId));
+            // Contributor links use their own modal command, so CoreClick's global busy flag is not their completion signal.
+            while (stage != 5 && failure == null) { if (DateTime.UtcNow > deadline) throw new TimeoutException("门户未完成导航及返回。"); await Task.Delay(100); }
+        }
+        finally { timer.Stop(); detailTimer.Stop(); }
         if (failure != null) throw failure; AssertSmoke(stage == 5, "学者门户未返回原成果。");
     }
     private async Task CoreInspectMyStatistics(string output, JsonObject screenshots)
