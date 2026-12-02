@@ -37,9 +37,14 @@ public partial class MainWindow
         AssertSmoke(content.ActualWidth > 100 && content.ActualHeight > 100, "业务窗口未完成可见布局。");
         var image = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(content.ActualWidth)), Math.Max(1, (int)Math.Ceiling(content.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
         var background = new DrawingVisual();
-        using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background ?? Brushes.White, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        using (var drawing = background.RenderOpen())
+        {
+            var bounds = new Rect(0, 0, content.ActualWidth, content.ActualHeight);
+            drawing.DrawRectangle(window.Background ?? Brushes.White, null, bounds);
+            // Render the content's local bounds; its window margin must not shift and clip the right/bottom edges.
+            drawing.DrawRectangle(new VisualBrush(content) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds, Stretch = Stretch.Fill }, null, bounds);
+        }
         image.Render(background);
-        image.Render(content);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));
         using var file = File.Create(path); encoder.Save(file);
     }
@@ -292,6 +297,15 @@ public partial class MainWindow
             await CoreInspectPersonalPortal(scholarId, correctionWork, output, screenshots); checks.Add("scholar-native-author-portal-partitions-and-return");
             AssertSmoke(WorkList.Items.Count == 0 || activeQuery == null || DetailPanel.Children.OfType<TextBlock>().Any(item => item.Text.Contains(correctionWork)), "返回门户后成果详情丢失。");
             SwitchPage(5); await LoadMine(); await CoreInspectMyStatistics(output, screenshots); checks.Add("personal-native-private-statistics");
+            string targetDoi = "10.5555/core-target-" + suffix, citingDoi = "10.5555/core-citing-" + suffix;
+            object PaperFixture(string doi, object details, string oaStatus) => new { type = "PAPER", title = doi == targetDoi ? "库内参考论文" : "论文访问合成验收", date = "2026", doi, abstractText = "公开合成说明", venue = "模拟期刊", citationCount = 0, citationSource = "NativeFixture", oaStatus, simulated = true, sourceKey = doi, sourceUrl = "https://example.org/native-paper/" + suffix, contributors = Array.Empty<object>(), institutionIds = Array.Empty<string>(), fields = Array.Empty<string>(), details };
+            await reviewer.Post("api/admin/imports", new { requestKey = "core-paper-" + suffix, sourceName = "NativePaperAccess", works = new[] { PaperFixture(targetDoi, new { }, "UNKNOWN"), PaperFixture(citingDoi, new { paperAccess = new { oaSource = "模拟开放仓储", oaEvidenceUrl = "https://example.org/oa-evidence", oaLandingPage = "https://example.org/open-version", oaPdfUrl = "https://example.org/open.pdf", referencesSource = "模拟参考清单", referencesEvidenceUrl = "https://example.org/references", referenceTotal = 1, references = new[] { new { doi = targetDoi, title = "库内参考论文", citation = "有来源的引文方向，不能作为共著证据。" } } } }, "OPEN") } });
+            string citingId = (await owner.Get("api/works?dataset=demo&q=" + Uri.EscapeDataString(citingDoi)))["items"]!.Items().Single().Text("id"); string targetId = (await owner.Get("api/works?dataset=demo&q=" + Uri.EscapeDataString(targetDoi)))["items"]!.Items().Single().Text("id");
+            SwitchPage(0); await ShowDetail(citingId, null);
+            AssertSmoke(CoreControls<Button>(DetailPanel).Count(item => item.ToolTip?.ToString() is "https://example.org/oa-evidence" or "https://example.org/open-version" or "https://example.org/open.pdf") == 3, "OA来源或访问地址未呈现。");
+            CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-access-detail.png")); screenshots["paperAccessDetail"] = "core-paper-access-detail.png";
+            await CoreInspectReferences(targetId, output, screenshots); checks.Add("paper-native-access-references-and-local-link");
+            await CoreInspectDoi(citingDoi, output, screenshots); checks.Add("paper-native-doi-resolver");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
@@ -438,5 +452,37 @@ public partial class MainWindow
             catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
         };
         timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "本人统计"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "本人统计窗口未完成验收。");
+    }
+    private async Task CoreInspectReferences(string targetId, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; int stage = 0; DateTime deadline = DateTime.UtcNow.AddSeconds(30); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "论文参考文献" && w.IsVisible); if (viewer == null) return;
+            try
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("参考论文导航超时。");
+                if (stage == 0) { AssertSmoke(CoreControls<TextBlock>(viewer).Any(t => t.Text.Contains("模拟参考清单")), "参考来源未显示。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-references.png")); screenshots["paperReferences"] = "core-paper-references.png"; stage = 1; CoreControls<Button>(viewer).Single(b => AutomationProperties.GetAutomationId(b) == "LocalReference:" + targetId).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
+                if (stage == 1) { var child = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "公开成果详情" && w.IsVisible); if (child == null) return; AssertSmoke(CoreControls<TextBlock>(child).Any(t => t.Text == "库内参考论文"), "库内跳转目标不正确。"); child.Close(); stage = 2; return; }
+                if (stage == 2) { stage = 3; viewer.Close(); timer.Stop(); }
+            } catch (Exception ex) { failure = ex; foreach (var child in Application.Current.Windows.OfType<Window>().Where(w => w != this).Reverse().ToList()) child.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(DetailPanel).Single(b => AutomationProperties.GetAutomationId(b) == "PaperReferences")); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(stage == 3, "参考文献未完成返回。");
+    }
+    private async Task CoreInspectDoi(string doi, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool submitted = false, seen = false; DateTime deadline = DateTime.UtcNow.AddSeconds(30); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            try
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("DOI解析未完成。");
+                var editor = Application.Current.Windows.OfType<RequestEditor>().FirstOrDefault(w => w.Title == "解析 DOI" && w.IsVisible);
+                if (!submitted && editor != null) { CoreControls<TextBox>(editor).Single(item => AutomationProperties.GetName(item) == "DOI *").Text = "https://doi.org/" + doi; submitted = true; CoreControls<Button>(editor).Single(b => AutomationProperties.GetAutomationId(b) == "SaveRequest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
+                var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "DOI 解析结果" && w.IsVisible); if (viewer == null) return;
+                AssertSmoke(CoreControls<TextBlock>(viewer).Any(t => t.Text == doi) && CoreControls<Button>(viewer).Any(b => b.Content?.ToString()?.StartsWith("查看库内论文") == true), "DOI解析结果缺少规范标识或本地目标。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-doi-resolver.png")); screenshots["paperDoiResolver"] = "core-paper-doi-resolver.png"; seen = true; viewer.Close(); timer.Stop();
+            } catch (Exception ex) { failure = ex; foreach (var child in Application.Current.Windows.OfType<Window>().Where(w => w != this).Reverse().ToList()) child.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "解析 DOI"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "DOI解析未通过原生入口。");
     }
 }

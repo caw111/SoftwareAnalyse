@@ -195,9 +195,27 @@ public class CrossrefClient {
             contributors.add(new ImportService.Contributor(null,limit(name,100),"AUTHOR",null,orcid,affiliations));
         }
         Integer cited=item.path("is-referenced-by-count").isIntegralNumber()?item.path("is-referenced-by-count").asInt():null;if(cited!=null&&cited<0) cited=null;
-        var details=new LinkedHashMap<String,Object>();details.put("sourceType",type);details.put("classificationStatus","UNCLASSIFIED");details.put("parserVersion","crossref-v1");
+        var details=new LinkedHashMap<String,Object>();details.put("sourceType",type);details.put("classificationStatus","UNCLASSIFIED");details.put("parserVersion","crossref-v2-references");
         details.put("invalidOrcidCount",invalidOrcids);
         details.put("publisher",limit(item.path("publisher").asText(""),300));details.put("authorsTruncated",Math.max(0,item.path("author").size()-contributors.size()));
+        var access=new LinkedHashMap<String,Object>();
+        if(item.path("reference").isArray()) {
+            var references=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();int length=0;
+            for(var ref:item.path("reference")) {
+                String refDoi="";try {refDoi=Objects.toString(ImportService.normalizeDoi(ref.path("DOI").asText("")),"");} catch(ApiException invalid) { }
+                if(refDoi.length()>300) refDoi="";
+                if(!refDoi.isBlank()&&!seen.add(refDoi)) continue;
+                String refTitle=limit(cleanText(ref.path("article-title").asText("")),300),citation=limit(cleanText(ref.path("unstructured").asText("")),600);
+                if(citation.isBlank()) citation=limit(cleanText(ref.path("author").asText("")+" "+ref.path("journal-title").asText("")+" "+ref.path("year").asText("")),600);
+                if(refDoi.isBlank()&&refTitle.isBlank()&&citation.isBlank()) continue;
+                var mapped=Map.<String,Object>of("doi",refDoi,"title",refTitle,"citation",citation);int size=json.writeValueAsString(mapped).length();
+                if(references.size()>=100||length+size>11000) break;references.add(mapped);length+=size;
+            }
+            access.put("references",references);access.put("referenceTotal",Math.max(item.path("reference").size(),Math.max(0,item.path("reference-count").asInt(item.path("references-count").asInt(0)))));
+            access.put("referencesSource","Crossref");access.put("referencesEvidenceUrl",ENDPOINT+"/works/"+encode(doi));
+        }
+        // Crossref full-text/TDM links alone do not establish an openly accessible version.
+        if(!access.isEmpty()) details.put("paperAccess",access);
         String date="";for(String field:List.of("published-print","published-online","issued","published")) {date=publicationDate(item.path(field));if(!date.isBlank()) {details.put("dateSource",field);break;}}
         Long updated=null;try {updated=Instant.parse(item.path("indexed").path("date-time").asText()).toEpochMilli();} catch(RuntimeException ignored) { }
         return new ImportService.WorkInput("PAPER",title,date,doi,null,null,null,

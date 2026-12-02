@@ -183,6 +183,9 @@ jobs:
             foreach ($requiredCheck in @('scholar-native-author-portal-partitions-and-return','personal-native-private-statistics')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing personal business evidence: $requiredCheck" }
             }
+            foreach ($requiredCheck in @('paper-native-access-references-and-local-link','paper-native-doi-resolver')) {
+              if ($requiredCheck -notin $acceptance.checks) { throw "Missing paper access evidence: $requiredCheck" }
+            }
           } finally {
             ./scripts/stop-local.ps1
           }

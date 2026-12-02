@@ -58,6 +58,7 @@ public class ImportService {
     }
     static Normalized normalize(WorkInput w,String source) {
         if(!Set.of("PAPER","PATENT","PROJECT","AWARD").contains(w.type())) throw ApiException.bad("未知成果类型");
+        PaperAccessService.validate(w);
         String title=Normalizer.normalize(w.title(),Normalizer.Form.NFC).replaceAll("\\s+"," ").strip();
         if(title.isEmpty()) throw ApiException.bad("题名不能为空");
         Integer year=null;String precision=null;

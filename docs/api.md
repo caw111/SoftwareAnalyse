@@ -242,3 +242,9 @@ DOI/来源键最大300字符，公开检索关键词上限相应提高为500字�
 GET `/api/scholars/{id}/portal?section=confirmed&page=0&size=20&revision=版本`，无需登录。section只接受confirmed/candidates，分页沿用目录限制；人物ID不存在404、非法参数400、不可用版本410。返回scholar、works（items/total/page/size/revision）、statistics（仅有效确认集合）、candidateTotal、confirmationAsOf及notes。候选为来源署名排除有效确认；确认要求当前科研身份、同账号门户和成果关联均有效。目录使用所选历史版本，确认关系始终当前，不恢复已撤销的授权。私有申请、标签和说明不进入公开结果。
 
 GET `/api/me/statistics?dataset=real|demo`，仅登录USER/RESEARCHER，访客401、ADMIN403。响应outcomes为本人有效确认集合的类型/年度/引用/OA等聚合；applications为本人kind/state/count、applicationTotal总数，feedback为本人state/count。成果按dataset分开，申请/反馈涵盖本人全部记录；作用域由会话固定，查询参数中的其他用户ID不能扩大权限。无确认时统计为零，未知引用不按零处理。
+
+## 论文访问及参考文献
+
+GET `/api/papers/resolve?doi=DOI或doi.org链接&dataset=real|demo&revision=可选版本`，公共接口。返回规范doi、publisherUrl、同数据集同目录版本的local（未收录为null）、revision及dataset；不请求外站。格式/长度/数据集错误400，不存在的目录版本410。
+
+论文GET works/{id}响应增加paperAccess：publisherUrl、OA状态/来源/核验/页面/PDF、references及每条local/publisherUrl、referenceTotal、referencesState（UNKNOWN/KNOWN_EMPTY/AVAILABLE/PARTIAL）、citationCheckedAt/oaCheckedAt/referencesCheckedAt及notes。所有时间为已接受匹配元数据的最近入库观测，不等于实时核查；没有证据则null。结构化输入和限制见[论文访问设计](design/paper-access.md)。参考内链固定同版，不按题名模糊匹配，私有原始响应不公开。

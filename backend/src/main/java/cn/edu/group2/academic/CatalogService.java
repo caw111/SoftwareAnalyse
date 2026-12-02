@@ -11,9 +11,10 @@ public class CatalogService {
     private final Db db;
     private final ObjectMapper json;
     private final SearchIndexService index;
+    private final PaperAccessService papers;
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index) {this.db=db;this.json=json;this.index=index;}
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers) {this.db=db;this.json=json;this.index=index;this.papers=papers;}
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision) {}
     Query query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
@@ -102,6 +103,7 @@ public class CatalogService {
         row.put("sources",db.rows("SELECT id,source_name,source_key,source_url,checksum,fetched_at,source_updated_at FROM source_record WHERE work_id=? AND accepted=TRUE AND revision<=? ORDER BY fetched_at,id",id,v));
         row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
         row.put("institutions",db.rows("SELECT i.id,i.name FROM work_institution_revision wi JOIN institution i ON i.id=wi.institution_id WHERE wi.work_id=? AND wi.revision=? ORDER BY i.id",id,contentRevision));
+        if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));
         return row;
     }
     public Map<String,Object> stats(Query q) {

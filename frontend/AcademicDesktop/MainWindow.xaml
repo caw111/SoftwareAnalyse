@@ -34,7 +34,7 @@
                   <ComboBox x:Name="ScholarFilter" Grid.Column="1" DisplayMemberPath="Label" SelectedValuePath="Id" Margin="0,0,8,0" ToolTip="按独立人物 ID 筛选"/>
                   <ComboBox x:Name="FieldFilter" Grid.Column="2" DisplayMemberPath="Name" SelectedValuePath="Id" Margin="0,0,8,0"/>
                   <TextBox x:Name="YearFrom" Grid.Column="3" ToolTip="起始年"/><TextBlock Grid.Column="4" Text="—" HorizontalAlignment="Center"/><TextBox x:Name="YearTo" Grid.Column="5" ToolTip="截止年"/>
-                  <Button Grid.Column="6" Content="重置" Click="ResetSearch" Style="{StaticResource Secondary}" Margin="8,0,0,0"/>
+                  <StackPanel Grid.Column="6" Orientation="Horizontal"><Button Content="重置" Click="ResetSearch" Style="{StaticResource Secondary}" Margin="8,0,0,0"/><Button Content="解析 DOI" Click="DoiResolverClick" Style="{StaticResource Secondary}" Margin="8,0,0,0"/></StackPanel>
                 </Grid>
               </StackPanel>
             </Border>

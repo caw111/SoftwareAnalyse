@@ -186,6 +186,7 @@ public partial class MainWindow : Window
         AddDetail("发表 / 公告", work.Text("venue", "未知"));
         AddDetail("标识", work.Text("doi", work.Text("identifier", "无公开编号")) + "  " + Labels.Identifier(work.Text("identifierType")));
         if (work.Text("type") == "PAPER") AddDetail("引用与开放状态", (work["citationCount"] == null ? "引用未知" : $"引用 {work.Text("citationCount")} · {work.Text("citationSource")}") + "\n" + (work.Text("oaStatus") switch { "OPEN" => "发现开放版本", "NOT_FOUND" => "未发现开放版本", _ => "开放状态未知" }));
+        AddPaperAccess(DetailPanel, work, this);
         var people = work["contributors"]!.Items().Select(p => $"{p.Text("name")} · {Labels.Role(p.Text("role"))}\n{ContributorAffiliation(p)}  {p.Text("scholarId")}").ToList();
         AddDetail("贡献者与署名机构", people.Count == 0 ? "未公开个人名单；不根据单位推断个人。" : string.Join("\n\n", people));
         AddContributorLinks(DetailPanel, work, this);
@@ -193,7 +194,7 @@ public partial class MainWindow : Window
         AddDetail("领域", string.Join("、", work["fields"]!.Items().Select(f => f.Text("fieldName"))));
         AddDetail("摘要 / 说明", work.Text("abstractText", "未提供"));
         if (work["details"] is JsonObject details)
-            foreach (var item in details) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
+            foreach (var item in details.Where(item => item.Key != "paperAccess")) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
         DetailPanel.Children.Add(Text("来源与证据", 14, true));
         foreach (var source in work["sources"]!.Items())
         {

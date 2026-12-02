@@ -151,7 +151,7 @@ public partial class MainWindow
         var panel = new StackPanel { Margin = new Thickness(24) }; panel.Children.Add(Text(work.Text("title"), 20, true)); panel.Children.Add(Text(Labels.Type(work.Text("type")) + " · " + work.Text("venue") + " · " + work.Text("dateValue", "时间未知") + "\n" + work.Text("doi", work.Text("identifier", "无公开编号")), 13));
         panel.Children.Add(Text(string.Join("、", work["contributors"]!.Items().Select(person => person.Text("name"))), 13));
         AddContributorLinks(panel, work, viewer);
-        if (work.Text("doi") != "") { var publisher = new Button { Content = "出版社页面" }; publisher.Click += (_, _) => OpenLink("https://doi.org/" + Uri.EscapeDataString(work.Text("doi"))); panel.Children.Add(publisher); }
+        AddPaperAccess(panel, work, viewer);
         panel.Children.Add(Text(work.Text("abstractText", "未提供摘要"), 13));
         foreach (var source in work["sources"]!.Items()) { string url = source.Text("sourceUrl"); var link = SecondaryButton("来源：" + source.Text("sourceName")); link.Click += (_, _) => OpenLink(url); panel.Children.Add(link); }
         var close = SecondaryButton("返回"); close.Click += (_, _) => viewer.Close(); panel.Children.Add(close);

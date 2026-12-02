@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+FR-PAPER-002～006新增DOI解析、带来源OA入口、参考文本/同版DOI内链及引用/OA/参考最近观测。结构设计见[论文访问](design/paper-access.md)，验收状态见[本轮记录](verification/paper-access-2026-12-02.md)。
+
 FR-STAT-005/008、FR-SCHOLAR-002、FR-PORTAL-001/009新增独立ID人员导航、确认/候选门户分区、公开确认统计和本人私有统计。设计与实现定位见[个人统计设计](design/personal-statistics.md)，当前验证见[验收记录](verification/personal-statistics-2026-12-02.md)；总台账在最终证据取得后更新为通过。
 
 V12补采申请已接通FR-INDEXREQ-001～005，取得119项H2/PG、四类型原生流程/PNG及官方低量FOUND证据，见[补采记录](verification/index-requests-2026-12-02.md)。V13/V14补齐FR-PORTAL-010、FR-FEEDBACK-001及FR-OUTCOME-005/SPEC-QUALITY-01的纠错、反馈和冲突裁决，当前验收状态见[纠错治理记录](verification/corrections-governance-2026-12-02.md)。软删除/归并及其余核心项继续以总台账为准。

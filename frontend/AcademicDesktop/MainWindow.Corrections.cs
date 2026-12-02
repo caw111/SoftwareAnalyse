@@ -60,6 +60,7 @@ public partial class MainWindow
         var cited = editor.TextField("引用数（论文可填非负整数，空白表示未知）", work.Text("citationCount"), 12, editable && work.Text("type") == "PAPER");
         var citationSource = editor.TextField("引用数据来源", work.Text("citationSource"), 200, editable && work.Text("type") == "PAPER");
         var oa = new ComboBox { ItemsSource = new[] { new ReferenceItem("UNKNOWN", "未知"), new ReferenceItem("OPEN", "已知开放"), new ReferenceItem("NOT_FOUND", "未发现开放版本") }, DisplayMemberPath = "Name", SelectedValuePath = "Id", IsEnabled = editable && work.Text("type") == "PAPER", SelectedValue = work.Text("oaStatus") }; editor.AddField("开放获取状态", oa);
+        Action savePaperAccess = AddPaperAccessEditor(editor, work, editable);
         var detailInputs = new Dictionary<string, TextBox>();
         if (work["details"] is JsonObject extras)
             foreach (string key in TypeFields(work.Text("type")))
@@ -89,6 +90,7 @@ public partial class MainWindow
             work["contributors"] = members; work["institutionIds"] = new JsonArray(SupplementList(institutions.Text).Select(item => (JsonNode?)JsonValue.Create(item)).ToArray()); work["fields"] = new JsonArray(SupplementList(fields.Text).Select(item => (JsonNode?)JsonValue.Create(item)).ToArray());
             int? count = null; if (!string.IsNullOrWhiteSpace(cited.Text)) { if (!int.TryParse(cited.Text, out int value) || value < 0) throw new InvalidOperationException("引用数须为非负整数或空白。"); count = value; }
             work["citationCount"] = count.HasValue ? JsonValue.Create(count.Value) : null; work["citationSource"] = citationSource.Text; work["oaStatus"] = SelectedId(oa);
+            savePaperAccess();
             foreach (var pair in detailInputs) work["details"]![pair.Key] = SupplementListField(pair.Key) ? new JsonArray(SupplementList(pair.Value.Text).Select(item => (JsonNode?)JsonValue.Create(item)).ToArray()) : JsonValue.Create(pair.Value.Text.Trim());
             if (IsAdmin) await api.Post("api/admin/works/" + workId + "/revision", new { baseRevision, work, reason = evidence.Text, evidenceUrl = source.Text.Trim(), locked = locked.IsChecked == true });
             else

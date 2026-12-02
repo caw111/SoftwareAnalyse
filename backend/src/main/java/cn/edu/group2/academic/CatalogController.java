@@ -6,7 +6,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api")
 public class CatalogController {
     private final CatalogService catalog;
-    CatalogController(CatalogService catalog) {this.catalog=catalog;}
+    private final PaperAccessService papers;
+    CatalogController(CatalogService catalog,PaperAccessService papers) {this.catalog=catalog;this.papers=papers;}
+    @GetMapping("/papers/resolve") Object resolve(@RequestParam String doi,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Long revision) {
+        return papers.resolve(doi,catalog.query("","","","","",null,null,dataset,"relevance",0,20,revision));
+    }
     @GetMapping({"/works","/statistics"})
     Object search(jakarta.servlet.http.HttpServletRequest request,
         @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String type,
