@@ -10,7 +10,7 @@ internal sealed class RequestEditor : Window
     private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap };
     private bool saving;
     public Func<Task>? SaveAction { get; set; }
-    public RequestEditor(Window owner, string title, string description, bool editable)
+    public RequestEditor(Window owner, string title, string description, bool editable, string saveLabel = "保存草稿 / 补充资料")
     {
         Owner = owner; Icon = owner.Icon; Title = title; Width = 600; Height = 740;
         Style = (Style)owner.FindResource(typeof(Window));
@@ -21,7 +21,7 @@ internal sealed class RequestEditor : Window
         panel.Children.Add(fields); panel.Children.Add(error);
         AutomationProperties.SetAutomationId(error, "RequestError");
         var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var save = new Button { Content = "保存草稿 / 补充资料", Visibility = editable ? Visibility.Visible : Visibility.Collapsed };
+        var save = new Button { Content = saveLabel, Visibility = editable ? Visibility.Visible : Visibility.Collapsed };
         AutomationProperties.SetAutomationId(save, "SaveRequest");
         var close = new Button { Content = editable ? "取消" : "关闭", IsCancel = true };
         close.Click += (_, _) => Close();

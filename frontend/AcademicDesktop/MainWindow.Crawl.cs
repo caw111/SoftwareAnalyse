@@ -429,7 +429,7 @@ public partial class MainWindow
             $"未分类 {data.Number("unclassified")} 项 · 机构未匹配 {data.Number("institutionUnmatched")} 项 · 失败采集任务 {data.Number("failedCrawls")} 项";
         QualityConflicts.ItemsSource = data["conflicts"]!.Items().Select(item => new MetadataConflictVm(item)).ToList();
         UpdatePager(data, QualityPageInfo, QualityPrevious, QualityNext);
-        QualityDetail.Text = "选择冲突查看来源与版本。本页只读，冲突资料不会覆盖当前公开成果。";
+        QualityDetail.Text = "选择冲突查看来源与版本。经明确裁决后才能修改公共记录。";
     }
     private async void RefreshQuality(object sender, RoutedEventArgs e) => await Run(LoadQuality);
     private async void QualityPageChanged(object sender, RoutedEventArgs e) => await Run(async () => { qualityPage = Math.Max(0, qualityPage + int.Parse(((Button)sender).Tag.ToString()!)); await LoadQuality(); });

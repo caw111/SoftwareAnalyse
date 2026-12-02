@@ -188,7 +188,7 @@ public class ImportService {
             if(conflict!=null) {
                 conflicts++;
                 if(db.count("SELECT COUNT(*) FROM metadata_conflict WHERE work_id=? AND source_id=? AND reason=?",workId,sourceId,conflict)==0)
-                    db.update("INSERT INTO metadata_conflict(id,work_id,source_id,base_revision,reason,state,created_at) VALUES(?,?,?,?,?,'OPEN',?)",Db.id(),workId,sourceId,revision,conflict,now);
+                    db.update("INSERT INTO metadata_conflict(id,work_id,source_id,base_revision,reason,state,created_at,observed_work_revision,candidate_json) VALUES(?,?,?,?,?,'OPEN',?,?,?)",Db.id(),workId,sourceId,revision,conflict,now,current.get("revision"),normalized);
             }
         }
         for(String workId:changed) {snapshots.publish(workId,next);searchIndex.index(workId,next);}
@@ -214,7 +214,7 @@ public class ImportService {
         try {var w=json.readValue(legacy.getFirst().get("rawJson").toString(),WorkInput.class);return materialHash(w,normalize(w,current.get("primarySourceName").toString()));}
         catch(RuntimeException ignored) {return "";} // Unknown old material requires review across sources.
     }
-    private String materialHash(WorkInput w,Normalized n) {
+    String materialHash(WorkInput w,Normalized n) {
         Map<String,Object> material=new TreeMap<>();
         material.put("title",n.title());material.put("type",w.type());material.put("date",blank(w.date())?null:w.date());
         material.put("doi",n.doi());material.put("identifier",w.identifier());material.put("identifierType",w.identifierType());material.put("authority",w.authority());
@@ -236,7 +236,7 @@ public class ImportService {
         return value;
     }
     private static String normalizedOrcid(String raw) {return blank(raw)?null:ProfileService.normalizeOrcid(raw);}
-    private void writeCurrent(WorkInput w,Normalized n,String id,Map<String,Object> current,String hash,String source,long revision,long now,boolean trustedCrossref) {
+    void writeCurrent(WorkInput w,Normalized n,String id,Map<String,Object> current,String hash,String source,long revision,long now,boolean trustedCrossref) {
         String search=(n.title()+" "+Objects.toString(n.doi(),"")+" "+Objects.toString(w.identifier(),"")+" "+Objects.toString(w.abstractText(),"")+" "+Objects.toString(w.venue(),"")
             +" "+String.join(" ",w.contributors().stream().map(c->c.name()+" "+String.join(" ",c.rawAffiliations()==null?List.of():c.rawAffiliations())).toList())).toLowerCase(Locale.ROOT);
         Object[] values={n.key(),w.type(),n.title(),search,blank(w.date())?null:w.date(),n.dateKind(),n.precision(),n.year(),n.doi(),w.identifier(),w.identifierType(),w.authority(),

@@ -32,6 +32,21 @@
 | GET `/api/index-applications/{id}` | 本人或ADMIN | 范围、预检查、审核及执行进度 |
 | GET `/api/index-applications/{id}/results` | 本人或ADMIN | page/size分页公开结果 |
 | POST `/api/index-applications/{id}/actions` | ADMIN | version/action/reason，停止、接续或候选确认 |
+| GET `/api/works/{id}/correction-template` | 公开 | 最新修订、锁定状态和可核对公共资料 |
+| POST `/api/correction-applications` | RESEARCHER | workId/baseRevision/proposal/evidenceUrl/evidence保存纠错草稿 |
+| POST `/api/correction-applications/{id}` | 本人RESEARCHER | version/details修改草稿或待补充提案 |
+| POST `/api/admin/works/{id}/revision` | ADMIN | 有依据的原子公开修订 |
+| POST `/api/admin/works/{id}/lock` | ADMIN | baseRevision/locked/reason，记录级人工锁定 |
+| GET `/api/admin/works/{id}/changes` | ADMIN | 修订前后值、操作者、依据和来源 |
+| GET/POST `/api/admin/quality/conflicts/{id}` | ADMIN | 对比来源 / version/baseRevision/action/reason/locked裁决 |
+| GET `/api/feedback/challenge` | 公开 | 一次性匿名提交校验，5分钟有效并限流 |
+| POST `/api/feedback` | 公开或登录 | 成果/门户反馈，匿名需challengeId/answer |
+| GET `/api/me/feedback` | 本人 | page/size分页本人反馈 |
+| GET `/api/feedback/{id}` | 本人或ADMIN | 私有资料、处理进度及历史 |
+| POST `/api/feedback/{id}/status` | 查询凭据持有人 | receipt查询单条记录 |
+| POST `/api/feedback/{id}/supplement` | 本人或凭据持有人 | version/description/evidenceUrl/receipt补充待补充反馈 |
+| GET `/api/admin/feedback` | ADMIN | page/size分页反馈审核队列 |
+| POST `/api/admin/feedback/{id}` | ADMIN | version/action/reason/relatedChangeId审核反馈 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
 | POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
@@ -207,3 +222,17 @@ SUBMIT会先做无锁外部预检查，再在版本/状态校验下提交；预�
 详情返回claimState/claimVersion、scope、precheck、processingState、processingVersion、tasks摘要、resultCount及前50条results。完整结果GET `/results?page=0&size=20`，size1–100；两接口均仅本人或管理员。执行状态明确区分WAITING/RUNNING/RETRYING/COMPLETED/NO_DATA/FAILED/STOPPED/PARTIAL/REVIEW_REQUIRED/NEEDS_SELECTION，不将APPROVED等同收录成功。预算耗尽、来源错误和冲突不标全部完成。未确认多候选保持待核对。
 
 DOI/来源键最大300字符，公开检索关键词上限相应提高为500字符以便精确查找长DOI；词项预算仍受40个限制。详细范围及证据见[补采验证](verification/index-requests-2026-12-02.md)。
+
+## 纠错与冲突治理（V13）
+
+纠错请求`{workId,baseRevision,proposal:WorkInput,evidenceUrl,evidence}`，编辑`{version,details:{上述字段}}`。申请人仅科研角色且只能修改本人草稿/待补充；不能更换目标或真实/模拟标志和类型。基于当前成果修订提交，过期必须核对最新资料并补充，不能覆盖已有新修订。状态仍沿用claims。
+
+管理员直接修订`{baseRevision,work:WorkInput,reason,evidenceUrl,locked}`；变更类型与已确认角色冲突、新强标识占用、资料无效、旧版本均拒绝。审核/直接修订沿用原始来源身份及源更新时间，另存治理来源及完整前后快照；公共发布与索引/关系/目录指针同事务。批准纠错默认锁定，私有申请证据不写入公开来源。
+
+冲突详情返回current/candidate、currentRevision/observedWorkRevision、source、locked等。裁决`{version,baseRevision,action:ADOPT/KEEP/REJECT,reason,locked}`；已处理或版本过期409。提案基于旧成果时拒绝ADOPT，强标识冲突须先走明确修订/归并治理。KEEP/REJECT不改公开内容修订；锁定/解除和裁决均审计。
+
+## 公众反馈（V14）
+
+创建`{targetKind:WORK/PORTAL,targetId,issueType:METADATA/IDENTITY/DUPLICATE/BROKEN_LINK/OTHER,description,evidenceUrl,challengeId,answer}`。描述最多4000、证据URL2048字符；匿名challengeId/answer必需，登录账号可免算术校验。每客户端每分钟最多5条提交、10次挑战；挑战一次性且5分钟有效。返回id/receipt/state；receipt仅本次返回，数据库只存哈希。
+
+本人/管理员GET详情，匿名用POST status携带receipt；凭据或账号对象授权失败403。反馈列表不包含凭据、客户端哈希。材料和处理历史私有。管理员先TAKE（10分钟），再RESOLVE/REJECT/NEED_MORE_INFO/RELEASE；携带最新version，终态不可覆盖。处理意见必填；relatedChangeId可关联目标成果的真实治理修订，不会因受理自动修改公开字段。待补充时本人或凭据持有人提交version/description/evidenceUrl，匿名再带receipt，返回PENDING并保留原材料。

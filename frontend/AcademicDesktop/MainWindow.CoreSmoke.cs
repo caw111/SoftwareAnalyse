@@ -58,6 +58,7 @@ public partial class MainWindow
                 editor.UpdateLayout();
                 if (submitted)
                 {
+                    if (editor.Title == "反馈已受理") { CoreCapture(editor, Path.Combine(Path.GetDirectoryName(output)!, "core-feedback-receipt.png")); screenshots["feedbackReceipt"] = "core-feedback-receipt.png"; editor.Close(); return; }
                     var error = CoreControls<TextBlock>(editor).FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == "RequestError");
                     if (error?.Text.Length > 0) throw new InvalidOperationException(error.Text);
                     return;
@@ -252,7 +253,38 @@ public partial class MainWindow
                 await CoreInspectIndexProgress(index.Id, output, "core-index-owner-" + kind, screenshots, false);
                 indexClaims.Add(index.Id); checks.Add("index-native-apply-review-progress-" + kind);
             }
-            report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(0);
+            string correctionWork = publishedWorks[0]!.GetValue<string>(); var prior = await api.Get("api/works/" + correctionWork); long priorRevision = prior.Number("revision");
+            await ShowDetail(correctionWork, null);
+            string correctedTitle = "界面审核纠错" + suffix[..8];
+            await CoreFillRequest("申请纠错", editor =>
+            {
+                var boxes = CoreControls<TextBox>(editor).Where(item => AutomationProperties.GetName(item) != "").ToDictionary(AutomationProperties.GetName);
+                boxes["修订后成果名称 *"].Text = correctedTitle; boxes["私有纠错说明与证据 *"].Text = "本机合成私有纠错证明，禁止作为公开原文。"; boxes["修订核验来源 *（http:// 或 https://）"].Text = "https://example.org/core-correction/" + suffix;
+            }, output, "core-correction-form", screenshots);
+            var correction = MyClaims.Items.OfType<ClaimVm>().Single(item => item.Data.Text("kind") == "CORRECTION" && item.Data.Text("state") == "DRAFT"); MyClaims.SelectedItem = correction; await CoreClick(ResubmitClaim);
+            api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8); await LoadAdmin();
+            busy = false; ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().Single(item => item.Id == correction.Id);
+            DateTime correctionLimit = DateTime.UtcNow.AddSeconds(20); while (busy) { if (DateTime.UtcNow > correctionLimit) throw new TimeoutException("纠错审核资料未加载。"); await Task.Delay(100); } busy = true;
+            AssertSmoke(ReviewEvidence.Text.Contains(correctedTitle) && ReviewEvidence.Text.Contains("当前公开资料"), "纠错前后对比未展示。");
+            await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "领取审核"))); ReviewReason.Text = "核对合成公开证据后发布题名修订。"; await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "通过")));
+            var afterCorrection = await owner.Get("api/works/" + correctionWork); AssertSmoke(afterCorrection.Text("title") == correctedTitle, "纠错未发布：" + BannerText.Text);
+            AssertSmoke((await owner.Get($"api/works/{correctionWork}?revision={priorRevision}")).Text("title") == prior.Text("title"), "纠错覆盖了旧版本。"); checks.Add("correction-native-review-and-old-release");
+            var conflictRecord = (await owner.Get("api/works/" + correctionWork + "/correction-template"))["work"]!.DeepClone(); conflictRecord["title"] = "来源冲突界面提案" + suffix[..8]; conflictRecord["sourceKey"] = "other-" + suffix;
+            await reviewer.Post("api/admin/imports", new { requestKey = "core-conflict-" + suffix, sourceName = "CoreConflict" + suffix, works = new[] { conflictRecord } });
+            SwitchPage(7); AdminCatalogTabs.SelectedIndex = 3; await LoadQuality();
+            var conflict = QualityConflicts.Items.OfType<MetadataConflictVm>().Single(item => item.Data.Text("workId") == correctionWork && item.Data.Text("state") == "OPEN"); QualityConflicts.SelectedItem = conflict;
+            await CoreResolveConflict(output, screenshots); AssertSmoke((await reviewer.Get("api/admin/quality/conflicts/" + conflict.Data.Text("id"))).Text("state") == "ADOPTED", "冲突界面裁决未生效。"); checks.Add("quality-native-compare-and-adopt");
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(0); await ShowDetail(correctionWork, null);
+            await CoreFillRequest("反馈资料问题", editor =>
+            {
+                var boxes = CoreControls<TextBox>(editor).Where(item => AutomationProperties.GetName(item) != "").ToDictionary(AutomationProperties.GetName);
+                boxes["问题描述与证据 *"].Text = "合成私有反馈说明，用于受理流程验收。"; boxes["可核查的证据页面 *（http:// 或 https://）"].Text = "https://example.org/core-feedback/" + suffix;
+            }, output, "core-feedback-form", screenshots);
+            var feedbackRows = await owner.Get("api/me/feedback"); string feedbackId = feedbackRows["items"]!.Items().First().Text("id");
+            api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8);
+            await CoreReviewFeedback(feedbackId, output, screenshots); AssertSmoke((await owner.Get("api/feedback/" + feedbackId)).Text("state") == "RESOLVED", "反馈原生受理未完成。"); checks.Add("feedback-native-submit-review-and-receipt");
+            report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
         finally
@@ -299,5 +331,42 @@ public partial class MainWindow
         timer.Start();
         try { await CoreClick(admin ? ReviewIndexProgress : InspectIndexRequest); } finally { timer.Stop(); }
         if (failure != null) throw failure; AssertSmoke(seen, "补采进度未完成验收。");
+    }
+    private async Task CoreResolveConflict(string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool clicked = false; DateTime deadline = DateTime.UtcNow.AddSeconds(30);var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "来源冲突比较与裁决" && item.IsVisible);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("冲突裁决窗口超时。"); viewer?.Close(); timer.Stop(); return; } if (viewer == null) return;
+            try
+            {
+                var root = (DockPanel)viewer.Content; if (!root.IsEnabled) return;
+                if (clicked) { var error = CoreControls<TextBlock>(viewer).Last().Text; if (!string.IsNullOrWhiteSpace(error)) throw new InvalidOperationException(error); return; }
+                AssertSmoke(CoreControls<TextBox>(viewer).Count(item => item.IsReadOnly) == 2, "未展示两方来源内容。");
+                CoreControls<TextBox>(viewer).Single(item => !item.IsReadOnly).Text = "核对两个来源后采纳合成提案并锁定，保留旧版本。";
+                CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-quality-compare.png")); screenshots["qualityCompare"] = "core-quality-compare.png";
+                clicked = true; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "采纳提案")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };timer.Start();try {await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "比较来源并裁决")));}finally {timer.Stop();}if (failure != null) throw failure;AssertSmoke(clicked,"未完成冲突裁决按钮操作。");
+    }
+    private async Task CoreReviewFeedback(string id, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; int stage = 0; DateTime deadline = DateTime.UtcNow.AddSeconds(40); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(item => item.Title == "公众反馈审核" && item.IsVisible);
+            if (DateTime.UtcNow > deadline) { failure = new TimeoutException("公众反馈审核超时。"); viewer?.Close(); timer.Stop(); return; } if (viewer == null) return;
+            try
+            {
+                var root = (Grid)viewer.Content; if (!root.IsEnabled) return; var grid = CoreControls<DataGrid>(viewer).Single();
+                if (stage == 0) { grid.SelectedItem = grid.Items.Cast<object>().Single(item => (string)item.GetType().GetProperty("Id")!.GetValue(item)! == id); stage = 1; return; }
+                var text = CoreControls<TextBox>(viewer).Single(item => item.IsReadOnly).Text;
+                if (stage == 1) { AssertSmoke(text.Contains("合成私有反馈"), "审核员未看到反馈原文。"); stage = 2; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "领取")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
+                if (stage == 2) { if (!text.StartsWith("审核中")) return; CoreControls<TextBox>(viewer).Single(item => item.ToolTip?.ToString() == "处理依据").Text = "核对合成反馈后已处理，记录原始证据及结论。"; stage = 3; CoreControls<Button>(viewer).Single(item => Equals(item.Content, "已处理")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
+                if (!text.StartsWith("已处理")) return;
+                CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-feedback-reviewed.png")); screenshots["feedbackReviewed"] = "core-feedback-reviewed.png"; stage = 4; viewer.Close(); timer.Stop();
+            } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        }; timer.Start();try {await CoreClick(CoreControls<Button>(this).Single(item => Equals(item.Content, "数据反馈 / 受理查询")));}finally {timer.Stop();}if (failure != null) throw failure;AssertSmoke(stage==4,"反馈审核未完成。");
     }
 }

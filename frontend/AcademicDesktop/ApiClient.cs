@@ -99,7 +99,7 @@ public sealed class ClaimVm(JsonNode data)
     public JsonNode Data { get; } = data;
     public string Id => Data.Text("id"); public int Version => (int)Data.Number("version");
     public string KindLabel => Labels.Kind(Data.Text("kind")); public string StateLabel => Labels.State(Data.Text("state"));
-    public string StageLabel => Data.Text("kind") switch { "INDEX" => Labels.IndexState(Data.Text("processingState", "REVIEW_PENDING")), "SUPPLEMENT" => "非论文审核发布", "PORTAL_NEW" => "新建或关联学者", "INSTITUTION" => "机构资料审核", "IDENTITY" => "科研身份核验", "PORTAL" => "学者门户认领", "REVOKE" => "撤销关联", _ => "确认贡献" };
+    public string StageLabel => Data.Text("kind") switch { "CORRECTION" => "公共题录审核修订", "INDEX" => Labels.IndexState(Data.Text("processingState", "REVIEW_PENDING")), "SUPPLEMENT" => "非论文审核发布", "PORTAL_NEW" => "新建或关联学者", "INSTITUTION" => "机构资料审核", "IDENTITY" => "科研身份核验", "PORTAL" => "学者门户认领", "REVOKE" => "撤销关联", _ => "确认贡献" };
     public string TargetLabel => Data.Text("targetLabel"); public string ApplicantName => Data.Text("applicantName");
 }
 public sealed class ImportVm(JsonNode data)
@@ -123,7 +123,7 @@ public static class Labels
     public static string Identifier(string type) => type switch { "application_number" => "申请号", "approval_number" => "批准号", "award_project_number" => "奖励项目编号", _ => type };
     public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", _ => field };
     public static string Type(string type) => type switch { "PAPER" => "论文", "PATENT" => "授权专利", "PROJECT" => "科研项目", "AWARD" => "获奖", _ => type };
-    public static string Kind(string kind) => kind switch { "INDEX" => "论文补采申请", "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "门户认证申请", "PORTAL" => "门户认证申请", "OUTCOME" => "成果申领", "REVOKE" => "成果申领", _ => kind };
+    public static string Kind(string kind) => kind switch { "CORRECTION" => "公共题录纠错", "INDEX" => "论文补采申请", "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "门户认证申请", "PORTAL" => "门户认证申请", "OUTCOME" => "成果申领", "REVOKE" => "成果申领", _ => kind };
     public static string State(string state) => state switch
     {
         "DRAFT" => "草稿", "PENDING_VERIFICATION" => "待验证", "VERIFYING" => "验证中", "PENDING_REVIEW" => "待审核",
@@ -185,7 +185,7 @@ public sealed class MetadataConflictVm(JsonNode data)
     public JsonNode Data { get; } = data;
     public string Title => Data.Text("title", Data.Text("workId"));
     public string SourceName => Data.Text("sourceName");
-    public string StateLabel => Data.Text("state") == "OPEN" ? "待复核" : Data.Text("state");
+    public string StateLabel => Data.Text("state") switch { "OPEN" => "待复核", "ADOPTED" => "已采纳", "KEPT" => "保留当前", "REJECTED" => "已驳回", _ => Data.Text("state") };
     public string ReasonLabel => Data.Text("reason") switch
     {
         "SOURCE_IDENTITY_CONFLICT" => "来源强标识冲突", "CROSS_SOURCE_FIELD_CONFLICT" => "不同来源字段冲突",

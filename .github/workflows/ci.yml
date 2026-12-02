@@ -173,11 +173,11 @@ jobs:
             if (!$report.ok -or $report.api -ne $env:ACADEMIC_API_URL) { throw 'Desktop/API connection report failed.' }
             $env:ACADEMIC_SMOKE_OUTPUT = Join-Path $PWD 'artifacts/core-business/core-smoke.json'
             $business = Start-Process -FilePath './artifacts/windows-x64/AcademicDesktop.exe' -ArgumentList '--core-smoke' -WindowStyle Hidden -PassThru
-            if (!$business.WaitForExit(180000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
+            if (!$business.WaitForExit(240000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
             if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
             $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
             if (!$acceptance.ok) { throw "Native business acceptance failed: $($acceptance.error)" }
-            foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD','index-native-apply-review-progress-PAPER','index-native-apply-review-progress-ISSUE','index-native-apply-review-progress-JOURNAL','index-native-apply-review-progress-CONFERENCE')) {
+            foreach ($requiredCheck in @('portal-native-form-save','portal-native-submit','portal-native-admin-resolution-and-approval','claim-native-material-history','supplement-native-publish-PATENT','supplement-native-publish-PROJECT','supplement-native-publish-AWARD','index-native-apply-review-progress-PAPER','index-native-apply-review-progress-ISSUE','index-native-apply-review-progress-JOURNAL','index-native-apply-review-progress-CONFERENCE','correction-native-review-and-old-release','quality-native-compare-and-adopt','feedback-native-submit-review-and-receipt')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing native acceptance evidence: $requiredCheck" }
             }
           } finally {

@@ -30,6 +30,7 @@ public class ClaimHistory {
             case "INSTITUTION" -> db.one("SELECT name,english_name,country,website,email_domain,ror_id FROM institution_application WHERE claim_id=?",id);
             case "PORTAL_NEW" -> db.one("SELECT name,institution_id,bio,source_url,orcid,simulated FROM portal_application WHERE claim_id=?",id);
             case "SUPPLEMENT" -> Map.of("work",json.readTree(db.one("SELECT work_json FROM outcome_application WHERE claim_id=?",id).get("workJson").toString()));
+            case "CORRECTION" -> {var data=db.one("SELECT base_revision,proposal_json,evidence_url FROM correction_application WHERE claim_id=?",id);data.put("proposal",json.readTree(data.remove("proposalJson").toString()));yield data;}
             case "INDEX" -> Map.of("scope",json.readTree(db.one("SELECT scope_json FROM index_application WHERE claim_id=?",id).get("scopeJson").toString()));
             default -> Map.of();
         };

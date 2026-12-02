@@ -7,9 +7,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClaimService {
-    final Db db;final ImportService audit;final InstitutionService institutions;final PortalApplicationService portals;final ClaimHistory history;final OutcomeApplicationService supplements;final IndexRequestService indexes;
+    final Db db;final ImportService audit;final InstitutionService institutions;final PortalApplicationService portals;final ClaimHistory history;final OutcomeApplicationService supplements;final IndexRequestService indexes;final CorrectionService corrections;
     static final Set<String> TERMINAL=Set.of("APPROVED","REJECTED","WITHDRAWN","NO_DATA");
-    ClaimService(Db db,ImportService audit,InstitutionService institutions,PortalApplicationService portals,ClaimHistory history,OutcomeApplicationService supplements,IndexRequestService indexes) {this.db=db;this.audit=audit;this.institutions=institutions;this.portals=portals;this.history=history;this.supplements=supplements;this.indexes=indexes;}
+    ClaimService(Db db,ImportService audit,InstitutionService institutions,PortalApplicationService portals,ClaimHistory history,OutcomeApplicationService supplements,IndexRequestService indexes,CorrectionService corrections) {this.db=db;this.audit=audit;this.institutions=institutions;this.portals=portals;this.history=history;this.supplements=supplements;this.indexes=indexes;this.corrections=corrections;}
     public record Create(@NotBlank String kind,@NotBlank @Size(max=80) String targetId,
         @NotBlank @Size(max=10000) String evidence,@NotNull @Size(max=40) String contributionRole) {}
     public record Action(@Min(0) int version,@NotBlank String action,@NotNull @Size(max=2000) String reason,
@@ -38,7 +38,7 @@ public class ClaimService {
     }
     @Transactional
     public Map<String,Object> create(Create input,AuthService.Actor actor) {
-        if(Set.of("INSTITUTION","PORTAL_NEW","SUPPLEMENT","INDEX").contains(input.kind())) throw ApiException.bad("请使用对应的专用申请入口填写完整资料");
+        if(Set.of("INSTITUTION","PORTAL_NEW","SUPPLEMENT","INDEX","CORRECTION").contains(input.kind())) throw ApiException.bad("请使用对应的专用申请入口填写完整资料");
         String label=validateTarget(input.kind(),input.targetId(),input.contributionRole(),actor.id());
         String active=actor.id()+":"+input.kind()+":"+input.targetId();
         var existing=db.rows("SELECT * FROM claim WHERE active_key=?",active);
@@ -63,6 +63,7 @@ public class ClaimService {
             return "科研人员身份申请";
         }
         if(!userRole.equals("RESEARCHER")) throw ApiException.forbidden();
+        if(kind.equals("CORRECTION")) return "公共题录纠错";
         if(kind.equals("INDEX")) {indexes.validate(target,userId);return db.one("SELECT target_label FROM claim WHERE id=?",target).get("targetLabel").toString();}
         if(kind.equals("SUPPLEMENT")) {
             supplements.validate(target,userId);
@@ -112,6 +113,7 @@ public class ClaimService {
         if(claim.get("kind").equals("INSTITUTION")) claim.put("institution",institutions.detail(id));
         if(claim.get("kind").equals("PORTAL_NEW")) claim.put("portal",portals.detail(id));
         if(claim.get("kind").equals("SUPPLEMENT")) claim.put("supplement",supplements.detail(id));
+        if(claim.get("kind").equals("CORRECTION")) claim.put("correction",corrections.detail(id));
         if(claim.get("kind").equals("INDEX")) claim.put("indexRequest",indexes.detail(id));
         return claim;
     }
@@ -138,6 +140,7 @@ public class ClaimService {
                         db.update("UPDATE claim SET evidence=?,material_version=material_version+1 WHERE id=?",input.evidence(),id);
                 }
                 history.capture(id);
+                if(kind.equals("CORRECTION")) corrections.validateSubmission(id);
                 validateTarget(kind,claim.get("targetId").toString(),claim.get("contributionRole").toString(),actor.id());
                 if(Set.of("PORTAL","PORTAL_NEW").contains(kind)) {
                     transition(claim,"PENDING_VERIFICATION",actor.id(),"提交材料");
@@ -160,7 +163,7 @@ public class ClaimService {
                 requireLease(claim,actor);
                 if(input.action().equals("NO_DATA")&&!kind.equals("INDEX")) throw ApiException.bad("暂无数据结论仅用于补采申请");
                 if(input.reason().isBlank()) throw ApiException.bad("审核必须填写依据或补充项");
-                if(input.action().equals("APPROVE")) authorize(claim,input.resolution(),actor);
+                if(input.action().equals("APPROVE")) authorize(claim,input.resolution(),actor,input.reason());
                 String next=switch(input.action()) {case "APPROVE"->"APPROVED";case "REJECT"->"REJECTED";case "NO_DATA"->"NO_DATA";default->"NEED_MORE_INFO";};
                 transition(claim,next,actor.id(),input.reason());
             }
@@ -172,10 +175,11 @@ public class ClaimService {
         actor.admin();
         if(!claim.get("state").equals("UNDER_REVIEW")||!actor.id().equals(claim.get("reviewerId"))||claim.get("leaseUntil")==null||((Number)claim.get("leaseUntil")).longValue()<=Db.now()) throw ApiException.conflict("审核占用无效或已过期，请重新领取");
     }
-    private void authorize(Map<String,Object> claim,String resolution,AuthService.Actor actor) {
+    private void authorize(Map<String,Object> claim,String resolution,AuthService.Actor actor,String reason) {
         String user=claim.get("userId").toString(),target=claim.get("targetId").toString(),kind=claim.get("kind").toString(),role=claim.get("contributionRole").toString();
         validateTarget(kind,target,role,user);
         switch(kind) {
+            case "CORRECTION" -> corrections.approve(claim.get("id").toString(),reason,actor);
             case "INDEX" -> indexes.approve(target,actor);
             case "SUPPLEMENT" -> supplements.approve(target,actor,resolution);
             case "PORTAL_NEW" -> portals.approve(target,user,resolution);
