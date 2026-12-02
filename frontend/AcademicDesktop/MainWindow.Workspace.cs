@@ -91,6 +91,7 @@ public partial class MainWindow
     {
         MyClaims.ItemsSource = null; MyWorks.ItemsSource = null; ReviewGrid.ItemsSource = null; ImportsGrid.ItemsSource = null;
         ReviewEvidence.Clear(); ReviewReason.Clear(); SupplementEvidence.Clear(); CertificationEvidence.Clear();
+        ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed;
         ApplicationEvidence.Clear(); ApplicationWork.ItemsSource = null; ProfileEditor.Visibility = Visibility.Collapsed; ApplicationComposer.Visibility = Visibility.Collapsed;
         AdminMetricCards.Children.Clear(); AdminTypeChart.Children.Clear(); AdminStateChart.Children.Clear(); AdminStatsContext.Text = "";
         AdminWorks.ItemsSource = null; AdminWorkDetail.Clear(); EditName.Clear(); EditOrcid.Clear(); EditWebsites.Clear(); EditAbout.Clear();

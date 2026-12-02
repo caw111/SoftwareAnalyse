@@ -22,6 +22,8 @@
 | POST `/api/claims/{id}/actions` | 按动作 | 带 version 的状态迁移 |
 | POST `/api/institution-applications` | USER / RESEARCHER | 保存机构注册草稿，无需先认证科研身份 |
 | POST `/api/institution-applications/{id}` | 本人 USER / RESEARCHER | 带 version 修改草稿或待补充机构资料 |
+| POST `/api/portal-applications` | RESEARCHER且未绑定门户 | 保存新建门户草稿 |
+| POST `/api/portal-applications/{id}` | 本人 RESEARCHER | 带version修改草稿/待补充门户资料 |
 | GET `/api/me/outcomes` | RESEARCHER | 本人已确认成果，最多 500 项 |
 | POST `/api/me/outcomes/{id}/annotation` | 本人 RESEARCHER | 保存本人有效确认关系下的标签、说明及展示顺序 |
 | GET/POST `/api/admin/imports` | ADMIN | 最近 100 批 / 受控结构化导入 |
@@ -69,7 +71,15 @@ GET /api/works/{id}?revision=1
 
 未通过的机构不进入`/reference`。批准后成为认证机构词表项，申请人角色仍保持原值，后续身份材料照常人工审核。管理员直接新增机构也执行名称查重并审计；机构编辑、禁用、合并属于后续工作。
 
-## 本人成果附加信息
+## 新建门户与申请材料历史（V10）
+
+门户草稿提交`{name,institutionId,bio,sourceUrl,orcid,simulated,evidence}`，姓名、已注册机构、有效HTTP/HTTPS来源和依据必填；ORCID可空，填写时校验。返回kind=PORTAL_NEW的私有DRAFT。编辑请求为`{version,details:{上述字段}}`，只有本人且DRAFT/NEED_MORE_INFO可修改。提交、领取、补充、撤回沿用claims动作，ROLE必须仍为RESEARCHER且没有已有门户。
+
+管理员APPROVE额外传`resolution`：`CREATE`明确新建，或`LINK:学者ID`明确关联。缺失选择返回400；关联的机构及数据集不符、门户已有管理人、重复ORCID新建返回409。姓名相同不会自动归并或授予权限；详情portal.candidates展示同机构同名或相同ORCID候选。新建与绑定、申请状态和审计同事务，角色不升级，来源成果不批量确认为本人贡献。
+
+`GET /claims/{id}`新增materials（按materialVersion保存证据和结构化资料快照）、events（申请版本、操作者、前后状态、原因、时间）、predecessorId和relatedApplications。终态申请重新申请用新ID关联前次驳回/撤回记录。材料和历史仍仅本人/管理员可读；桌面提供“材料与申请历史”及前次申请导航。V10以前只保存迁移时仍存在的材料版本和状态，不能重建此前已被覆盖的原文；旧审计继续保留。
+
+## 本人成果附加信息（V8）
 
 `GET /api/me/outcomes`增加bindingId、personalTags、personalNote、displayOrder和annotationVersion，按displayOrder升序、年份降序、成果ID稳定排序。旧记录通过V8迁移获得空标签/说明、默认排序0和版本0。
 

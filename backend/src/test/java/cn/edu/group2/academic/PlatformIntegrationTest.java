@@ -16,6 +16,7 @@ class PlatformIntegrationTest {
     @Autowired Db db;@Autowired AuthService auth;@Autowired ClaimService claims;
     @Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired GraphService graph;
     @Autowired InstitutionService institutions;
+    @Autowired PortalApplicationService portalApplications;
     AuthService.Actor admin;
     @BeforeEach void setup() {
         var u=db.one("SELECT * FROM app_user WHERE username='admin'");
@@ -66,6 +67,50 @@ class PlatformIntegrationTest {
         assertThrows(ApiException.class,()->catalog.query("","","","","",2025,2020,"demo","year",0,20,null));
         assertEquals(0L,catalog.search(query("no-such-title-123456",null)).get("total"));
         assertThrows(ApiException.class,()->query("",Long.MAX_VALUE));
+    }
+    PortalApplicationService.Details portalDetails(String name) {
+        return new PortalApplicationService.Details(name,"I1","私有草稿简介","https://example.org/portal/"+Db.id(),"",true,"人工核验依据");
+    }
+    Map<String,Object> portalApprove(Map<String,Object> claim,String resolution,AuthService.Actor reviewer) {
+        return claims.action(claim.get("id").toString(),new ClaimService.Action(((Number)claim.get("version")).intValue(),"APPROVE","公开来源、机构及同名人工核验",null,resolution),reviewer);
+    }
+    @Test void newAndExistingPortalClaimsCompeteForTheSameUniqueOwner() throws Exception {
+        String target=scholar();var a=user("RESEARCHER");var b=user("RESEARCHER");
+        var first=action(action(portalApplications.create(portalDetails("同名测试"),a),"SUBMIT",a),"TAKE",admin);
+        var second=action(pending(b,"PORTAL",target,""),"TAKE",admin);
+        var results=race(()->portalApprove(first,"LINK:"+target,admin),()->action(second,"APPROVE",admin));
+        assertEquals(1,results.stream().filter(Boolean::booleanValue).count());
+        assertEquals(1,db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",target));
+        assertEquals(0,db.count("SELECT COUNT(*) FROM outcome_binding WHERE user_id IN (?,?)",a.id(),b.id()));
+    }
+    @Test void applicantAndTwoReviewersCannotCompetePastTheCurrentLeaseAndVersion() throws Exception {
+        var applicant=user("RESEARCHER");var otherAdmin=user("ADMIN");
+        var taken=action(action(portalApplications.create(portalDetails("三方竞争"+Db.id().substring(0,6)),applicant),"SUBMIT",applicant),"TAKE",admin);
+        var barrier=new CyclicBarrier(3);
+        try(var pool=Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Callable<?>> actions=List.of(()->portalApprove(taken,"CREATE",admin),()->action(taken,"WITHDRAW",applicant),()->action(taken,"TAKE",otherAdmin));
+            var tasks=new ArrayList<Future<Boolean>>();
+            for(var task:actions) tasks.add(pool.submit(()->{barrier.await();try{task.call();return true;}catch(ApiException ex){assertTrue(ex.status==409||ex.status==403);return false;}}));
+            int wins=0;for(var task:tasks) if(task.get(15,TimeUnit.SECONDS)) wins++;
+            assertEquals(1,wins);
+        }
+        String state=db.one("SELECT state FROM claim WHERE id=?",taken.get("id")).get("state").toString();
+        assertEquals(state.equals("APPROVED")?1:0,db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",applicant.id()));
+    }
+    @Test void duplicateOrcidCannotCreateAnotherScholarAndHomonymsAreNeverAutoMerged() {
+        var a=user("RESEARCHER");var b=user("RESEARCHER");String name="同名独立"+Db.id().substring(0,6);
+        var data=new PortalApplicationService.Details(name,"I1","","https://example.org/person","0000-0002-1825-0097",true,"真实机构材料由管理员核验");
+        var first=action(action(portalApplications.create(data,a),"SUBMIT",a),"TAKE",admin);
+        portalApprove(first,"CREATE",admin);
+        var second=action(action(portalApplications.create(data,b),"SUBMIT",b),"TAKE",admin);
+        assertEquals(409,assertThrows(ApiException.class,()->portalApprove(second,"CREATE",admin)).status);
+        assertEquals(1,db.count("SELECT COUNT(*) FROM scholar WHERE name=?",name));
+        assertEquals(0,db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",b.id()));
+        String existing=db.one("SELECT scholar_id FROM portal_binding WHERE user_id=?",a.id()).get("scholarId").toString();
+        assertEquals(409,assertThrows(ApiException.class,()->portalApprove(second,"LINK:"+existing,admin)).status);
+        var c=user("RESEARCHER");var third=action(action(portalApplications.create(portalDetails(name),c),"SUBMIT",c),"TAKE",admin);
+        portalApprove(third,"CREATE",admin);
+        assertEquals(2,db.count("SELECT COUNT(*) FROM scholar WHERE name=?",name));
     }
     @Test void samePersonInstitutionMustBelongToSameContribution() {
         String key=Db.id(),field="paired-contribution-"+key;

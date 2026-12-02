@@ -9,13 +9,19 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class WorkflowController {
-    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;
-    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;}
+    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;
+    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;}
     @PostMapping("/institution-applications") Object institutionApplication(HttpServletRequest r,@Valid @RequestBody InstitutionService.Details input) {
         return institutions.create(input,auth.require(r));
     }
     @PostMapping("/institution-applications/{id}") Object editInstitutionApplication(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody InstitutionService.Edit input) {
         return institutions.edit(id,input,auth.require(r));
+    }
+    @PostMapping("/portal-applications") Object portalApplication(HttpServletRequest r,@Valid @RequestBody PortalApplicationService.Details input) {
+        return portals.create(input,auth.require(r));
+    }
+    @PostMapping("/portal-applications/{id}") Object editPortalApplication(HttpServletRequest r,@PathVariable String id,@Valid @RequestBody PortalApplicationService.Edit input) {
+        return portals.edit(id,input,auth.require(r));
     }
     @GetMapping("/claims") Object list(HttpServletRequest r,@RequestParam(defaultValue="false") boolean review,
         @RequestParam(required=false) Integer page,@RequestParam(defaultValue="30") int size) {

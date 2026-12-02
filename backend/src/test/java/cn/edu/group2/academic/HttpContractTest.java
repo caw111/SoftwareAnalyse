@@ -170,6 +170,9 @@ class HttpContractTest {
             assertEquals("PORTAL",legacy.queryForObject("SELECT kind FROM " + prefix + "claim WHERE id='legacy-claim'",String.class));
             assertEquals("Legacy institution",legacy.queryForObject("SELECT name FROM " + prefix + "institution WHERE id='legacy-institution'",String.class));
             assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("10").load().migrate();
+            assertEquals("Proof",legacy.queryForObject("SELECT evidence FROM " + prefix + "claim_material WHERE claim_id='legacy-claim' AND material_version=1",String.class));
+            assertEquals("MIGRATION_SNAPSHOT",legacy.queryForObject("SELECT action FROM " + prefix + "claim_event WHERE claim_id='legacy-claim'",String.class));
         } finally {
             try { legacy.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
             finally { source.destroy(); }
@@ -181,6 +184,95 @@ class HttpContractTest {
         return new LinkedHashMap<>(Map.of("name","机构测试"+key,"englishName","Test Institute "+key,
             "country","中国","website","https://www."+key+".example.org/about","emailDomain",key+".edu.example.org",
             "rorId","","reason","公开机构资料及申请依据"));
+    }
+    String newResearcher() throws Exception {
+        String token=newAccount();
+        String id=json.readTree(request("GET","/api/auth/me",null,token).body()).get("id").asText();
+        db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",id); return token;
+    }
+    Map<String,Object> portalInput() {
+        return new LinkedHashMap<>(Map.of("name","新门户"+Db.id().substring(0,8),"institutionId","I1","bio","科研简介",
+            "sourceUrl","https://example.org/scholars/"+Db.id(),"orcid","","simulated",true,"evidence","第一版私有身份与机构证据"));
+    }
+    String portalDraft(String token,Map<String,Object> input) throws Exception {
+        var response=request("POST","/api/portal-applications",json.writeValueAsString(input),token);
+        assertEquals(200,response.statusCode(),response.body());return json.readTree(response.body()).get("id").asText();
+    }
+    HttpResponse<String> portalDecision(String id,String token,String resolution) throws Exception {
+        var claim=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+        return request("POST","/api/claims/"+id+"/actions",json.writeValueAsString(Map.of("version",claim.get("version").asInt(),"action","APPROVE","reason","核对机构、公开来源和同名候选后的人工决策","evidence","","resolution",resolution)),token);
+    }
+    @Test void portalCreationRequiresReviewAndPreservesEveryMaterialVersion() throws Exception {
+        String token=newResearcher(),admin=login("admin","DemoPass2026!");
+        var input=portalInput();String id=portalDraft(token,input);
+        assertEquals(0,db.count("SELECT COUNT(*) FROM scholar WHERE name=?",input.get("name")));
+        institutionAction(id,"SUBMIT",token); institutionAction(id,"TAKE",admin);
+        var more=institutionAction(id,"NEED_MORE_INFO",admin);
+        input.put("name","补充姓名"+Db.id().substring(0,8));input.put("bio","补充后的简介");input.put("evidence","第二版私有证明");
+        String edit=json.writeValueAsString(Map.of("version",more.get("version").asInt(),"details",input));
+        assertEquals(200,request("POST","/api/portal-applications/"+id,edit,token).statusCode());
+        assertEquals(409,request("POST","/api/portal-applications/"+id,edit,token).statusCode());
+        institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);
+        assertEquals(400,portalDecision(id,admin,"").statusCode());
+        var approved=portalDecision(id,admin,"CREATE");assertEquals(200,approved.statusCode(),approved.body());
+        var detail=json.readTree(request("GET","/api/claims/"+id,null,token).body());
+        var materials=detail.get("materials");assertTrue(materials.size()>=4);
+        assertEquals("第一版私有身份与机构证据",materials.get(0).get("evidence").asText());
+        assertEquals("第二版私有证明",materials.get(2).get("evidence").asText());
+        assertEquals("补充后的简介",materials.get(2).get("details").get("bio").asText());
+        String scholar=detail.get("portal").get("approvedScholarId").asText();
+        var me=json.readTree(request("GET","/api/auth/me",null,token).body());
+        assertEquals(scholar,me.get("scholarId").asText());assertEquals("RESEARCHER",me.get("role").asText());
+        assertEquals(0,db.count("SELECT COUNT(*) FROM outcome_binding WHERE user_id=?",me.get("id").asText()));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM scholar_profile WHERE scholar_id=? AND source_url=?",scholar,input.get("sourceUrl")));
+        assertEquals(409,request("POST","/api/portal-applications",json.writeValueAsString(portalInput()),token).statusCode());
+        int previous=-1;for(var event:detail.get("events")) {assertTrue(event.get("version").asInt()>previous);previous=event.get("version").asInt();}
+        assertTrue(request("GET","/api/scholars?dataset=demo&q="+scholar,null,null).body().contains(scholar));
+        assertFalse(request("GET","/api/scholars?dataset=demo&q="+scholar,null,null).body().contains("私有"));
+    }
+    @Test void portalLinkingUsesExplicitReviewedIdAndRejectsInstitutionOrOwnershipConflicts() throws Exception {
+        String token=newResearcher(),admin=login("admin","DemoPass2026!");
+        String scholar="LINK-"+Db.id();
+        db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,'同名测试','I1','已有公开简介',TRUE)",scholar);
+        var input=portalInput();input.put("name","同名测试");String id=portalDraft(token,input);
+        var detail=json.readTree(request("GET","/api/claims/"+id,null,admin).body());
+        assertTrue(detail.get("portal").get("candidates").toString().contains(scholar));
+        institutionAction(id,"SUBMIT",token);institutionAction(id,"TAKE",admin);
+        assertEquals(409,portalDecision(id,admin,"LINK:S2").statusCode());
+        assertEquals(200,portalDecision(id,admin,"LINK:"+scholar).statusCode());
+        assertEquals("已有公开简介",db.one("SELECT bio FROM scholar WHERE id=?",scholar).get("bio"));
+        String other=newResearcher(),otherId=portalDraft(other,input);
+        institutionAction(otherId,"SUBMIT",other);institutionAction(otherId,"TAKE",admin);
+        assertEquals(409,portalDecision(otherId,admin,"LINK:"+scholar).statusCode());
+        assertEquals(1,db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",scholar));
+    }
+    @Test void portalWithdrawAndReapplyRetainsTerminalRecordAndProtectsEvidence() throws Exception {
+        String token=newResearcher(),other=newResearcher();var input=portalInput();String id=portalDraft(token,input);
+        assertEquals(401,request("GET","/api/claims/"+id,null,null).statusCode());
+        assertEquals(403,request("GET","/api/claims/"+id,null,other).statusCode());
+        assertEquals(403,request("POST","/api/portal-applications/"+id,json.writeValueAsString(Map.of("version",0,"details",input)),other).statusCode());
+        institutionAction(id,"WITHDRAW",token);String next=portalDraft(token,input);
+        var detail=json.readTree(request("GET","/api/claims/"+next,null,token).body());
+        assertEquals(id,detail.get("predecessorId").asText());assertEquals(id,detail.get("relatedApplications").get(0).get("id").asText());
+        assertEquals("WITHDRAWN",json.readTree(request("GET","/api/claims/"+id,null,token).body()).get("state").asText());
+        assertEquals(409,request("POST","/api/portal-applications/"+id,json.writeValueAsString(Map.of("version",1,"details",input)),token).statusCode());
+    }
+    @Test void portalInputsAndStructuredInstitutionHistoryAreValidated() throws Exception {
+        String reader=newAccount(),token=newResearcher(),admin=login("admin","DemoPass2026!");var input=portalInput();
+        assertEquals(401,request("POST","/api/portal-applications",json.writeValueAsString(input),null).statusCode());
+        assertEquals(403,request("POST","/api/portal-applications",json.writeValueAsString(input),reader).statusCode());
+        assertEquals(403,request("POST","/api/portal-applications",json.writeValueAsString(input),admin).statusCode());
+        for(var invalid:List.of(Map.of("sourceUrl","file:///etc/passwd"),Map.of("sourceUrl","https://user:secret@example.org"),Map.of("orcid","0000-0002-1825-0098"),Map.of("name","x".repeat(101)),Map.of("evidence"," "))) {
+            var body=new LinkedHashMap<>(input);body.putAll(invalid);
+            assertEquals(400,request("POST","/api/portal-applications",json.writeValueAsString(body),token).statusCode());
+        }
+        var institution=institutionInput();String draft=institutionDraft(reader,institution);
+        institution.put("country","第二版国家");
+        assertEquals(200,request("POST","/api/institution-applications/"+draft,json.writeValueAsString(Map.of("version",0,"details",institution)),reader).statusCode());
+        var detail=json.readTree(request("GET","/api/claims/"+draft,null,reader).body());
+        assertEquals(2,detail.get("materials").size());
+        assertEquals("中国",detail.get("materials").get(0).get("details").get("country").asText());
+        assertEquals("第二版国家",detail.get("materials").get(1).get("details").get("country").asText());
     }
     String institutionDraft(String token,Map<String,Object> input) throws Exception {
         var response=request("POST","/api/institution-applications",json.writeValueAsString(input),token);

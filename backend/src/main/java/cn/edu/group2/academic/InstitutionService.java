@@ -12,7 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class InstitutionService {
     private final Db db;
     private final ImportService audit;
-    InstitutionService(Db db, ImportService audit) { this.db=db; this.audit=audit; }
+    private final ClaimHistory history;
+    InstitutionService(Db db, ImportService audit,ClaimHistory history) { this.db=db; this.audit=audit;this.history=history; }
     public record Details(@NotBlank @Size(max=200) String name, @NotNull @Size(max=200) String englishName,
         @NotBlank @Size(max=100) String country, @NotBlank @Size(max=2048) String website,
         @NotNull @Size(max=253) String emailDomain, @NotNull @Size(max=80) String rorId,
@@ -35,6 +36,7 @@ public class InstitutionService {
             """,id,actor.id(),id,data.name(),data.reason(),active,now,now);
         db.update("INSERT INTO institution_application(claim_id,name,english_name,country,website,email_domain,ror_id) VALUES(?,?,?,?,?,?,?)",
             id,data.name(),data.englishName(),data.country(),data.website(),data.emailDomain(),data.rorId());
+        history.created(id,actor.id());
         audit.audit(actor.id(),id,"CREATE",null,"DRAFT","创建私有机构申请草稿");
         return db.one("SELECT * FROM claim WHERE id=?",id);
     }
@@ -55,6 +57,7 @@ public class InstitutionService {
             data.name(),data.englishName(),data.country(),data.website(),data.emailDomain(),data.rorId(),id);
         db.update("UPDATE claim SET target_label=?,evidence=?,active_key=?,version=version+1,material_version=material_version+1,updated_at=? WHERE id=?",
             data.name(),data.reason(),active,Db.now(),id);
+        history.changed(id,actor.id());
         audit.audit(actor.id(),id,"INSTITUTION_MATERIAL_UPDATED",claim.get("state").toString(),claim.get("state").toString(),"更新机构申请资料");
         return db.one("SELECT * FROM claim WHERE id=?",id);
     }

@@ -170,6 +170,12 @@ jobs:
             if ($probe.ExitCode -ne 0) { throw 'Packaged desktop could not connect to the tested API.' }
             $report = Get-Content -LiteralPath $env:ACADEMIC_CONNECTION_OUTPUT -Raw | ConvertFrom-Json
             if (!$report.ok -or $report.api -ne $env:ACADEMIC_API_URL) { throw 'Desktop/API connection report failed.' }
+            $env:ACADEMIC_SMOKE_OUTPUT = Join-Path $PWD 'artifacts/core-business/core-smoke.json'
+            $business = Start-Process -FilePath './artifacts/windows-x64/AcademicDesktop.exe' -ArgumentList '--core-smoke' -WindowStyle Hidden -PassThru
+            if (!$business.WaitForExit(180000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
+            if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
+            $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
+            if (!$acceptance.ok -or $acceptance.checks.Count -lt 3) { throw "Native business acceptance failed: $($acceptance.error)" }
           } finally {
             ./scripts/stop-local.ps1
           }
@@ -180,6 +186,7 @@ jobs:
           name: desktop-api-integration
           path: |
             artifacts/desktop-api-connection.json
+            artifacts/core-business/
             artifacts/api.stdout.log
             artifacts/api.stderr.log
           if-no-files-found: warn

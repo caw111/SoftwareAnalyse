@@ -10,7 +10,7 @@ public partial class App : Application
         Dispatcher.BeginInvoke(async () =>
         {
             if (e.Args.Contains("--connection-check")) { Shutdown(await RunConnectionCheck()); return; }
-            bool smoke = e.Args.Any(argument => argument is "--login-smoke" or "--smoke" or "--workspace-smoke" or "--crawl-smoke");
+            bool smoke = e.Args.Any(argument => argument is "--login-smoke" or "--smoke" or "--workspace-smoke" or "--crawl-smoke" or "--core-smoke");
             string address;
             try { address = smoke ? ServerEndpoint.ResolveSmoke() : ServerEndpoint.Resolve(); }
             catch (InvalidOperationException error)

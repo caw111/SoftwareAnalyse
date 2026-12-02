@@ -7,13 +7,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClaimService {
-    final Db db;final ImportService audit;final InstitutionService institutions;
+    final Db db;final ImportService audit;final InstitutionService institutions;final PortalApplicationService portals;final ClaimHistory history;
     static final Set<String> TERMINAL=Set.of("APPROVED","REJECTED","WITHDRAWN");
-    ClaimService(Db db,ImportService audit,InstitutionService institutions) {this.db=db;this.audit=audit;this.institutions=institutions;}
+    ClaimService(Db db,ImportService audit,InstitutionService institutions,PortalApplicationService portals,ClaimHistory history) {this.db=db;this.audit=audit;this.institutions=institutions;this.portals=portals;this.history=history;}
     public record Create(@NotBlank String kind,@NotBlank @Size(max=80) String targetId,
         @NotBlank @Size(max=10000) String evidence,@NotNull @Size(max=40) String contributionRole) {}
     public record Action(@Min(0) int version,@NotBlank String action,@NotNull @Size(max=2000) String reason,
-        @Size(max=10000) String evidence) {}
+        @Size(max=10000) String evidence,@Size(max=100) String resolution) {
+        public Action(int version,String action,String reason,String evidence) { this(version,action,reason,evidence,null); }
+    }
     public record Annotation(@Positive long bindingId, @Min(0) int version,
         @NotNull @Size(max=500) String tags, @NotNull @Size(max=4000) String note,
         @Min(0) @Max(100000) int displayOrder) {}
@@ -36,13 +38,14 @@ public class ClaimService {
     }
     @Transactional
     public Map<String,Object> create(Create input,AuthService.Actor actor) {
-        if(input.kind().equals("INSTITUTION")) throw ApiException.bad("请使用机构申请入口填写完整资料");
+        if(Set.of("INSTITUTION","PORTAL_NEW").contains(input.kind())) throw ApiException.bad("请使用对应的专用申请入口填写完整资料");
         String label=validateTarget(input.kind(),input.targetId(),input.contributionRole(),actor.id());
         String active=actor.id()+":"+input.kind()+":"+input.targetId();
         var existing=db.rows("SELECT * FROM claim WHERE active_key=?",active);
         if(!existing.isEmpty()) return existing.getFirst();
         String id=Db.id();long now=Db.now();
         db.update("INSERT INTO claim(id,user_id,kind,target_id,target_label,evidence,contribution_role,state,version,material_version,active_key,reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'DRAFT',0,1,?,'',?,?)",id,actor.id(),input.kind(),input.targetId(),label,input.evidence(),input.contributionRole(),active,now,now);
+        history.created(id,actor.id());
         audit.audit(actor.id(),id,"CREATE",null,"DRAFT","创建私有申请草稿");
         return db.one("SELECT * FROM claim WHERE id=?",id);
     }
@@ -60,6 +63,10 @@ public class ClaimService {
             return "科研人员身份申请";
         }
         if(!userRole.equals("RESEARCHER")) throw ApiException.forbidden();
+        if(kind.equals("PORTAL_NEW")) {
+            portals.validate(target,userId);
+            return db.one("SELECT name FROM portal_application WHERE claim_id=?",target).get("name").toString();
+        }
         if(kind.equals("PORTAL")) {
             if(db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",userId)>0) throw ApiException.conflict("账号已绑定门户");
             return db.one("SELECT name FROM scholar WHERE id=?",target).get("name").toString();
@@ -91,8 +98,12 @@ public class ClaimService {
     public Object detail(String id,AuthService.Actor actor) {
         var claim=db.one("SELECT * FROM claim WHERE id=?",id);
         if(!claim.get("userId").equals(actor.id())&&!actor.role().equals("ADMIN")) throw ApiException.forbidden();
-        claim.put("history",db.rows("SELECT action,before_state,after_state,reason,created_at FROM audit_event WHERE object_id=? ORDER BY sequence_no",id));
+        claim.put("history",db.rows("SELECT actor_id,sequence_no,action,before_state,after_state,reason,created_at FROM audit_event WHERE object_id=? ORDER BY sequence_no",id));
+        claim.put("events",db.rows("SELECT * FROM claim_event WHERE claim_id=? ORDER BY version",id));
+        claim.put("materials",history.materials(id));
+        claim.put("relatedApplications",db.rows("SELECT id,kind,state,reason,predecessor_id,created_at FROM claim WHERE user_id=? AND (id=? OR predecessor_id=?) ORDER BY created_at,id",claim.get("userId"),claim.get("predecessorId"),id));
         if(claim.get("kind").equals("INSTITUTION")) claim.put("institution",institutions.detail(id));
+        if(claim.get("kind").equals("PORTAL_NEW")) claim.put("portal",portals.detail(id));
         return claim;
     }
     @Transactional
@@ -117,8 +128,9 @@ public class ClaimService {
                     if(state.equals("NEED_MORE_INFO")||!input.evidence().equals(claim.get("evidence")))
                         db.update("UPDATE claim SET evidence=?,material_version=material_version+1 WHERE id=?",input.evidence(),id);
                 }
+                history.capture(id);
                 validateTarget(kind,claim.get("targetId").toString(),claim.get("contributionRole").toString(),actor.id());
-                if(kind.equals("PORTAL")) {
+                if(Set.of("PORTAL","PORTAL_NEW").contains(kind)) {
                     transition(claim,"PENDING_VERIFICATION",actor.id(),"提交材料");
                     transition(claim,"VERIFYING",actor.id(),"开始本地结构与权限检查");
                 }
@@ -138,7 +150,7 @@ public class ClaimService {
             case "APPROVE","REJECT","NEED_MORE_INFO" -> {
                 requireLease(claim,actor);
                 if(input.reason().isBlank()) throw ApiException.bad("审核必须填写依据或补充项");
-                if(input.action().equals("APPROVE")) authorize(claim);
+                if(input.action().equals("APPROVE")) authorize(claim,input.resolution());
                 String next=switch(input.action()) {case "APPROVE"->"APPROVED";case "REJECT"->"REJECTED";default->"NEED_MORE_INFO";};
                 transition(claim,next,actor.id(),input.reason());
             }
@@ -150,13 +162,15 @@ public class ClaimService {
         actor.admin();
         if(!claim.get("state").equals("UNDER_REVIEW")||!actor.id().equals(claim.get("reviewerId"))||claim.get("leaseUntil")==null||((Number)claim.get("leaseUntil")).longValue()<=Db.now()) throw ApiException.conflict("审核占用无效或已过期，请重新领取");
     }
-    private void authorize(Map<String,Object> claim) {
+    private void authorize(Map<String,Object> claim,String resolution) {
         String user=claim.get("userId").toString(),target=claim.get("targetId").toString(),kind=claim.get("kind").toString(),role=claim.get("contributionRole").toString();
         validateTarget(kind,target,role,user);
         switch(kind) {
+            case "PORTAL_NEW" -> portals.approve(target,user,resolution);
             case "INSTITUTION" -> institutions.approve(target);
             case "IDENTITY" -> db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",user);
             case "PORTAL" -> {
+                db.one("SELECT id FROM scholar WHERE id=? FOR UPDATE",target);
                 if(db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",target)>0) throw ApiException.conflict("门户已有管理绑定，需人工处理争议");
                 db.update("INSERT INTO portal_binding VALUES(?,?)",user,target);
             }
@@ -171,6 +185,7 @@ public class ClaimService {
         if(changed!=1) throw ApiException.conflict("申请已变化");
         if(!next.equals("UNDER_REVIEW")) db.update("UPDATE claim SET reviewer_id=NULL,lease_until=NULL WHERE id=?",claim.get("id"));
         audit.audit(actor,claim.get("id").toString(),"CLAIM_TRANSITION",before,next,reason);
+        history.event(claim.get("id").toString(),actor,"TRANSITION",before,next,reason);
         claim.put("state",next);claim.put("version",version+1);
     }
     Object myOutcomes(AuthService.Actor actor) {
