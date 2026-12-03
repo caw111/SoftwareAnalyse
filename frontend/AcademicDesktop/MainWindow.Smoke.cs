@@ -118,7 +118,7 @@ public partial class MainWindow
             await CreateAndSubmit("IDENTITY", testUserId, evidence, "");
             SwitchPage(6); claimsPage = 0; await LoadMine();
             var identity = MyClaims.Items.OfType<ClaimVm>().Single(c => c.Data.Text("kind") == "IDENTITY");
-            AssertSmoke(identity.KindLabel == "门户认证申请" && identity.StateLabel == "待审核", "身份申请类型或进度标签不正确。");
+            AssertSmoke(identity.KindLabel == "科研身份核验" && identity.StateLabel == "待审核", "身份申请类型或进度标签不正确。");
             AssertSmoke(MyClaims.Items.OfType<ClaimVm>().All(c => c.Data.Text("userId") == testUserId), "我的申请包含他人数据。");
             MyClaims.SelectedItem = identity;
             await CaptureWorkspace("applications", output, screenshots);
@@ -143,7 +143,7 @@ public partial class MainWindow
             await CreateAndSubmit("PORTAL", scholarId, evidence + " 门户认领验证。", "");
             await LoadMine();
             var portal = MyClaims.Items.OfType<ClaimVm>().Single(c => c.Data.Text("kind") == "PORTAL");
-            AssertSmoke(portal.KindLabel == "门户认证申请", "门户申请类型标签不正确。");
+            AssertSmoke(portal.KindLabel == "门户认领", "门户申请类型标签不正确。");
             await ApproveSmokeClaim(adminApi, portal.Id, testUserId);
             await LoadProfile();
             AssertSmoke(account!.Text("scholarId") == scholarId && CertificationSummary.Text.Contains(scholarId), "门户绑定未展示在个人主页。");
