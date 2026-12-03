@@ -10,7 +10,7 @@ internal static class ServerCertificateTrust
     private static readonly Lazy<X509Certificate2> Root = new(LoadBundledRoot);
 
     internal static bool AppliesTo(Uri uri) => uri.Scheme == Uri.UriSchemeHttps &&
-        uri.Host == "49.233.93.248" && uri.Port == 8080;
+        uri.Host == "1.94.41.142" && uri.Port == 8080;
 
     internal static void Configure(SocketsHttpHandler handler, Uri uri)
     {

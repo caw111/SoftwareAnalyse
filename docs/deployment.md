@@ -1,6 +1,8 @@
 # 部署与运行（v0.5.1）
 
-2026 年 11 月 27 日更新。用户确认暂未配置云服务器，当前交付入口改为[本地启动包](pipeline.md)。仓库变量 `ENABLE_SERVER_DEPLOYMENT=false`，只有显式启用并配置用户自己的服务器后才执行自动远程部署。下文保留此前服务器环境的历史配置，使用前须核对部署目标。
+2026-12-03：已初始化用户新服务器 `1.94.41.142`，生产发布分支改为 `main`，GitHub 已启用部署开关并限制 `production` 仅接受 main 分支。工作流和新服务器配置合入 main 后触发首次部署，环境配置以[新服务器环境](server-setup.md)为准。下文的旧 IP、资源和运行结果属于此前主机的历史记录，不代表新主机已经发布业务服务。
+
+历史状态（2026 年 11 月 27 日）：当时用户暂未配置云服务器，交付入口改为[本地启动包](pipeline.md)，仓库变量为 `ENABLE_SERVER_DEPLOYMENT=false`。该状态已由上方 2026-12-03 的新服务器与 main 发布配置取代。下文保留此前服务器环境的历史配置，使用前须核对部署目标。
 
 Windows客户端和服务器独立部署，无网页前端。正式客户端默认通过 `https://49.233.93.248:8080` 访问服务器，由同一Compose管理的Nginx终止TLS后转发API。当前直连、证书与发布结果见 [v0.5.1验证](verification/direct-v0.5.1.md)；[v0.5记录](verification/server-v0.5.md) 保留首次部署/SSH入口的历史事实。
 
@@ -73,7 +75,7 @@ sudo openssl x509 -in /opt/academic-platform/tls/edge/server.pem -noout -dates -
 
 ## GitHub Actions 与连续部署
 
-[CI工作流](../.github/workflows/ci.yml) 在push Group2、指向Group2/main的PR以及手动触发时执行。全部使用GitHub托管运行器，不允许不可信PR进入服务器runner。
+[CI工作流](../.github/workflows/ci.yml) 在push Group2/main、指向Group2/main的PR以及手动触发时执行。全部使用GitHub托管运行器，不允许不可信PR进入服务器runner。
 
 | 作业 | 检查或动作 |
 | --- | --- |
@@ -83,13 +85,13 @@ sudo openssl x509 -in /opt/academic-platform/tls/edge/server.pem -noout -dates -
 | publish | 前三项通过后，下载同次运行的测试JAR并核验哈希，用Dockerfile.runtime封装推送GHCR |
 | deploy | 将提交号与不可变manifest digest交给服务器受限命令，等待健康门槛 |
 
-只有仓库 `caw111/SoftwareAnalyse` 的 `push refs/heads/Group2` 执行publish/deploy；PR和手动触发仅CI检查。镜像为 `ghcr.io/caw111/softwareanalyse-api@sha256:<digest>`，服务器不按可漂移tag部署。OCI revision必须等于该次40位提交SHA。Actions依赖固定到完整提交SHA，Gradle wrapper验证开启，PR缓存只读。
+只有仓库 `caw111/SoftwareAnalyse` 的 `push refs/heads/main` 执行publish/deploy；Group2推送、PR和手动触发仅CI检查。镜像为 `ghcr.io/caw111/softwareanalyse-api@sha256:<digest>`，服务器不按可漂移tag部署。OCI revision必须等于该次40位提交SHA。Actions依赖固定到完整提交SHA，Gradle wrapper验证开启，只有可信main推送可写Gradle缓存。
 
-仓库已配置Secret `DEPLOY_SSH_KEY` 和4个变量 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER`、`DEPLOY_KNOWN_HOSTS`；不在Git内保存私钥。workflow声明 `environment: production`；本轮没有将环境审批者或分支保护规则记为已配置，应由仓库owner按需要补充。实际发布仍有事件、分支、仓库三项显式限制。
+仓库已配置Secret `DEPLOY_SSH_KEY` 和变量 `DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER`、`DEPLOY_KNOWN_HOSTS`、`ENABLE_SERVER_DEPLOYMENT=true`；不在Git内保存私钥。workflow声明 `environment: production`；该环境的部署规则仅允许main分支，没有设置人工审批。此部署分支限制不等于main分支保护。实际发布仍有事件、分支、仓库三项显式限制。
 
 CI专用Ed25519密钥与用户登录密钥分开。服务器authorized_keys限制为 `restrict` + forced-command，唯一接受 `deploy <commitSHA> sha256:<digest>`；一般shell命令、端口转发被拒绝。SSH严格校验预登记主机指纹。短期 `GITHUB_TOKEN` 和本次actor通过标准输入两行传输，不放在命令参数或日志中；服务器使用临时0600 Docker配置拉取私有GHCR镜像，退出时清理。没有长期registry token留在服务器。
 
-部署同时受Actions串行组和服务器 `flock` 保护；Group2正在执行的发布不会因下一次推送被中断。服务器核验镜像标签，已有部署升级前执行 `pg_dump -Fc`，原子切换release配置，再等待Compose健康、readiness、18081后端接口及使用专用CA校验的TLS代理接口全部成功。成功写入 `releases/<SHA>.env` 和 `deployments.log`；失败恢复上一应用镜像并再次检查健康，**不自动回滚数据库**。迁移须保持旧应用兼容；不兼容迁移或回滚仍失败时需人工处理。9项mock验证覆盖失败路径（含TLS代理失败后的应用回滚），但不等于真实生产故障演练。
+部署同时受Actions串行组和服务器 `flock` 保护；main正在执行的发布不会因下一次推送被中断。服务器核验镜像标签，已有部署升级前执行 `pg_dump -Fc`，原子切换release配置，再等待Compose健康、readiness、18081后端接口及使用专用CA校验的TLS代理接口全部成功。成功写入 `releases/<SHA>.env` 和 `deployments.log`；失败恢复上一应用镜像并再次检查健康，**不自动回滚数据库**。迁移须保持旧应用兼容；不兼容迁移或回滚仍失败时需人工处理。9项mock验证覆盖失败路径（含TLS代理失败后的应用回滚），但不等于真实生产故障演练。
 
 ## 本机开发与备用模板
 

@@ -2,7 +2,7 @@ namespace AcademicDesktop;
 
 internal static class ServerEndpoint
 {
-    internal const string PublicApiUrl = "https://49.233.93.248:8080";
+    internal const string PublicApiUrl = "https://1.94.41.142:8080";
     internal const string LocalDemoUrl = "http://127.0.0.1:8080";
 
     internal static string Resolve(string? address = null)

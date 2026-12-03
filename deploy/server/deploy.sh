@@ -42,7 +42,7 @@ verify_release() {
   compose up -d --no-build --pull missing --wait --wait-timeout 180 &&
     curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8081/actuator/health/readiness >/dev/null &&
     curl --fail --silent --show-error --max-time 10 http://127.0.0.1:18081/api/reference >/dev/null &&
-    curl --fail --silent --show-error --max-time 10 --noproxy '*' --cacert "$root/tls/server-ca.pem" --connect-to 49.233.93.248:8080:127.0.0.1:8080 https://49.233.93.248:8080/api/reference >/dev/null
+    curl --fail --silent --show-error --max-time 10 --noproxy '*' --cacert "$root/tls/server-ca.pem" --connect-to 1.94.41.142:8080:127.0.0.1:8080 https://1.94.41.142:8080/api/reference >/dev/null
 }
 if verify_release; then
   cp release.env "releases/${revision}.env"

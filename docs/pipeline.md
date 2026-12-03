@@ -1,6 +1,6 @@
 # 系统运行流水线
 
-当前基线为 Group2 的 v0.5.1，服务端使用 Java 21、PostgreSQL 17 和 Docker Compose，客户端为 .NET 9 WPF。当前交付采用本地运行，GitHub Release 提供包含 Java 运行时的一键启动包。用户已于2026年11月27日确认暂未配置自己的云服务器。
+当前基线为 Group2 的 v0.5.1，服务端使用 Java 21、PostgreSQL 17 和 Docker Compose，客户端为 .NET 9 WPF。Group2 用于开发协作，main 用于生产发布。GitHub Release 提供包含 Java 运行时的一键启动包；2026-12-03 已配置用户新服务器，首次自动部署需将当前工作流和新服务器配置合入 main，见[新服务器环境](server-setup.md)。
 
 ## 下载后的本地运行
 
@@ -37,7 +37,7 @@ Java 按 `-JavaHome` 显式参数、`JAVA_HOME`、PATH 和原有 `D:/tool/java21
 
 ## GitHub 流程
 
-[工作流](../.github/workflows/ci.yml)在向 Group2 推送、向 Group2/main 提交 PR 或手动触发时运行检查。
+[工作流](../.github/workflows/ci.yml)在向 Group2/main 推送、向 Group2/main 提交 PR 或手动触发时运行检查。只有 main 推送才会在全部检查通过后发布和部署。
 
 ```mermaid
 flowchart LR
@@ -45,11 +45,11 @@ flowchart LR
     A --> C[PostgreSQL 17 测试]
     B --> D[Windows 编译与 EXE 打包]
     D --> E[打包 EXE 连接同次测试 JAR]
-    B --> F[Group2 推送通过全部检查]
+    B --> F[main 推送通过全部检查]
     C --> F
     E --> F
     F --> G[GHCR 镜像摘要发布]
-    G --> H[显式配置云服务器后可选部署]
+    G --> H[部署到新服务器]
     H --> I[容器 健康状态与 HTTPS 检查]
 ```
 
@@ -61,7 +61,7 @@ flowchart LR
 | publish | 三个检查作业均成功后，用同次 JAR 构建镜像，按提交 SHA 推送 GHCR，取得不可变摘要 |
 | deploy | 根据摘要和提交号部署，升级前备份，核对容器/readiness/后端/API TLS；失败恢复上一应用镜像 |
 
-PR 和手动运行执行检查，Group2 推送额外执行镜像发布。服务器部署仅在仓库变量 `ENABLE_SERVER_DEPLOYMENT=true` 且已配置用户自己的服务器时执行，当前该变量为 false。部署按服务器已有受限 SSH 网关进行，凭据由 GitHub Secrets 提供。生产配置和回滚边界见 [部署说明](deployment.md)。
+Group2 推送、PR 和手动运行只执行检查；main 推送额外执行镜像发布和服务器部署。GitHub 已配置新服务器凭据，`ENABLE_SERVER_DEPLOYMENT=true`，`production` 环境仅允许 main 分支。当前工作流合入 main 后规则生效。部署通过服务器受限 SSH 网关执行，凭据由 GitHub Secrets 提供。生产配置见[新服务器环境](server-setup.md)，回滚边界见[部署说明](deployment.md)。
 
 Windows 集成探测使用最终 EXE 的实际 `ApiClient`，通过公开接口读取本机 API，失败会阻断镜像发布。JSON 结果和 API 日志保存在 `desktop-api-integration` artifact。交互式完整桌面验收通过本机脚本执行。
 

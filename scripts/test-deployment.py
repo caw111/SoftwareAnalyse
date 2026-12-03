@@ -41,13 +41,13 @@ if command == 'curl':
     # Keep direct backend health separate from the explicitly verified TLS proxy.
     if url not in ('http://127.0.0.1:8081/actuator/health/readiness',
                    'http://127.0.0.1:18081/api/reference',
-                   'https://49.233.93.248:8080/api/reference'):
+                   'https://1.94.41.142:8080/api/reference'):
         raise SystemExit('Unexpected health endpoint; refusing network access: ' + url)
     if url.startswith('https://'):
         for option, expected in (
                 ('--noproxy', '*'),
                 ('--cacert', str(root / 'tls' / 'server-ca.pem')),
-                ('--connect-to', '49.233.93.248:8080:127.0.0.1:8080')):
+                ('--connect-to', '1.94.41.142:8080:127.0.0.1:8080')):
             if option not in args or args[args.index(option) + 1] != expected:
                 raise SystemExit('TLS probe must validate its CA and use the loopback proxy')
         if any(arg in ('-k', '--insecure') for arg in args):
@@ -146,7 +146,7 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
         health_urls = [event["args"][-1] for event in events if event["command"] == "curl"]
         expected_urls = ["http://127.0.0.1:8081/actuator/health/readiness",
                          "http://127.0.0.1:18081/api/reference",
-                         "https://49.233.93.248:8080/api/reference"]
+                         "https://1.94.41.142:8080/api/reference"]
         require(set(health_urls).issubset(expected_urls), f"{mode}: probe used an unregistered endpoint")
         if mode == "success":
             require(result.returncode == 0, f"success: unexpected exit {result.returncode}")

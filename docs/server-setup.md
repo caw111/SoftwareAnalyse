@@ -1,0 +1,55 @@
+# 新服务器环境（2026-12-03）
+
+本页记录用户新租用服务器的环境；此前 `49.233.93.248` 的部署记录属于旧主机。
+
+| 项目 | 配置 |
+| --- | --- |
+| 主机 | `1.94.41.142`，Ubuntu 24.04.4 LTS，amd64，4 核、16GB 内存 |
+| 容器运行时 | Docker 29.10.1、Compose v5.8.1，Docker 开机启动 |
+| Docker 日志 | local 驱动，每文件 10MB、最多 3 个文件 |
+| Docker Hub 加速 | `https://docker.m.daocloud.io`；项目镜像继续校验固定 SHA-256 摘要 |
+| 项目目录 | `/opt/academic-platform`，root 管理 |
+| CI 账户 | `academic-deploy`，专用 Ed25519 密钥、forced-command，禁止普通 shell 和端口转发 |
+| 服务入口 | 计划使用 `https://1.94.41.142:8080`，仅代理 `/api/` |
+| 数据库/管理端口 | PostgreSQL 无宿主端口；后端 18081 和管理 8081 只绑定回环 |
+| TLS | 新主机专用 CA；客户端公有证书位于 `frontend/AcademicDesktop/Assets/server-ca.pem` |
+| 证书维护 | `academic-api-cert.timer` 每日检查，剩余不足 30 天时续签叶证书 |
+
+服务器部署脚本、Compose 和 Nginx 配置已安装；数据库密码、初始管理员密码自动生成在 `/opt/academic-platform/secrets.env`，权限 0600。CA 私钥仅在服务器，未下载。管理员可通过自己的 SSH 会话查看初始账号配置，不要将其复制到日志或 Git。修改 `ADMIN_PASSWORD` 不会重置已有数据库里的密码。
+
+GitHub 仓库 `caw111/SoftwareAnalyse` 的 `DEPLOY_HOST`、`DEPLOY_KNOWN_HOSTS` 和 `DEPLOY_SSH_KEY` 已更新到新服务器，SSH 端口 22、用户 `academic-deploy`。按用户要求，生产发布分支改为 `main`：`Group2` 推送、PR 和手动运行只执行检查；只有 `main` 推送通过全部检查后才发布镜像并部署。GitHub `production` 环境仅允许 `main` 分支部署，仓库变量 `ENABLE_SERVER_DEPLOYMENT=true`。
+
+工作流、新 IP、部署探针和客户端 CA 调整需要一并提交并合入 `main`，随后该次 main 推送才会触发首次自动部署；仅修改变量不会触发工作流。2026-12-03 配置时，远端 `main` 尚无这份工作流，不能将 GitHub 配置完成等同于业务已上线。
+
+本轮是环境初始化，尚未发布业务 API 镜像、创建生产数据库或设置生产 `release.env`。首次部署由现有 CI 网关完成，不需要手写镜像摘要或在服务器编译项目。
+
+## 验证结果
+
+- PostgreSQL 和 Nginx 的项目固定摘要镜像已成功拉取。
+- 临时 PostgreSQL 容器成功启动并执行 `SELECT 1`，随后删除；没有创建生产业务数据。
+- 临时 Nginx 容器在回环路径通过专用 CA 和 `1.94.41.142` IP SAN 校验，访问 `/` 返回配置预期的 404；这只验证 TLS 入口，不代表业务 API 已部署。
+- CI 专用密钥可以认证；执行 `id` 被 forced-command 拒绝，符合预期。
+- 部署脚本语法检查及 9 项无真实容器的失败/回退回归全部通过。
+- 客户端公有 CA 指纹与服务器一致：`5D6AD8DC3F0F7F08A0C0FA8867BC43297C15D82ABCF5C065087721CEEDD3850B`。
+- 用户修正华为云入方向规则后，公网 8080 已通过 TLS 1.3、专用 CA、IP 和有效期校验；临时验证入口 `/` 返回预期的 404。主机上的临时验证容器均已删除，业务 API 发布前 8080 不提供持续服务。不要开放数据库 5432 或管理端口 8081。
+
+安装参考：[Docker Ubuntu 安装说明](https://docs.docker.com/engine/install/ubuntu/)、[DaoCloud 镜像加速说明](https://github.com/DaoCloud/public-image-mirror)。
+
+客户端当前默认连接本机。连接远程服务时，在登录页服务器设置填写新 HTTPS 地址，或使用 `ACADEMIC_API_URL`；使用旧 CA 的已发布 EXE 需要更新为重新打包的版本。
+
+## 维护
+
+```sh
+systemctl status docker academic-api-cert.timer
+sudo journalctl -u academic-api-cert.service --since yesterday
+sudo openssl x509 -in /opt/academic-platform/tls/edge/server.pem -noout -dates -ext subjectAltName
+```
+
+业务首次发布后：
+
+```sh
+sudo docker compose --env-file /opt/academic-platform/secrets.env --env-file /opt/academic-platform/release.env -f /opt/academic-platform/compose.yml ps
+curl --fail http://127.0.0.1:8081/actuator/health/readiness
+```
+
+常规更新不删除数据卷。部署失败时只回退应用镜像，不自动恢复数据库；后续数据库迁移需要保持旧应用兼容。服务器重建时应保留并加密备份 CA、数据库和服务器配置，CA 私钥不得提交到 Git。

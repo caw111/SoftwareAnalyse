@@ -27,7 +27,7 @@ matching_key() {
 }
 if [[ -s edge/server.pem && -s edge/server.key ]] && matching_key &&
    openssl x509 -in edge/server.pem -noout -checkend 2592000 >/dev/null &&
-   openssl verify -CAfile server-ca.pem -purpose sslserver -verify_ip 49.233.93.248 edge/server.pem >/dev/null; then
+   openssl verify -CAfile server-ca.pem -purpose sslserver -verify_ip 1.94.41.142 edge/server.pem >/dev/null; then
   exit 0
 fi
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
@@ -36,11 +36,11 @@ cat > "$stage/ext" <<'EOF'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
-subjectAltName=IP:49.233.93.248
+subjectAltName=IP:1.94.41.142
 EOF
 openssl x509 -req -sha256 -days 397 -in "$stage/server.csr" -CA server-ca.pem -CAkey ca.key \
   -set_serial "0x$(openssl rand -hex 16)" -extfile "$stage/ext" -out "$stage/server.pem"
-openssl verify -CAfile server-ca.pem -purpose sslserver -verify_ip 49.233.93.248 "$stage/server.pem"
+openssl verify -CAfile server-ca.pem -purpose sslserver -verify_ip 1.94.41.142 "$stage/server.pem"
 install -m 640 -o root -g 101 "$stage/server.key" edge/server.next.key
 install -m 644 "$stage/server.pem" edge/server.next.pem
 mv edge/server.next.key edge/server.key
