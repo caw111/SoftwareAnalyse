@@ -133,7 +133,8 @@ public partial class MainWindow
         {
             try { if (api.Token != null) await api.Post("api/auth/logout", new { }); }
             finally { api.Token = null; account = null; ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); }
-            if (Pages.SelectedIndex == 0 && WorkList.SelectedItem is WorkVm work) await ShowDetail(work.Id, release);
+            if (Pages.SelectedIndex == 0 && activeQuery == null) await ResumeSearch();
+            else if (Pages.SelectedIndex == 0 && WorkList.SelectedItem is WorkVm work) await ShowDetail(work.Id, release);
             RestoreSearchPosition();
         });
     }

@@ -191,6 +191,7 @@ jobs:
             foreach ($requiredCheck in @('merge-native-compare-redirect-recollect-and-private-archives','search-native-page-sizes-return-failure-and-login-cancel')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing merge/search business evidence: $requiredCheck" }
             }
+            if ('search-native-initial-logout-loads-public-catalog' -notin $acceptance.checks) { throw 'Missing initial logout search recovery evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }
