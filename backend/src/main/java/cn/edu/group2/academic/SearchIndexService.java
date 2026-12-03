@@ -13,7 +13,8 @@ public class SearchIndexService implements ApplicationRunner {
     public static final String RULE_VERSION="weighted-bm25-v1";
     private final Db db;
     private final TransactionTemplate tx;
-    public SearchIndexService(Db db,PlatformTransactionManager manager) {this.db=db;this.tx=new TransactionTemplate(manager);}
+    private final AdvancedSearchIndex advanced;
+    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;}
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
     public void index(String workId,long revision) {
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision=?",workId,revision);
@@ -31,6 +32,7 @@ public class SearchIndexService implements ApplicationRunner {
         // JDBC batching bounds round-trips; all postings remain in the caller's transaction.
         var batch=tf.entrySet().stream().map(e->new Object[]{workId,revision,e.getKey(),e.getValue(),textTerms.contains(e.getKey())&&SearchTerms.isHotspot(e.getKey())}).toList();
         db.jdbc.batchUpdate("INSERT INTO search_term VALUES(?,?,?,?,?)",batch);
+        advanced.index(workId,revision);
     }
     private static void add(Map<String,Double> tf,Set<String> textTerms,String value,double weight,boolean text) {
         for(String term:SearchTerms.tokens(value)) {tf.merge(term,weight,Double::sum);if(text)textTerms.add(term);}
@@ -43,6 +45,13 @@ public class SearchIndexService implements ApplicationRunner {
             for(var row:missing) index(row.get("id").toString(),((Number)row.get("revision")).longValue());
             return !missing.isEmpty();
         }))) { /* Each committed batch can be resumed by another replica. */ }
+        // Filter projections have an independent version; existing text documents must not hide a missing projection.
+        while(Boolean.TRUE.equals(tx.execute(status->{
+            db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
+            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",AdvancedSearchIndex.RULE_VERSION);
+            for(var row:missing) advanced.index(row.get("id").toString(),((Number)row.get("revision")).longValue());
+            return !missing.isEmpty();
+        }))) { /* Each projection batch and completion marker commit together. */ }
     }
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {

@@ -327,6 +327,7 @@ public partial class MainWindow
             await CoreVerifyInitialLogout(username, password, output, screenshots); checks.Add("search-native-initial-logout-loads-public-catalog");
             await CoreVerifyMatchReviews(reviewer, admin, suffix, output, screenshots); checks.Add("match-native-source-candidates-adopt-keep-reject-and-multiple-affiliations");
             await CoreVerifyAdminDashboard(reviewer, admin, output, screenshots); checks.Add("admin-native-todos-filter-imports-and-audit-pagination");
+            await CoreVerifyAdvancedSearch(reviewer, suffix, output, screenshots); checks.Add("advanced-search-native-multi-fields-taxonomy-return-and-recovery");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }

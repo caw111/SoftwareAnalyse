@@ -116,6 +116,7 @@ public partial class MainWindow
             ServerAddress.Text = login.ServerUrl;
             if (!sameServer)
             {
+                ClearAdvancedSearch();
                 activeQuery = null; release = null; page = 0; displayedWorkId = null;
                 InstitutionFilter.SelectedIndex = ScholarFilter.SelectedIndex = FieldFilter.SelectedIndex = 0;
                 WorkList.ItemsSource = null; DetailPanel.Children.Clear();

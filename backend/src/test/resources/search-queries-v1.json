@@ -1,0 +1,1237 @@
+{
+  "version": "synthetic-search-v1",
+  "purpose": "Fixed simulated functional acceptance with explicit expected IDs/orders/status; no human relevance judgment or performance claim.",
+  "cases": [
+    {
+      "id": "01-scope-all",
+      "requirement": "empty-dimensional browsing",
+      "parameters": {},
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "T1",
+        "T2",
+        "J1",
+        "J2",
+        "A1",
+        "A2",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 11
+    },
+    {
+      "id": "02-paper",
+      "requirement": "type filter",
+      "parameters": {
+        "type": "PAPER"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 5
+    },
+    {
+      "id": "03-type-or",
+      "requirement": "same-dimension OR",
+      "parameters": {
+        "type": [
+          "PAPER",
+          "PATENT"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "R1",
+        "T1",
+        "T2"
+      ],
+      "ordered": false,
+      "expectedTotal": 7
+    },
+    {
+      "id": "04-type-deduplicate",
+      "requirement": "duplicate values do not duplicate results",
+      "parameters": {
+        "type": [
+          "PAPER",
+          "PAPER"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 5
+    },
+    {
+      "id": "05-person-id",
+      "requirement": "confirmed independent ID survives other filters",
+      "parameters": {
+        "scholar": "${SA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P3",
+        "T1",
+        "J1",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 6
+    },
+    {
+      "id": "06-person-or",
+      "requirement": "people OR",
+      "parameters": {
+        "scholar": [
+          "${SA}",
+          "${SB}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "T1",
+        "T2",
+        "J1",
+        "A1",
+        "A2",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 9
+    },
+    {
+      "id": "07-same-contribution-a",
+      "requirement": "same person same contribution institution",
+      "parameters": {
+        "scholar": "${SA}",
+        "institution": "${IA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "T1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "08-same-contribution-b",
+      "requirement": "V18 second affiliation participates",
+      "parameters": {
+        "scholar": "${SA}",
+        "institution": "${IB}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P3",
+        "J1",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 4
+    },
+    {
+      "id": "09-any-contribution",
+      "requirement": "explicit any-author institution",
+      "parameters": {
+        "scholar": "${SA}",
+        "institution": "${IB}",
+        "institutionScope": "any_contribution"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P3",
+        "J1",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 5
+    },
+    {
+      "id": "10-wrong-author-excluded",
+      "requirement": "same-name different ID not cross matched",
+      "parameters": {
+        "scholar": "${SB}",
+        "institution": "${IA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "A2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "11-institution-or",
+      "requirement": "institutions OR within same contribution",
+      "parameters": {
+        "scholar": "${SA}",
+        "institution": [
+          "${IA}",
+          "${IB}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P3",
+        "T1",
+        "J1",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 6
+    },
+    {
+      "id": "12-work-institution",
+      "requirement": "work institutions without selected person",
+      "parameters": {
+        "institution": "${IA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P4",
+        "T1",
+        "J2",
+        "A2",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 7
+    },
+    {
+      "id": "13-person-c-same",
+      "requirement": "do not flatten independent people and institutions",
+      "parameters": {
+        "scholar": "${SC}",
+        "institution": "${IA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P4",
+        "J2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "14-person-c-any",
+      "requirement": "explicit work institution scope",
+      "parameters": {
+        "scholar": "${SC}",
+        "institution": "${IA}",
+        "institutionScope": "any_contribution"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "P4",
+        "J2"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "15-root-descendants",
+      "requirement": "parent includes descendants by default",
+      "parameters": {
+        "field": "${FROOT}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "T1",
+        "J1",
+        "J2",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 8
+    },
+    {
+      "id": "16-middle-descendants",
+      "requirement": "nested field subtree",
+      "parameters": {
+        "field": "${FML}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "T1",
+        "J1",
+        "A1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 6
+    },
+    {
+      "id": "17-no-descendants",
+      "requirement": "explicit exact field",
+      "parameters": {
+        "field": "${FML}",
+        "includeDescendants": "false"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "T1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "18-field-or",
+      "requirement": "fields OR",
+      "parameters": {
+        "field": [
+          "${FNLP}",
+          "${FSYS}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P3",
+        "J1",
+        "J2",
+        "A1"
+      ],
+      "ordered": false,
+      "expectedTotal": 5
+    },
+    {
+      "id": "19-unclassified",
+      "requirement": "no classification relationship",
+      "parameters": {
+        "field": "__UNCLASSIFIED__"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P4"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "20-unclassified-or",
+      "requirement": "unclassified with another field",
+      "parameters": {
+        "field": [
+          "__UNCLASSIFIED__",
+          "${FOUT}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P4",
+        "T2",
+        "A2"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "21-outside-root",
+      "requirement": "another root exact label",
+      "parameters": {
+        "field": "${FOUT}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T2",
+        "A2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "22-unseen-field",
+      "requirement": "valid empty set",
+      "parameters": {
+        "field": "${missing}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "23-venue-comma",
+      "requirement": "entity label comma is not a value separator",
+      "parameters": {
+        "venue": "${venueA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "24-venue-fragment",
+      "requirement": "independent venue contains",
+      "parameters": {
+        "venue": "${venueB}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "25-venue-or",
+      "requirement": "venue OR",
+      "parameters": {
+        "venue": [
+          "${venueA}",
+          "${venueB}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "26-publisher-unicode",
+      "requirement": "NFKC case and whitespace normalization",
+      "parameters": {
+        "publisher": "${publisherAQuery}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "27-publisher-beta",
+      "requirement": "publisher independent of q",
+      "parameters": {
+        "publisher": "${publisherB}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "P3"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "28-publisher-or",
+      "requirement": "publisher OR",
+      "parameters": {
+        "publisher": [
+          "${publisherAQuery}",
+          "${publisherB}"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "29-open",
+      "requirement": "OA restricts to papers",
+      "parameters": {
+        "oa": "OPEN"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "30-unknown-oa",
+      "requirement": "unknown OA is not closed or non-paper",
+      "parameters": {
+        "oa": "UNKNOWN"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "P4"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "31-no-open-version",
+      "requirement": "known no-open-version status",
+      "parameters": {
+        "oa": "NOT_FOUND"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P3"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "32-oa-or",
+      "requirement": "OA OR",
+      "parameters": {
+        "oa": [
+          "OPEN",
+          "UNKNOWN"
+        ]
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P4",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 4
+    },
+    {
+      "id": "33-paper-containing-types-publisher",
+      "requirement": "compatible mixed types and paper-only condition",
+      "parameters": {
+        "type": [
+          "PAPER",
+          "PATENT"
+        ],
+        "publisher": "${publisherB}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "P3"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "34-incompatible-publisher",
+      "requirement": "type-inapplicable input explicit error",
+      "parameters": {
+        "type": "PATENT",
+        "publisher": "${publisherB}"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "35-inventor",
+      "requirement": "patent inventor source name",
+      "parameters": {
+        "type": "PATENT",
+        "patentInventor": "${personName}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1",
+        "T2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "36-applicant",
+      "requirement": "patent applicant preserves comma",
+      "parameters": {
+        "type": "PATENT",
+        "patentApplicant": "${applicant}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "37-holder-not-applicant",
+      "requirement": "holder not relabelled as applicant",
+      "parameters": {
+        "type": "PATENT",
+        "patentApplicant": "${holderRaw}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "38-patentee",
+      "requirement": "patentees independent filter",
+      "parameters": {
+        "type": "PATENT",
+        "patentHolder": "${holder}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "39-source-holder",
+      "requirement": "raw source holder retained",
+      "parameters": {
+        "type": "PATENT",
+        "patentHolder": "${holderRaw}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T2"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "40-patent-number",
+      "requirement": "leading zero application number",
+      "parameters": {
+        "type": "PATENT",
+        "patentNumber": "${numberT1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "41-grant-basis",
+      "requirement": "authorization evidence filter",
+      "parameters": {
+        "type": "PATENT",
+        "grantBasis": "${grantA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "42-publication-number",
+      "requirement": "patent publication number alternative",
+      "parameters": {
+        "type": "PATENT",
+        "patentNumber": "${publicationT1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "T1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "43-project-lead",
+      "requirement": "project principal investigator source name",
+      "parameters": {
+        "type": "PROJECT",
+        "projectLead": "${personName}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "J1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "44-project-funder",
+      "requirement": "project funding authority",
+      "parameters": {
+        "type": "PROJECT",
+        "funder": "${funderA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "J1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "45-project-number",
+      "requirement": "project approval number",
+      "parameters": {
+        "type": "PROJECT",
+        "projectNumber": "${numberJ1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "J1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "46-project-department-number",
+      "requirement": "department code is not relabelled as project approval number",
+      "parameters": {
+        "type": "PROJECT",
+        "projectNumber": "${departmentJ1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "47-project-source-funder",
+      "requirement": "fundingAgency source attribute",
+      "parameters": {
+        "type": "PROJECT",
+        "funder": "${sourceFunderA}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "J1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "48-award-name",
+      "requirement": "named award",
+      "parameters": {
+        "type": "AWARD",
+        "awardName": "${awardName}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "A1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "49-award-authority",
+      "requirement": "awarding authority",
+      "parameters": {
+        "type": "AWARD",
+        "awardAuthority": "${awardAuthority}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "A1",
+        "A2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "50-award-person",
+      "requirement": "actual source awardees",
+      "parameters": {
+        "type": "AWARD",
+        "awardObject": "${personName}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "A1",
+        "A2"
+      ],
+      "ordered": false,
+      "expectedTotal": 2
+    },
+    {
+      "id": "51-award-organization",
+      "requirement": "explicit organization awardee",
+      "parameters": {
+        "type": "AWARD",
+        "awardObject": "${awardOrganization}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "A1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "52-affiliation-not-awardee",
+      "requirement": "personal affiliation not organization recipient",
+      "parameters": {
+        "type": "AWARD",
+        "awardObject": "${affiliationOnly}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "53-nominator-not-awardee",
+      "requirement": "nominator not an award recipient",
+      "parameters": {
+        "type": "AWARD",
+        "awardObject": "${nominator}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "54-no-type-attribute",
+      "requirement": "typed field needs a single explicit type",
+      "parameters": {
+        "patentApplicant": "${applicant}"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "55-incompatible-oa",
+      "requirement": "non-paper OA rejects rather than ignores",
+      "parameters": {
+        "type": "PROJECT",
+        "oa": "UNKNOWN"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "56-mixed-type-attribute",
+      "requirement": "exclusive typed attribute cannot leak to other type",
+      "parameters": {
+        "type": [
+          "PAPER",
+          "PATENT"
+        ],
+        "patentApplicant": "${applicant}"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "57-year-and-type",
+      "requirement": "cross-dimension AND and business year",
+      "parameters": {
+        "type": "PAPER",
+        "from": "2024",
+        "to": "2025"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P3",
+        "R1"
+      ],
+      "ordered": false,
+      "expectedTotal": 3
+    },
+    {
+      "id": "58-reversed-years",
+      "requirement": "invalid year order",
+      "parameters": {
+        "from": "2026",
+        "to": "2020"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "59-date-ascending",
+      "requirement": "declared precision and unknown last",
+      "parameters": {
+        "type": "PAPER",
+        "sort": "year_asc"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P2",
+        "P1",
+        "P3",
+        "R1",
+        "P4"
+      ],
+      "ordered": true,
+      "expectedTotal": 5
+    },
+    {
+      "id": "60-date-descending",
+      "requirement": "declared date descending",
+      "parameters": {
+        "type": "PAPER",
+        "sort": "year"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "R1",
+        "P3",
+        "P1",
+        "P2",
+        "P4"
+      ],
+      "ordered": true,
+      "expectedTotal": 5
+    },
+    {
+      "id": "61-known-zero-before-missing",
+      "requirement": "known citations including zero precede missing",
+      "parameters": {
+        "type": "PAPER",
+        "sort": "citations"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P3",
+        "R1",
+        "P1",
+        "P4",
+        "P2"
+      ],
+      "ordered": true,
+      "expectedTotal": 5
+    },
+    {
+      "id": "62-unknown-sort",
+      "requirement": "invalid enum",
+      "parameters": {
+        "sort": "hot-popularity"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "63-unknown-oa",
+      "requirement": "invalid OA enum",
+      "parameters": {
+        "oa": "CLOSED"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "64-invalid-bool",
+      "requirement": "bool not silently coerced",
+      "parameters": {
+        "includeDescendants": "maybe"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "65-literal-percent",
+      "requirement": "contains wildcard is escaped",
+      "parameters": {
+        "venue": "%"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "66-literal-sql",
+      "requirement": "SQL-looking query remains a parameter",
+      "parameters": {
+        "venue": "' OR 1=1 --"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "67-exact-doi",
+      "requirement": "precise DOI hit",
+      "parameters": {
+        "q": "${doiP1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "68-exact-project-number",
+      "requirement": "exact identifier hit",
+      "parameters": {
+        "q": "${numberJ1}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "J1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "69-valid-no-hit",
+      "requirement": "valid no-hit query",
+      "parameters": {
+        "q": "${missing}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "ordered": false,
+      "expectedTotal": 0
+    },
+    {
+      "id": "70-real-dataset",
+      "requirement": "real and simulated separation",
+      "parameters": {
+        "dataset": "real"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "REAL"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "71-empty-query-latest",
+      "requirement": "no query browse uses created_at not metadata revision",
+      "parameters": {
+        "q": "",
+        "institution": "${IC}",
+        "sort": "relevance"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "R1",
+        "A2",
+        "A1",
+        "J2",
+        "J1",
+        "T2",
+        "T1",
+        "P4",
+        "P3",
+        "P2",
+        "P1"
+      ],
+      "ordered": true,
+      "expectedTotal": 11
+    },
+    {
+      "id": "72-stable-page",
+      "requirement": "fixed revision stable ordered second page",
+      "parameters": {
+        "type": "PAPER",
+        "sort": "year_asc",
+        "size": "2",
+        "page": "1"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P3",
+        "R1"
+      ],
+      "ordered": true,
+      "expectedTotal": 5
+    },
+    {
+      "id": "73-unsupported-field",
+      "requirement": "unknown query field is not silently ignored",
+      "parameters": {
+        "unknownField": "abc"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "74-negative-page",
+      "requirement": "invalid page",
+      "parameters": {
+        "page": "-1"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "75-limit-size",
+      "requirement": "page size maximum",
+      "parameters": {
+        "size": "101"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "76-exclude-retracted",
+      "requirement": "explicit validity filter",
+      "parameters": {
+        "type": "PAPER",
+        "excludeRetracted": "true"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "ordered": false,
+      "expectedTotal": 4
+    },
+    {
+      "id": "77-cross-dimensions",
+      "requirement": "person field year type conjunction",
+      "parameters": {
+        "type": "PAPER",
+        "scholar": "${SA}",
+        "field": "${FNLP}",
+        "from": "2024"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [
+        "P1"
+      ],
+      "ordered": false,
+      "expectedTotal": 1
+    },
+    {
+      "id": "78-unsupported-institution-scope",
+      "requirement": "scope enum error",
+      "parameters": {
+        "institutionScope": "current_employment"
+      },
+      "status": 400,
+      "scoped": true
+    },
+    {
+      "id": "79-source-publisher-not-awarder",
+      "requirement": "award system or notice publisher is not the awarding organization",
+      "parameters": {
+        "type": "AWARD",
+        "awardAuthority": "${awardSystem}"
+      },
+      "status": 200,
+      "scoped": true,
+      "expectedKeys": [],
+      "expectedTotal": 0,
+      "ordered": false
+    }
+  ]
+}

@@ -12,7 +12,7 @@ public class GraphService {
     final Cache<CatalogService.Query,List<Map<String,Object>>> edges=Caffeine.newBuilder().maximumSize(16).expireAfterAccess(Duration.ofMinutes(5)).build();
     GraphService(Db db,CatalogService catalog) {this.db=db;this.catalog=catalog;}
     List<Map<String,Object>> load(CatalogService.Query query) {
-        var f=catalog.filter(query);
+        var f=paperFilter(query);
         var nodes=db.rows("SELECT DISTINCT c.scholar_id FROM work_revision w JOIN contributor_revision c ON c.work_id=w.id AND c.revision=w.revision WHERE "+f.sql()+" AND c.scholar_id IS NOT NULL LIMIT 2001",f.args().toArray());
         if(nodes.size()>2000) throw new ApiException(422,"GRAPH_LIMIT","当前范围超过 2,000 个节点，请缩小年份或领域范围");
         var result=db.rows("SELECT a.scholar_id AS source,b.scholar_id AS target,COUNT(DISTINCT w.id) AS weight FROM work_revision w JOIN contributor_revision a ON a.work_id=w.id AND a.revision=w.revision JOIN contributor_revision b ON b.work_id=w.id AND b.revision=w.revision AND a.scholar_id<b.scholar_id WHERE "+f.sql()+" GROUP BY a.scholar_id,b.scholar_id ORDER BY a.scholar_id,b.scholar_id LIMIT 10001",f.args().toArray());
@@ -40,7 +40,7 @@ public class GraphService {
         List<String> ids=new ArrayList<>();for(String at=end;at!=null;at=parent.get(at)) ids.add(at);Collections.reverse(ids);
         List<Map<String,Object>> nodes=new ArrayList<>(),pathEdges=new ArrayList<>();
         for(String id:ids) nodes.add(db.one("SELECT s.id,s.name,i.name AS institution_name FROM scholar s LEFT JOIN institution i ON s.institution_id=i.id WHERE s.id=?",id));
-        var f=catalog.filter(q);
+        var f=paperFilter(q);
         for(int i=0;i<ids.size()-1;i++) {
             String a=ids.get(i),b=ids.get(i+1);
             var args=new ArrayList<>(f.args());args.add(a);args.add(b);
@@ -50,6 +50,7 @@ public class GraphService {
         }
         return Map.of("found",true,"limited",false,"revision",q.revision(),"nodes",nodes,"edges",pathEdges,"hops",pathEdges.size(),"message","仅依据当前范围的论文共著关系；每条边最多展示 20 篇证据");
     }
+    private CatalogService.Filter paperFilter(CatalogService.Query query) {var filter=catalog.filter(query);return new CatalogService.Filter(filter.sql()+" AND w.type='PAPER'",filter.args());}
 }
 
 @RestController
@@ -57,9 +58,8 @@ class GraphController {
     final GraphService graph;final CatalogService catalog;
     GraphController(GraphService graph,CatalogService catalog) {this.graph=graph;this.catalog=catalog;}
     @GetMapping("/api/graph/path")
-    Object path(@RequestParam String start,@RequestParam String end,@RequestParam(defaultValue="real") String dataset,
-        @RequestParam(defaultValue="") String field,@RequestParam(defaultValue="") String institution,
-        @RequestParam(required=false) Integer from,@RequestParam(required=false) Integer to,@RequestParam(required=false) Long revision) {
-        return graph.path(start,end,catalog.query("","PAPER","",institution,field,from,to,dataset,"year",0,20,revision));
+    Object path(@RequestParam String start,@RequestParam String end,@RequestParam org.springframework.util.MultiValueMap<String,String> parameters) {
+        var criteria=new org.springframework.util.LinkedMultiValueMap<>(parameters);criteria.remove("start");criteria.remove("end");
+        return graph.path(start,end,catalog.requestQuery(criteria));
     }
 }

@@ -72,6 +72,9 @@ public partial class MainWindow : Window
     }
     private async Task LoadReference()
     {
+        bool previousUpdatingBasicSearch = updatingBasicSearch; updatingBasicSearch = true;
+        try
+        {
         string institution = SelectedId(InstitutionFilter), field = SelectedId(FieldFilter), scholar = SelectedId(ScholarFilter);
         var previousInstitution = InstitutionFilter.SelectedItem as ReferenceItem;
         var previousField = FieldFilter.SelectedItem as ReferenceItem;
@@ -97,6 +100,8 @@ public partial class MainWindow : Window
         if (scholars.Count > 0) GraphStart.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphStart) ?? scholars[0];
         if (scholars.Count > 1) GraphEnd.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphEnd) ?? scholars[1];
         HighlightNavigation(Pages.SelectedIndex);
+        }
+        finally { updatingBasicSearch = previousUpdatingBasicSearch; }
     }
     private async void DatasetChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -254,12 +259,9 @@ public partial class MainWindow : Window
     {
         string start = SelectedId(GraphStart), end = SelectedId(GraphEnd);
         if (start == "" || end == "") throw new InvalidOperationException("请选择两位学者。");
-        var query = new Dictionary<string, string> { ["start"] = start, ["end"] = end, ["dataset"] = DataScope, ["field"] = SelectedId(FieldFilter), ["institution"] = SelectedId(InstitutionFilter) };
-        if (release != null) query["revision"] = release.ToString()!;
-        if (YearFrom.Text != "") query["from"] = YearFrom.Text; if (YearTo.Text != "") query["to"] = YearTo.Text;
-        var path = await api.Get("api/graph/path?" + string.Join("&", query.Select(i => i.Key + "=" + Uri.EscapeDataString(i.Value))));
+        var path = await api.Get("api/graph/path?start=" + Uri.EscapeDataString(start) + "&end=" + Uri.EscapeDataString(end) + "&" + StatisticsQuery());
         GraphPath.Children.Clear(); GraphEvidence.Children.Clear();
-        GraphMessage.Text = $"版本 {path.Number("revision")} · {path.Text("message")} · 沿用机构/领域/年份筛选";
+        GraphMessage.Text = $"版本 {path.Number("revision")} · {path.Text("message")} · 沿用最近成功检索的全部条件，仅计算论文共著";
         foreach (var node in path["nodes"]!.Items())
         {
             if (GraphPath.Children.Count > 0) GraphPath.Children.Add(Text("  →  ", 23, false, "#63A497"));

@@ -1,0 +1,25 @@
+# 高级检索与分类版本（E01）
+
+对应FR-SEARCH-001～010、SPEC-SEARCH-01。保留BM25、精确标识优先和目录版本，补多选、子树、独立出版/OA条件、专属字段及日期升序；当前默认每页10，支持10/20/50/100，按SRS覆盖此前E02默认20的阶段约定。
+
+GET /api/works与/statistics共用SearchCriteria。type、scholar、institution、field、venue、publisher、oa用重复参数传多值，同维度OR、跨维度AND，各维度去重后最多20项，不拆实体名中的逗号。人物手选独立ID；默认institutionScope=same_contribution把人物和机构落到同一署名及V18多机构映射，any_contribution明确改为成果包含人物与任一机构。未选人物时均按成果机构集合。
+
+领域默认includeDescendants=true，可改精确标签；__UNCLASSIFIED__专指无任何领域关系。树外原标签仍可精确检索，标明未登记分类层级。出版商/OA只筛论文，显式类型不含论文时返回400。
+
+专属参数须明确且唯一选择对应类型，字段内多个片段OR、字段间AND；不适用返回400：
+
+| 类型 | 参数 | 语义边界 |
+| --- | --- | --- |
+| PATENT | patentInventor、patentApplicant、patentHolder、patentNumber、grantBasis | 发明人、申请人、权利人分开；真实编号及授权依据有来源 |
+| PROJECT | projectLead、funder、projectNumber | PI署名、资助机构、原编号或明确项目号；批准号/科学部/来源编号保留实际类型，其他部门字段不冒充项目号 |
+| AWARD | awardName、awardAuthority、awardObject | 明确奖名、awardingBody/awardingInstitution、完成人或明确单位获奖对象；奖励体系/MOST发布者、提名者、个人署名单位不冒充授奖机构或单位获奖对象 |
+
+year_asc新增日期升序，year保留降序，未知置后；日期保留四类业务语义和精度，不补造月日。完全空条件按原始created_at降序展示最新收录，修订不改变收录时间。结果返回effectiveFilters、orderDescription、taxonomyRevision，展示DOI/原编号及类型、OA、引用未知、摘要片段、来源和更新时间。hasConflict/conflictAsOf为当前待复核状态，另批查询并复制返回，不进入固定目录缓存；它不是历史冲突快照。
+
+V19新增work_search_value与work_search_projection，按作品/修订保存原文、NFKC/大小写/空白规范值及规则标记；TEXT完整保留字段，只索引有界的作品/修订/字段键。发布事务同步写文本和筛选投影，启动时独立按投影规则补建旧修订，不能因旧search_document存在跳过。work_revision增加主来源及来源更新时间，旧值从当时已接受source_record回填，不用当前work污染历史。
+
+field_taxonomy_release/node/closure保存整树、来源、依据、操作者和祖先闭包。GET /api/fields/tree?revision取不晚于所选目录的最近树；POST /api/admin/fields/tree带baseRevision/sourceName/sourceUrl/reason/nodes明确替换。最多500节点、20层，拒绝缺父、环、规范名重复、保留键和控制字符；父先子后插入，闭包、审计及目录指针同事务。原有成果标签不改，旧目录继续读旧树。
+
+桌面高级弹窗以当前条件初始化，应用后替换基础四维；改变基础下拉退出高级，关键词/年份/排序保留。类型变化清不适用专属字段并提示；取消不落地、重置全清，失败/返回/取消登录保持任务与上一结果。统计和共著请求复用最近成功检索的完整条件，共著额外限制论文，不能丢多选或将专利发明人当论文共著；E05完整网络交互仍待完成。人物候选分页手选，/scholars省略page保留旧数组。管理员“领域分类树”可读旧版、编辑父子及来源、明确确认后整树发布。
+
+固定模拟集search-queries-v1.json包含明确请求与预期ID集/顺序/总数/错误，报告随两种数据库CI附件上传。它不替代真实数据人工相关度、500条人工抽样或1万条/20并发性能门槛。[验证记录](../verification/advanced-search-2026-12-03.md)另记实际结果。
