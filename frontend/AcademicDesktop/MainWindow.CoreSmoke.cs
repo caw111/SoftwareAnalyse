@@ -324,6 +324,7 @@ public partial class MainWindow
             api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); UpdateLayout(); await CoreInspectInactiveOutcome(output, screenshots); checks.Add("authorization-native-revoke-unbind-and-private-archive");
             await CoreVerifyWorkMerge(owner, reviewer, admin, scholarId, suffix, output, screenshots); checks.Add("merge-native-compare-redirect-recollect-and-private-archives");
             await CoreVerifyPagination(output, screenshots); checks.Add("search-native-page-sizes-return-failure-and-login-cancel");
+            await CoreVerifyInitialLogout(username, password, output, screenshots); checks.Add("search-native-initial-logout-loads-public-catalog");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
