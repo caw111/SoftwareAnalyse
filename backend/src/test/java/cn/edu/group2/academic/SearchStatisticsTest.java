@@ -30,7 +30,8 @@ class SearchStatisticsTest {
   assertEquals(2L,first.get("total"));var top=rows(first.get("items")).getFirst();var next=rows(second.get("items")).getFirst();
   assertEquals("10.77777/"+a,top.get("doi"));assertEquals("10.77777/"+b,next.get("doi"));
   assertTrue(((Number)top.get("relevanceScore")).doubleValue()>((Number)next.get("relevanceScore")).doubleValue());
-  assertEquals(first,catalog.search(q("saffronquasar",field,"relevance",0,1,revision)));
+  var repeated=new LinkedHashMap<>(catalog.search(q("saffronquasar",field,"relevance",0,1,revision)));var frozen=new LinkedHashMap<>(first);
+  assertNotNull(repeated.remove("conflictAsOf"));frozen.remove("conflictAsOf");assertEquals(frozen,repeated);
  }
  @Test void normalizedDoiIsExactEvenWhenAnotherAbstractRepeatsIt() {
   String field=unique(),key=unique();String doi="10.77777/"+key;

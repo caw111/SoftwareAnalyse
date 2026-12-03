@@ -2,9 +2,11 @@
 
 版本：Group2 / v0.5，结构核对日期：2026-11-18。
 
-2026年12月3日增补：当前实现已到V18。下述32表Mermaid/draw.io文件保留V1–V7快照；后续迁移增量见本节，不能把旧图字段数视为当前总数。
+2026年12月3日增补：当前实现已到V19。下述32表Mermaid/draw.io文件保留V1–V7快照；后续迁移增量见本节，不能把旧图字段数视为当前总数。
 
 ## 0. 个人成果与机构申请增量
+
+V19新增work_search_value/work_search_projection保存按(work_id,revision)关联work_revision的字段投影和规则标记；原文与规范值使用TEXT，索引不含长文本。field_taxonomy_release/node/closure保存带来源的分类版、单父节点及闭包，节点通过(revision,parent)自引用，闭包两端均引用同版节点。目录发布锁分配分类revision；成果标签保留原值，检索用不晚于目录版本的最近分类树。work_revision补主来源和来源更新时间，迁移回填与后续快照规则见[高级检索](advanced-search.md)。
 
 V8为outcome_binding增加唯一binding_id、personal_tags、personal_note、display_order和annotation_version。复合业务主键不变，保存同时检查关联编号和版本；重新认领生成新编号。
 

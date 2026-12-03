@@ -57,6 +57,7 @@ jobs:
           path: |
             backend/build/test-results/test/
             backend/build/reports/tests/test/
+            backend/build/reports/advanced-search-evaluation.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve the tested JAR
@@ -119,6 +120,7 @@ jobs:
           path: |
             backend/build/test-results/test/
             backend/build/reports/tests/test/
+            backend/build/reports/advanced-search-evaluation.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -195,6 +197,7 @@ jobs:
             foreach ($requiredCheck in @('match-native-source-candidates-adopt-keep-reject-and-multiple-affiliations','admin-native-todos-filter-imports-and-audit-pagination')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing matching/admin business evidence: $requiredCheck" }
             }
+            if ('advanced-search-native-multi-fields-taxonomy-return-and-recovery' -notin $acceptance.checks) { throw 'Missing advanced search business evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

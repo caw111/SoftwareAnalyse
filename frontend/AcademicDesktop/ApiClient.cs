@@ -88,6 +88,9 @@ public sealed class WorkVm(JsonNode data)
     public string DateLabel => Data.Text("dateValue", Data.Text("year", "年份未知"));
     public string People => Data["contributors"] is JsonArray people && people.Count > 0 ? string.Join("  ·  ", people.Items().Select(p => p.Text("name"))) : "未公开个人贡献名单";
     public string Footer => Data.Text("venue") + (Type == "PAPER" ? "   ·   " + (Data["citationCount"] == null ? "引用未知" : "引用 " + Data.Text("citationCount")) : "") + (Data.Flag("simulated") ? "   ·   模拟" : "");
+    public string SearchIdentity => (Type == "PAPER" ? "DOI：" + Data.Text("doi", "未提供") + " · 开放：" + (Data.Text("oaStatus") switch { "OPEN" => "已知开放", "NOT_FOUND" => "未发现开放版本", _ => "未知" }) : Labels.Identifier(Data.Text("identifierType")) + "：" + Data.Text("identifier", "未提供") + " · 编号体系 / 辖区：" + Data.Text("authority", "未知")) + " · " + (Data.Text("lifecycleState") == "RETRACTED" ? "撤稿 / 失效" : "有效") + (Data.Flag("hasConflict") ? " · 有待复核来源冲突" : "");
+    public string SearchAbstract => Data.Text("abstractSnippet") is { Length: > 0 } snippet ? "摘要：" + snippet : "摘要未提供";
+    public string SearchProvenance => "主来源：" + Data.Text("primarySourceName", "未提供") + " · 来源更新时间：" + (Data.Number("sourceUpdatedAt") is > 0 and <= 253402300799999 ? DateTimeOffset.FromUnixTimeMilliseconds(Data.Number("sourceUpdatedAt")).LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "未知或时间戳超出显示范围");
     public string ConfirmedRole => Labels.Role(Data.Text("contributionRole", ContributionRole));
     public string PersonalTags => Data.Text("personalTags");
     public string PersonalNote => Data.Text("personalNote");
