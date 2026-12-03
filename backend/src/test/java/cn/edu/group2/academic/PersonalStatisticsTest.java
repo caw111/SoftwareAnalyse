@@ -22,7 +22,7 @@ class PersonalStatisticsTest {
     @BeforeEach void setup() {
         String id=auth.createUser("stats-"+Db.id().substring(0,10),"PersonalStats2026!","同名学者","RESEARCHER");owner=new AuthService.Actor(id,"test","同名学者","RESEARCHER");
         var a=db.one("SELECT id FROM app_user WHERE username='admin'");admin=new AuthService.Actor(a.get("id").toString(),"admin","Admin","ADMIN");
-        scholar="STAT-"+Db.id();db.update("INSERT INTO scholar VALUES(?,?,'I1',?,TRUE)",scholar,"同名学者","公开简介");db.update("INSERT INTO portal_binding VALUES(?,?)",id,scholar);
+        scholar="STAT-"+Db.id();db.update("INSERT INTO scholar VALUES(?,?,'I1',?,TRUE)",scholar,"同名学者","公开简介");db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",id,scholar);
     }
     ImportService.WorkInput paper(String key,String person,Integer citations,boolean simulated) {
         return new ImportService.WorkInput("PAPER","Statistics fixture "+key,"2026", "10.5555/stats-"+key,null,null,null,"Statistics abstract","Journal",citations,citations==null?null:"CitationFixture","UNKNOWN",simulated,key,"https://example.org/stats/"+key,
@@ -57,7 +57,7 @@ class PersonalStatisticsTest {
         String work=publish(paper(Db.id(),scholar,2,true));confirm(work);
         db.update("UPDATE app_user SET role='USER' WHERE id=?",owner.id());assertEquals(0,portal("confirmed").at("/works/total").asInt());assertEquals(1,portal("candidates").at("/works/total").asInt());
         db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",owner.id());db.update("DELETE FROM portal_binding WHERE user_id=?",owner.id());assertEquals(0,portal("confirmed").at("/works/total").asInt());
-        String other="STAT-"+Db.id();db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",other,"同名学者");db.update("INSERT INTO portal_binding VALUES(?,?)",owner.id(),other);
+        String other="STAT-"+Db.id();db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",other,"同名学者");db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",owner.id(),other);
         assertEquals(0,json.valueToTree(statistics.portal(other,"confirmed",0,20,null)).at("/works/total").asInt());assertEquals(0,portal("confirmed").at("/works/total").asInt());
     }
     @Test void privateEndpointUsesAuthenticatedObjectAndOrdinaryUsersOnlySeeOwnApplications() throws Exception {
@@ -90,7 +90,7 @@ class PersonalStatisticsTest {
     @Test void twoCoauthorsEachCountTheWorkWhilePublicCatalogStillCountsItOnce() {
         String work=publish(paper(Db.id(),scholar,4,true));confirm(work);
         String otherId=auth.createUser("stats-coauthor-"+Db.id().substring(0,8),"PersonalStats2026!","同名学者","RESEARCHER"),otherScholar="STAT-"+Db.id();
-        db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",otherScholar,"同名学者");db.update("INSERT INTO portal_binding VALUES(?,?)",otherId,otherScholar);
+        db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",otherScholar,"同名学者");db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",otherId,otherScholar);
         var other=new AuthService.Actor(otherId,"other","同名学者","RESEARCHER");var claim=claims.create(new ClaimService.Create("OUTCOME",work,"另一位合著者单独确认的私有依据","AUTHOR"),other);action(action(action(claim,"SUBMIT",other),"TAKE",admin),"APPROVE",admin);
         assertEquals(1,portal("confirmed").at("/statistics/metrics/total").asInt());assertEquals(1,json.valueToTree(statistics.portal(otherScholar,"confirmed",0,20,null)).at("/statistics/metrics/total").asInt());
         assertEquals(1L,catalog.search(catalog.query(db.one("SELECT doi FROM work WHERE id=?",work).get("doi").toString(),"","","","",null,null,"demo","year",0,20,null)).get("total"));

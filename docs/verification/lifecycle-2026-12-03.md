@@ -11,3 +11,5 @@ C06的生命周期部分已实现，C06整体尚未完成，仍缺成果归并�
 新增具名原生检查lifecycle-native-retract-delete-private-history-and-restore，必须取得远端JSON和PNG及PostgreSQL完整结果后才标生命周期最终通过。当前记录为等待远端验收。
 
 5143ee0的[流水线](https://github.com/caw111/SoftwareAnalyse/actions/runs/47066902732)已取得H2完整通过、19项原生流程通过及PNG。已下载JSON并复核软删除窗口、完整统计数字和底部按钮，截图裁剪已修正。PostgreSQL发现旧测试随机选择已删除记录及仍计入删除总量的两处假设；863ef81将通用活动成果测试数据限定到可见集合、统计预期对齐生命周期过滤，保留生命周期专项的删除拒绝断言。本机PlatformIntegrationTest专项复验通过；修正提交的远端完整验收待核对，尚不标生命周期最终通过。
+
+863ef81的[最终复验](https://github.com/caw111/SoftwareAnalyse/actions/runs/47067724957)整条流水线成功，已核对JUnit：H2和PostgreSQL各153项，失败/错误/跳过均0。原生19项及打包通过，生命周期部分记为通过；C06其他治理仍按完整范围继续。

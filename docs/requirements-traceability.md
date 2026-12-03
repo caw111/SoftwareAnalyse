@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+V16新增C06门户/成果确认关联纠正，独立绑定编号防旧请求影响重新授权，私有说明归档及本人处理结果展示。见[设计与接口](design/authorization-governance.md)和[验证记录](verification/authorization-governance-2026-12-03.md)。归并和弱匹配复核继续保留为缺口。
+
 FR-PAPER-002～006新增DOI解析、带来源OA入口、参考文本/同版DOI内链及引用/OA/参考最近观测。结构设计见[论文访问](design/paper-access.md)，验收状态见[本轮记录](verification/paper-access-2026-12-02.md)。
 
 FR-STAT-005/008、FR-SCHOLAR-002、FR-PORTAL-001/009新增独立ID人员导航、确认/候选门户分区、公开确认统计和本人私有统计。设计与实现定位见[个人统计设计](design/personal-statistics.md)，当前验证见[验收记录](verification/personal-statistics-2026-12-02.md)；总台账在最终证据取得后更新为通过。

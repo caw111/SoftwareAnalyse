@@ -245,6 +245,8 @@ GET `/api/me/statistics?dataset=real|demo`，仅登录USER/RESEARCHER，访客40
 
 ## 成果生命周期（V15）
 
+关联授权纠正新增V16接口，详见[绑定版本、动作与私人归档契约](design/authorization-governance.md)。仅管理员可解除当前门户或单项确认；个人说明仅本人可从归档接口读取。
+
 GET `/api/admin/lifecycle?q=&state=&page=0&size=20`，管理员按标题/ID与ACTIVE/RETRACTED/DELETED筛选，每页1–100、深度10,000。GET `/api/admin/works/{id}/lifecycle`查看完整变更和依据。POST同路径接收`{requestKey,baseRevision,action,reason,evidenceUrl}`，action为DELETE/RESTORE/RETRACT/REINSTATE；同键相同请求幂等，状态或基准冲突409，权限403。
 
 软删除最新公开详情返回410 WORK_REMOVED，旧revision仍可读。公开works/statistics支持excludeRetracted=true；默认包含标记的撤稿记录，排除软删除。GET `/api/me/outcomes/inactive`仅本人USER/RESEARCHER可读取已删除或门户失效关联的私有说明，不能指定其他账号。软删除保留个人关系和说明，恢复回到删除前状态。历史补采结果全部下线时processingState为RESULT_UNAVAILABLE，保留执行历史。

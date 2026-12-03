@@ -315,6 +315,13 @@ public partial class MainWindow
             api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(7); AdminCatalogTabs.SelectedIndex = 1; await LoadAdminCatalog(); UpdateLayout();
             await CoreLifecycleActions(correctionWork, new[] { "恢复", "解除撤稿 / 失效" }, new[] { "撤稿 / 失效", "有效" }, output, screenshots);
             api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); await LoadMine(); AssertSmoke(MyWorks.Items.OfType<WorkVm>().Single().PersonalNote.Contains("删除恢复后完整保留"), "恢复后本人说明丢失。"); checks.Add("lifecycle-native-retract-delete-private-history-and-restore");
+            string governedUser = account.Text("id");
+            api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(8); await LoadAdmin();
+            await CoreGovernAuthorization(governedUser, false, output, screenshots);
+            AssertSmoke((await owner.Get("api/me/outcomes")).Items().Count() == 0 && (await owner.Get("api/me/outcome-archives")).Items().Single().Text("personalNote").Contains("删除恢复后完整保留"), "撤销关联未保留本人说明。");
+            await CoreGovernAuthorization(governedUser, true, output, screenshots);
+            AssertSmoke((await owner.Get("api/auth/me")).Text("scholarId") == "", "解除门户未生效。");
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); await CoreInspectInactiveOutcome(output, screenshots); checks.Add("authorization-native-revoke-unbind-and-private-archive");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
@@ -526,5 +533,28 @@ public partial class MainWindow
             try { AssertSmoke(CoreControls<TextBlock>(viewer).Any(t => t.Text.Contains("私有说明在删除恢复后完整保留")), "失效成果的私有说明不可读。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-lifecycle-private-inactive.png")); screenshots["lifecyclePrivateInactive"] = "core-lifecycle-private-inactive.png"; seen = true; viewer.Close(); timer.Stop(); } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
         };
         timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "失效成果与说明"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "本人失效成果说明未验收。");
+    }
+    private async Task CoreGovernAuthorization(string userId, bool unbind, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; int stage = 0; DateTime deadline = DateTime.UtcNow.AddSeconds(40); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var editor = Application.Current.Windows.OfType<RequestEditor>().FirstOrDefault(w => w.IsVisible); if (editor == null) return;
+            try
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("关联治理窗口超时。");
+                if (stage == 0 && editor.Title == "查找关联授权") { CoreControls<TextBox>(editor).Single(b => AutomationProperties.GetName(b) == "账号或门户查询").Text = userId; stage = 1; }
+                else if (stage == 1 && editor.Title == "选择关联账号") { AssertSmoke(CoreControls<ComboBox>(editor).Single().Items.Count == 1, "治理查询没有准确定位本人账号。"); stage = 2; }
+                else if (stage == 2 && editor.Title == "核验并纠正关联")
+                {
+                    CoreControls<ComboBox>(editor).First().SelectedValue = unbind ? "UNBIND_PORTAL" : "REVOKE_OUTCOME"; CoreControls<CheckBox>(editor).Single().IsChecked = unbind;
+                    CoreControls<TextBox>(editor).Single(b => AutomationProperties.GetName(b) == "核验依据与处理原因 *").Text = "仅原生合成账号，证据核验后纠正错误关联。"; CoreControls<TextBox>(editor).Single(b => AutomationProperties.GetName(b) == "核验证据页面 *").Text = "https://example.org/native-authorization";
+                    var scroll = CoreControls<ScrollViewer>(editor).First(); scroll.ScrollToEnd(); editor.UpdateLayout(); string picture = unbind ? "core-authorization-unbind.png" : "core-authorization-revoke.png"; CoreCapture(editor, Path.Combine(Path.GetDirectoryName(output)!, picture)); screenshots[picture] = picture; stage = 3;
+                }
+                else { if (stage == 3 && CoreControls<TextBlock>(editor).Any(t => AutomationProperties.GetAutomationId(t) == "RequestError" && t.Text.Length > 0)) throw new InvalidOperationException(CoreControls<TextBlock>(editor).Single(t => AutomationProperties.GetAutomationId(t) == "RequestError").Text); return; }
+                CoreControls<Button>(editor).Single(b => AutomationProperties.GetAutomationId(b) == "SaveRequest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            } catch (Exception ex) { failure = ex; editor.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "关联授权治理"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(stage == 3, "关联授权治理未完成原生表单。");
     }
 }

@@ -191,7 +191,7 @@ public class ClaimService {
             case "PORTAL" -> {
                 db.one("SELECT id FROM scholar WHERE id=? FOR UPDATE",target);
                 if(db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",target)>0) throw ApiException.conflict("门户已有管理绑定，需人工处理争议");
-                db.update("INSERT INTO portal_binding VALUES(?,?)",user,target);
+                db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",user,target);
             }
             case "OUTCOME" -> db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) SELECT ?,?,scholar_id,? FROM portal_binding WHERE user_id=?",user,target,role,user);
             case "REVOKE" -> db.update("DELETE FROM outcome_binding WHERE user_id=? AND work_id=?",user,target);
