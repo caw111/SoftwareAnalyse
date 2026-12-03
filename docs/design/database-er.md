@@ -2,7 +2,7 @@
 
 版本：Group2 / v0.5，结构核对日期：2026-11-18。
 
-2026年12月2日增补：当前实现已到V14。下述32表Mermaid/draw.io文件保留V1–V7快照；V8/V9的当前增量如下，不能把旧图字段数视为当前总数。
+2026年12月3日增补：当前实现已到V18。下述32表Mermaid/draw.io文件保留V1–V7快照；后续迁移增量见本节，不能把旧图字段数视为当前总数。
 
 ## 0. 个人成果与机构申请增量
 
@@ -21,7 +21,11 @@ erDiagram
 
 V10/V11增补后共41张业务表：portal_application保存私有门户资料及终审目标，scholar_profile保存公开来源与ORCID，portal_registry_lock串行化新建/关联复核；claim_material按(claim_id,material_version)保存不可覆盖快照，claim_event按(claim_id,version)保存状态/材料事件，claim.predecessor_id关联原终态申请；outcome_application保存完整非论文草稿JSON和批准后的work外键/发布版本。门户/补录表均通过claim_id主键外键归属申请，候选姓名不能替代portal_binding。补录批准按claim→申请人→catalog_release加锁，ImportService同事务写入修订与倒排，任一失败回滚终审和公开写入。
 
-V12～V14增补后共50张业务表：index_application/index_task_link保存私有补采范围、预检查和历史采集任务；correction_application指向目标work及基准修订，governance_change保存修订前后、操作者、依据及公开版本；metadata_conflict保存当时规范提案candidate_json和观测修订，防止后续重解析改变待审核内容。feedback_gate、feedback_challenge、public_feedback、feedback_event、feedback_material分别负责匿名反馈并发/限流、一次性校验、受理、带版本处理和原文快照。客户端标识与查询凭据哈希不经公开接口返回。软删除/归并尚未加入物理模型，约束见[下一阶段治理设计](record-governance.md)。
+V12～V14增补后共50张业务表：index_application/index_task_link保存私有补采范围、预检查和历史采集任务；correction_application指向目标work及基准修订，governance_change保存修订前后、操作者、依据及公开版本；metadata_conflict保存当时规范提案candidate_json和观测修订，防止后续重解析改变待审核内容。feedback_gate、feedback_challenge、public_feedback、feedback_event、feedback_material分别负责匿名反馈并发/限流、一次性校验、受理、带版本处理和原文快照。客户端标识与查询凭据哈希不经公开接口返回。
+
+V15～V17增加lifecycle_change、authorization_change、outcome_binding_archive、work_merge、work_redirect_current、work_key_alias、work_source_link、work_identifier_alias及merge_outcome_archive。分别保存生命周期前后证据、有依据的授权撤销、本人私人说明快照、版本化归并与旧ID/标识/来源去向；归档并非公共材料。详情见[治理约束](record-governance.md)。
+
+V18增加contributor_affiliation及contributor_affiliation_revision，以(work_id,position,source_hash)及其revision保存逐条原始机构署名映射；source_hash是NFKC/空白规范化文本的SHA-256，不把多个机构压为一个。match_review指向work与贡献位置，kind/target_id为经应用验证的多态人物或机构目标；base_revision与target_hash防止过期资料采纳，active_key仅在OPEN期间保持唯一。match_review_event按(review_id,version)保存不可变材料及操作事件。entity_alias按(kind,alias_hash,target_id)唯一，允许同一别名对应多人/机构，且只作候选线索。物理表和索引以V18 SQL为准。
 
 本设计将需求概念映射到实际 Flyway V1–V7 迁移。图中的实体均已在迁移中定义；计划扩展单独列出。生产使用 PostgreSQL，H2 提供兼容的开发和功能测试环境。
 
@@ -182,7 +186,7 @@ claim.target_id 按 kind 指向账号、学者或成果，是多态目标，SQL 
 
 ## 9. 计划扩展（当前未建表）
 
-以下对象来自完整需求或规模化设计，明确不在当前物理图中：机构注册申请、来源访问政策/凭证引用、规则版本目录、字段级人工覆盖、通用清洗任务、合并历史、软删除治理、统计快照、发布 outbox、专利公开文献/申请/家族分层、私人收藏/笔记。
+以下对象来自完整需求或规模化设计，尚未建表：来源访问政策/凭证引用、规则版本目录、字段级人工覆盖、通用清洗任务、统计快照、发布 outbox、专利公开文献/申请/家族分层、私人收藏。机构注册申请、合并历史、软删除治理与本人私有说明已通过后续迁移实现，不在早期draw.io快照中。
 
 若引入异步索引/统计快照，需要可靠登记、构建状态和原子版本切换，不能只删除当前同事务索引调用。专利公开文献、申请和家族也不能复用一个 canonical_key 表示三种身份。
 

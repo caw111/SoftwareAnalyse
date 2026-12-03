@@ -115,7 +115,9 @@ public partial class MainWindow
                 {
                     var source = sources.Items.OfType<MatchItem>().SingleOrDefault(s => s.Data.Text("workId") == workId && s.Data.Number("position") == 1); AssertSmoke(source != null, "来源筛选未定位到指定贡献位置。"); sources.SelectedItem = source;
                     AssertSmoke(root.Children.OfType<TextBlock>().Single().Text.Contains("每页20条"), "署名队列未显示分页口径。"); Capture(viewer, picture + "-sources-before"); stage = 2;
-                    CoreControls<Button>(viewer).Single(b => Equals(b.Content, "选择独立目标并建立提案")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return;
+                    var create = CoreControls<Button>(viewer).Single(b => Equals(b.Content, "选择独立目标并建立提案"));
+                    // A synchronous modal must open after this timer tick returns so subsequent ticks can drive it.
+                    viewer.Dispatcher.BeginInvoke(new Action(() => create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)))); return;
                 }
                 if (stage == 5)
                 {
