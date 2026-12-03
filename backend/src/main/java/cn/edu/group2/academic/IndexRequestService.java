@@ -131,7 +131,7 @@ public class IndexRequestService {
         Map<String,Object> current=tasks.isEmpty()?Map.of():tasks.getLast();
         long invalid=tasks.stream().mapToLong(task->CrawlStore.num(task,"invalidExcluded")).sum(),conflicts=tasks.stream().mapToLong(task->CrawlStore.num(task,"conflicts")).sum();
         String status=processingState(claim.get("state").toString(),scope,current,resultCount,data.get("selectedWorkId")!=null,invalid,conflicts);
-        data.put("processingState",status);data.put("resultCount",resultCount);data.put("invalidCount",invalid);data.put("conflictCount",conflicts);
+        data.put("processingState",governedStatus(id,status));data.put("resultCount",resultCount);data.put("invalidCount",invalid);data.put("conflictCount",conflicts);
         return data;
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -141,7 +141,7 @@ public class IndexRequestService {
             var tasks=db.rows("SELECT t.state,t.completion_reason,t.error_code,t.invalid_excluded,t.conflicts FROM index_task_link l JOIN crawl_task t ON t.id=l.task_id WHERE l.claim_id=? ORDER BY l.sequence_no",id);
             String status=processingState(claim.get("state").toString(),read(id),tasks.isEmpty()?Map.of():tasks.getLast(),resultCount(id),data.get("selectedWorkId")!=null,
                 tasks.stream().mapToLong(t->CrawlStore.num(t,"invalidExcluded")).sum(),tasks.stream().mapToLong(t->CrawlStore.num(t,"conflicts")).sum());
-            claim.put("processingState",status);claim.put("processingVersion",data.get("processingVersion"));
+            claim.put("processingState",governedStatus(id,status));claim.put("processingVersion",data.get("processingVersion"));
         }
     }
     private static String processingState(String claim,Scope scope,Map<String,Object> task,long results,boolean selected,long invalid,long conflicts) {
@@ -159,9 +159,14 @@ public class IndexRequestService {
         if(page<0||size<1||size>100) throw ApiException.bad("结果页码须从0开始，每页1–100条");
         return Map.of("items",results(id,(long)page*size,size),"total",resultCount(id),"page",page,"size",size);
     }
-    private long resultCount(String id) {return db.count("SELECT COUNT(DISTINCT s.work_id) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id WHERE l.claim_id=?",id);}
+    private String governedStatus(String id,String status) {
+        if(!Set.of("COMPLETED","NO_DATA","PARTIAL","NEEDS_SELECTION").contains(status)) return status;
+        if(resultCount(id)==0&&db.count("SELECT COUNT(*) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state='DELETED'",id)>0) return "RESULT_UNAVAILABLE";
+        return status;
+    }
+    private long resultCount(String id) {return db.count("SELECT COUNT(DISTINCT s.work_id) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED'",id);}
     private List<Map<String,Object>> results(String id,long offset,int size) {
-        return db.rows("SELECT DISTINCT w.id,w.type,w.title,w.doi,w.year,w.simulated FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? ORDER BY w.id LIMIT ? OFFSET ?",id,size,offset);
+        return db.rows("SELECT DISTINCT w.id,w.type,w.title,w.doi,w.year,w.simulated,w.lifecycle_state FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED' ORDER BY w.id LIMIT ? OFFSET ?",id,size,offset);
     }
     private List<Map<String,Object>> localCandidates(Scope scope) {
         if(!scope.doi().isEmpty()&&scope.kind().equals("PAPER")) return db.rows("SELECT id,title,doi,year FROM work WHERE type='PAPER' AND simulated=FALSE AND doi=?",scope.doi());

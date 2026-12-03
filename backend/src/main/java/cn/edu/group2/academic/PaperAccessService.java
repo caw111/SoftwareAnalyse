@@ -47,7 +47,7 @@ public class PaperAccessService {
         if(value==null||value.length()>500) throw ApiException.bad("DOI长度不合法");
         String doi=ImportService.normalizeDoi(value);if(doi==null||doi.length()>300) throw ApiException.bad("请提供有效DOI");
         var result=new LinkedHashMap<String,Object>();result.put("doi",doi);result.put("publisherUrl",doiUrl(doi));result.put("revision",query.revision());result.put("dataset",query.dataset());
-        var local=db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",doi,query.dataset().equals("demo"),query.revision(),query.revision());result.put("local",local.isEmpty()?null:local.getFirst());
+        var local=db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND lifecycle_state<>'DELETED' AND revision<=? AND (valid_to IS NULL OR valid_to>?)",doi,query.dataset().equals("demo"),query.revision(),query.revision());result.put("local",local.isEmpty()?null:local.getFirst());
         return result;
     }
     @SuppressWarnings("unchecked")
@@ -60,7 +60,7 @@ public class PaperAccessService {
         if(data.get("references") instanceof List<?> list) for(Object item:list) {
             var input=(Map<?,?>)item;var ref=new LinkedHashMap<String,Object>();String refDoi=text(input,"doi");if(!refDoi.isBlank()) refDoi=ImportService.normalizeDoi(refDoi);
             ref.put("doi",refDoi);ref.put("title",text(input,"title"));ref.put("citation",text(input,"citation"));ref.put("publisherUrl",refDoi.isBlank()?null:doiUrl(refDoi));
-            var local=refDoi.isBlank()?List.<Map<String,Object>>of():db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",refDoi,simulated,revision,revision);
+            var local=refDoi.isBlank()?List.<Map<String,Object>>of():db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND lifecycle_state<>'DELETED' AND revision<=? AND (valid_to IS NULL OR valid_to>?)",refDoi,simulated,revision,revision);
             ref.put("local",local.isEmpty()?null:local.getFirst());references.add(ref);
         }
         result.put("references",references);result.put("referenceTotal",data.get("referenceTotal"));

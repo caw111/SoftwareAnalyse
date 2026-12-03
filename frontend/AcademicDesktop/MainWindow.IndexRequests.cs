@@ -149,6 +149,7 @@ public partial class MainWindow
         var work = await api.Get("api/works/" + id + (revision == null ? "" : "?revision=" + revision));
         var viewer = new Window { Title = "公开成果详情", Owner = owner, Icon = Icon, Width = 700, Height = 650, MaxHeight = SystemParameters.WorkArea.Height - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin = new Thickness(24) }; panel.Children.Add(Text(work.Text("title"), 20, true)); panel.Children.Add(Text(Labels.Type(work.Text("type")) + " · " + work.Text("venue") + " · " + work.Text("dateValue", "时间未知") + "\n" + work.Text("doi", work.Text("identifier", "无公开编号")), 13));
+        if (work.Text("lifecycleState") == "RETRACTED") panel.Children.Add(Text("已撤稿 / 已失效，请核查原始证据。", 14, true, "#B04733"));
         panel.Children.Add(Text(string.Join("、", work["contributors"]!.Items().Select(person => person.Text("name"))), 13));
         AddContributorLinks(panel, work, viewer);
         AddPaperAccess(panel, work, viewer);

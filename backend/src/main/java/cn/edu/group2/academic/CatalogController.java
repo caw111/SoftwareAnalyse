@@ -17,8 +17,8 @@ public class CatalogController {
         @RequestParam(defaultValue="") String scholar,@RequestParam(defaultValue="") String institution,
         @RequestParam(defaultValue="") String field,@RequestParam(required=false) Integer from,@RequestParam(required=false) Integer to,
         @RequestParam(defaultValue="real") String dataset,@RequestParam(defaultValue="relevance") String sort,
-        @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) Long revision) {
-        var query=catalog.query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision);
+        @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) Long revision,@RequestParam(defaultValue="false") boolean excludeRetracted) {
+        var query=catalog.query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision).withoutRetracted(excludeRetracted);
         return request.getRequestURI().endsWith("statistics")?catalog.stats(query):catalog.search(query);
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}

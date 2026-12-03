@@ -33,7 +33,7 @@ public partial class MainWindow
     private static void CoreCapture(Window window, string path)
     {
         window.UpdateLayout();
-        var content = (FrameworkElement)window.Content;
+        var content = window;
         AssertSmoke(content.ActualWidth > 100 && content.ActualHeight > 100, "业务窗口未完成可见布局。");
         var image = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(content.ActualWidth)), Math.Max(1, (int)Math.Ceiling(content.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
         var background = new DrawingVisual();
@@ -306,6 +306,15 @@ public partial class MainWindow
             CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-access-detail.png")); screenshots["paperAccessDetail"] = "core-paper-access-detail.png";
             await CoreInspectReferences(targetId, output, screenshots); checks.Add("paper-native-access-references-and-local-link");
             await CoreInspectDoi(citingDoi, output, screenshots); checks.Add("paper-native-doi-resolver");
+            SwitchPage(5); await LoadMine(); MyWorks.SelectedItem = MyWorks.Items.OfType<WorkVm>().Single(w => w.Id == correctionWork); PersonalOutcomeNote.Text = "生命周期原生验收：私有说明在删除恢复后完整保留。"; await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "保存个人信息")));
+            long beforeLifecycle = (await owner.Get("api/works/" + correctionWork)).Number("revision");
+            api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(7); AdminCatalogTabs.SelectedIndex = 1; await LoadAdminCatalog(); UpdateLayout();
+            await CoreLifecycleActions(correctionWork, new[] { "标记撤稿 / 失效", "软删除" }, new[] { "撤稿 / 失效", "已软删除" }, output, screenshots);
+            AssertSmoke((await owner.Get($"api/works/{correctionWork}?revision={beforeLifecycle}")).Text("lifecycleState") == "ACTIVE", "软删除破坏旧版本。");
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); await LoadMine(); AssertSmoke(MyWorks.Items.Count == 0, "软删除成果仍在有效个人列表。"); await CoreInspectInactiveOutcome(output, screenshots);
+            api = reviewer; account = admin["user"]!.DeepClone(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(7); AdminCatalogTabs.SelectedIndex = 1; await LoadAdminCatalog(); UpdateLayout();
+            await CoreLifecycleActions(correctionWork, new[] { "恢复", "解除撤稿 / 失效" }, new[] { "撤稿 / 失效", "有效" }, output, screenshots);
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); await LoadMine(); AssertSmoke(MyWorks.Items.OfType<WorkVm>().Single().PersonalNote.Contains("删除恢复后完整保留"), "恢复后本人说明丢失。"); checks.Add("lifecycle-native-retract-delete-private-history-and-restore");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
@@ -484,5 +493,38 @@ public partial class MainWindow
             } catch (Exception ex) { failure = ex; foreach (var child in Application.Current.Windows.OfType<Window>().Where(w => w != this).Reverse().ToList()) child.Close(); timer.Stop(); }
         };
         timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "解析 DOI"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "DOI解析未通过原生入口。");
+    }
+    private async Task CoreLifecycleActions(string id, string[] labels, string[] states, string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool searched = false, clicked = false; int action = 0; DateTime deadline = DateTime.UtcNow.AddSeconds(40); var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "成果生命周期治理" && w.IsVisible); if (viewer == null) return;
+            try
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("生命周期治理超时。"); if (!((Grid)viewer.Content).IsEnabled) return;
+                var boxes = CoreControls<TextBox>(viewer).ToList();
+                if (!searched) { searched = true; boxes.Single(b => AutomationProperties.GetName(b) == "生命周期检索").Text = id; CoreControls<Button>(viewer).Single(b => Equals(b.Content, "检索")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
+                string history = boxes.Single(b => b.IsReadOnly).Text;
+                if (clicked)
+                {
+                    AssertSmoke(history.Contains("当前：" + states[action]), "生命周期动作未生效：" + labels[action] + " / " + history);
+                    string picture = "core-lifecycle-" + (labels[action] == "软删除" ? "deleted" : labels[action] == "恢复" ? "restored-retracted" : labels[action] == "解除撤稿 / 失效" ? "active" : "retracted") + ".png"; CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, picture)); screenshots[picture] = picture;
+                    action++; clicked = false; if (action == labels.Length) { viewer.Close(); timer.Stop(); return; }
+                }
+                boxes.Single(b => AutomationProperties.GetName(b) == "生命周期治理依据").Text = "原生合成记录，核对证据后执行" + labels[action]; boxes.Single(b => AutomationProperties.GetName(b) == "生命周期证据地址").Text = "https://example.org/native-lifecycle"; clicked = true; CoreControls<Button>(viewer).Single(b => Equals(b.Content, labels[action])).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "成果生命周期"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(action == labels.Length, "生命周期窗口未执行全部操作。");
+    }
+    private async Task CoreInspectInactiveOutcome(string output, JsonObject screenshots)
+    {
+        Exception? failure = null; bool seen = false; var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var viewer = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "本人失效成果与说明" && w.IsVisible); if (viewer == null) return;
+            try { AssertSmoke(CoreControls<TextBlock>(viewer).Any(t => t.Text.Contains("私有说明在删除恢复后完整保留")), "失效成果的私有说明不可读。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-lifecycle-private-inactive.png")); screenshots["lifecyclePrivateInactive"] = "core-lifecycle-private-inactive.png"; seen = true; viewer.Close(); timer.Stop(); } catch (Exception ex) { failure = ex; viewer.Close(); timer.Stop(); }
+        };
+        timer.Start(); try { await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "失效成果与说明"))); } finally { timer.Stop(); } if (failure != null) throw failure; AssertSmoke(seen, "本人失效成果说明未验收。");
     }
 }

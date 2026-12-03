@@ -12,10 +12,10 @@ public class CatalogRevisionStore {
         db.update("""
             INSERT INTO work_revision(id,canonical_key,type,title,search_text,date_value,date_kind,date_precision,year,doi,
                 identifier,identifier_type,authority,abstract_text,venue,citation_count,citation_source,oa_status,
-                simulated,revision,created_at,details_json)
+                simulated,revision,created_at,details_json,lifecycle_state)
             SELECT id,canonical_key,type,title,search_text,date_value,date_kind,date_precision,year,doi,
                 identifier,identifier_type,authority,abstract_text,venue,citation_count,citation_source,oa_status,
-                simulated,revision,created_at,details_json FROM work WHERE id=? AND revision=?
+                simulated,revision,created_at,details_json,lifecycle_state FROM work WHERE id=? AND revision=?
             """,workId,revision);
         db.update("""
             INSERT INTO contributor_revision(work_id,revision,position,scholar_id,name,role,institution_id,orcid,raw_affiliations_json)

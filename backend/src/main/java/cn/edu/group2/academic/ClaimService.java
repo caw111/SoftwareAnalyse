@@ -25,7 +25,9 @@ public class ClaimService {
         actor.researcher();
         var user = db.one("SELECT role FROM app_user WHERE id=? FOR UPDATE", actor.id());
         if (!user.get("role").equals("RESEARCHER")) throw ApiException.forbidden();
+        var work=db.one("SELECT lifecycle_state FROM work WHERE id=? FOR UPDATE",workId);
         var binding = db.one("SELECT * FROM outcome_binding WHERE user_id=? AND work_id=? FOR UPDATE", actor.id(), workId);
+        if(work.get("lifecycleState").equals("DELETED")||db.count("SELECT COUNT(*) FROM outcome_binding b JOIN portal_binding p ON p.user_id=b.user_id AND p.scholar_id=b.scholar_id WHERE b.user_id=? AND b.work_id=?",actor.id(),workId)!=1) throw ApiException.conflict("成果或门户关联已失效，请刷新或查看本人历史记录");
         if (((Number)binding.get("bindingId")).longValue() != input.bindingId()
             || ((Number)binding.get("annotationVersion")).intValue() != input.version())
             throw ApiException.conflict("成果关联或个人信息版本已变化，请刷新后重新编辑");
@@ -79,7 +81,8 @@ public class ClaimService {
         }
         if(!Set.of("OUTCOME","REVOKE").contains(kind)) throw ApiException.bad("申请类型不合法");
         if(db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",userId)!=1) throw ApiException.forbidden();
-        var work=db.one("SELECT title,type FROM work WHERE id=?",target);
+        var work=db.one("SELECT title,type,lifecycle_state FROM work WHERE id=? FOR UPDATE",target);
+        if(kind.equals("OUTCOME")&&work.get("lifecycleState").equals("DELETED")) throw ApiException.conflict("成果已软删除，不能新增确认关系");
         String expected=switch(work.get("type").toString()) {case "PAPER"->"AUTHOR";case "PATENT"->"INVENTOR";case "PROJECT"->"PI";default->"AWARDEE";};
         if(!role.equals(expected)) throw ApiException.bad("贡献角色不适用于成果类型");
         boolean linked=db.count("SELECT COUNT(*) FROM outcome_binding WHERE user_id=? AND work_id=?",userId,target)>0;
@@ -206,6 +209,10 @@ public class ClaimService {
     }
     Object myOutcomes(AuthService.Actor actor) {
         actor.researcher();
-        return db.rows("SELECT w.id,w.title,w.type,w.year,b.contribution_role,b.binding_id,b.personal_tags,b.personal_note,b.display_order,b.annotation_version FROM outcome_binding b JOIN work w ON w.id=b.work_id WHERE b.user_id=? ORDER BY b.display_order,w.year DESC NULLS LAST,w.id LIMIT 500",actor.id());
+        return db.rows("SELECT w.id,w.title,w.type,w.year,w.lifecycle_state,b.contribution_role,b.binding_id,b.personal_tags,b.personal_note,b.display_order,b.annotation_version FROM outcome_binding b JOIN work w ON w.id=b.work_id JOIN portal_binding p ON p.user_id=b.user_id AND p.scholar_id=b.scholar_id WHERE b.user_id=? AND w.lifecycle_state<>'DELETED' ORDER BY b.display_order,w.year DESC NULLS LAST,w.id LIMIT 500",actor.id());
+    }
+    Object inactiveOutcomes(AuthService.Actor actor) {
+        if(!Set.of("USER","RESEARCHER").contains(actor.role())) throw ApiException.forbidden();
+        return db.rows("SELECT w.id,w.title,w.type,w.year,w.lifecycle_state,b.personal_tags,b.personal_note,b.display_order FROM outcome_binding b JOIN work w ON w.id=b.work_id WHERE b.user_id=? AND (?=TRUE OR w.lifecycle_state='DELETED' OR NOT EXISTS(SELECT 1 FROM portal_binding p WHERE p.user_id=b.user_id AND p.scholar_id=b.scholar_id)) ORDER BY w.id",actor.id(),actor.role().equals("USER"));
     }
 }

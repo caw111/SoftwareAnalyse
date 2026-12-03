@@ -37,7 +37,8 @@ public class CorrectionService {
     }
     private void validate(Details input) {
         governance.validate(input.proposal());GovernanceService.validUrl(input.evidenceUrl());
-        var work=db.one("SELECT revision,type,simulated FROM work WHERE id=?",input.workId());
+        var work=db.one("SELECT revision,type,simulated,lifecycle_state FROM work WHERE id=?",input.workId());
+        if(work.get("lifecycleState").equals("DELETED")) throw ApiException.conflict("成果已软删除，不能提交或批准纠错");
         if(((Number)work.get("revision")).longValue()!=input.baseRevision()) throw ApiException.conflict("成果已变化，请重新核对最新版本并补充材料");
         if(!work.get("type").equals(input.proposal().type())||!work.get("simulated").equals(input.proposal().simulated())) throw ApiException.bad("科研人员纠错不能改变成果类型或真实/模拟标记，须由管理员治理");
     }

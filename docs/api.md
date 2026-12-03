@@ -245,6 +245,12 @@ GET `/api/me/statistics?dataset=real|demo`，仅登录USER/RESEARCHER，访客40
 
 ## 论文访问及参考文献
 
+## 成果生命周期（V15）
+
+GET `/api/admin/lifecycle?q=&state=&page=0&size=20`，管理员按标题/ID与ACTIVE/RETRACTED/DELETED筛选，每页1–100、深度10,000。GET `/api/admin/works/{id}/lifecycle`查看完整变更和依据。POST同路径接收`{requestKey,baseRevision,action,reason,evidenceUrl}`，action为DELETE/RESTORE/RETRACT/REINSTATE；同键相同请求幂等，状态或基准冲突409，权限403。
+
+软删除最新公开详情返回410 WORK_REMOVED，旧revision仍可读。公开works/statistics支持excludeRetracted=true；默认包含标记的撤稿记录，排除软删除。GET `/api/me/outcomes/inactive`仅本人USER/RESEARCHER可读取已删除或门户失效关联的私有说明，不能指定其他账号。软删除保留个人关系和说明，恢复回到删除前状态。历史补采结果全部下线时processingState为RESULT_UNAVAILABLE，保留执行历史。
+
 GET `/api/papers/resolve?doi=DOI或doi.org链接&dataset=real|demo&revision=可选版本`，公共接口。返回规范doi、publisherUrl、同数据集同目录版本的local（未收录为null）、revision及dataset；不请求外站。格式/长度/数据集错误400，不存在的目录版本410。
 
 论文GET works/{id}响应增加paperAccess：publisherUrl、OA状态/来源/核验/页面/PDF、references及每条local/publisherUrl、referenceTotal、referencesState（UNKNOWN/KNOWN_EMPTY/AVAILABLE/PARTIAL）、citationCheckedAt/oaCheckedAt/referencesCheckedAt及notes。所有时间为已接受匹配元数据的最近入库观测，不等于实时核查；没有证据则null。结构化输入和限制见[论文访问设计](design/paper-access.md)。参考内链固定同版，不按题名模糊匹配，私有原始响应不公开。

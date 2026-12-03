@@ -178,6 +178,9 @@ class HttpContractTest {
             assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
             org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("14").load().migrate();
             assertEquals("Proof",legacy.queryForObject("SELECT evidence FROM " + prefix + "claim_material WHERE claim_id='legacy-claim' AND material_version=1",String.class));
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("15").load().migrate();
+            assertEquals("ACTIVE",legacy.queryForObject("SELECT lifecycle_state FROM " + prefix + "work WHERE id='legacy-work'",String.class));
+            assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
         } finally {
             try { legacy.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
             finally { source.destroy(); }

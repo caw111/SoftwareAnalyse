@@ -186,6 +186,7 @@ jobs:
             foreach ($requiredCheck in @('paper-native-access-references-and-local-link','paper-native-doi-resolver')) {
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing paper access evidence: $requiredCheck" }
             }
+            if ('lifecycle-native-retract-delete-private-history-and-restore' -notin $acceptance.checks) { throw 'Missing lifecycle business evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

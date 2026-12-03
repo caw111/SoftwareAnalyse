@@ -51,7 +51,7 @@ public class SearchIndexService implements ApplicationRunner {
             WITH corpus AS (
               SELECT d.work_id,d.revision,d.token_count FROM search_document d
               JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision
-              WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=?
+              WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED'
             ), population AS (SELECT COUNT(*) AS n,COALESCE(AVG(token_count),1) AS avgdl FROM corpus),
             frequency AS (
               SELECT t.term,COUNT(*) AS df FROM search_term t JOIN corpus c ON c.work_id=t.work_id AND c.revision=t.revision

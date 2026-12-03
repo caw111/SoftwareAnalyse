@@ -118,7 +118,7 @@ public partial class MainWindow : Window
         {
             ["dataset"] = DataScope, ["q"] = SearchText.Text.Trim(), ["type"] = SelectedTag(WorkType),
             ["sort"] = SelectedTag(Sort), ["institution"] = SelectedId(InstitutionFilter),
-            ["scholar"] = SelectedId(ScholarFilter), ["field"] = SelectedId(FieldFilter)
+            ["scholar"] = SelectedId(ScholarFilter), ["field"] = SelectedId(FieldFilter), ["excludeRetracted"] = ExcludeRetracted.IsChecked == true ? "true" : "false"
         };
         foreach (var (key, box) in new[] { ("from", YearFrom), ("to", YearTo) })
             if (!string.IsNullOrWhiteSpace(box.Text))
@@ -152,6 +152,7 @@ public partial class MainWindow : Window
     private async void ResetSearch(object sender, RoutedEventArgs e)
     {
         SearchText.Clear(); YearFrom.Clear(); YearTo.Clear(); WorkType.SelectedIndex = 0; Sort.SelectedIndex = 0;
+        ExcludeRetracted.IsChecked = false;
         ScholarFilter.SelectedIndex = 0; InstitutionFilter.SelectedIndex = 0; FieldFilter.SelectedIndex = 0;
         await Run(() => Search(true));
     }
@@ -181,6 +182,7 @@ public partial class MainWindow : Window
         DetailPanel.Children.Clear();
         DetailPanel.Children.Add(Text(Labels.Type(work.Text("type")) + (work.Flag("simulated") ? "  /  模拟资料" : "  /  真实资料"), 11, false, "#087F78"));
         DetailPanel.Children.Add(Text(work.Text("title"), 19, true));
+        if (work.Text("lifecycleState") == "RETRACTED") DetailPanel.Children.Add(Text("已撤稿 / 已失效：请结合原始来源核查，不按有效结论使用。", 13, true, "#B04733"));
         DetailPanel.Children.Add(Text("规范 ID  " + id, 10, false, "#7F929B"));
         AddDetail(Labels.DateKind(work.Text("dateKind")), work.Text("dateValue", "未知") + "  ·  " + Labels.Precision(work.Text("datePrecision")));
         AddDetail("发表 / 公告", work.Text("venue", "未知"));

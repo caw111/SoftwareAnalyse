@@ -16,7 +16,10 @@ public class CatalogService {
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
     public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers) {this.db=db;this.json=json;this.index=index;this.papers=papers;}
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
-                        String dataset,String sort,int page,int size,long revision) {}
+                        String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {
+        Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,false);}
+        Query withoutRetracted(boolean exclude) {return new Query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,exclude);}
+    }
     Query query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
         q=q==null?"":q.strip().toLowerCase(Locale.ROOT);
         if(q.length()>500||page<0||size<1||size>50||(long)page*size>10000) throw ApiException.bad("关键词最多 500 字，分页最多 50 条，深度不超过 10,000 条");
@@ -31,8 +34,9 @@ public class CatalogService {
     record Filter(String sql,List<Object> args) {}
     static String exactKey(String query) {return query.replaceFirst("^(https?://(dx\\.)?doi\\.org/|doi:\\s*)","");}
     Filter filter(Query q) {
-        StringBuilder sql=new StringBuilder("w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=?");
+        StringBuilder sql=new StringBuilder("w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state<>'DELETED'");
         List<Object> args=new ArrayList<>(List.of(q.revision(),q.revision(),q.dataset().equals("demo")));
+        if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) {
             String exact=exactKey(q.q());
             sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR (");args.add(exact);args.add(exact);
@@ -77,7 +81,7 @@ public class CatalogService {
             default -> ranked?"exact_match DESC,relevance_score DESC,w.year DESC NULLS LAST,w.id":"w.revision DESC,w.id";
         };
         args.addAll(f.args());args.add(q.size());args.add((long)q.page()*q.size());
-        var rows=db.rows(prefix+"SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.venue,w.citation_count,w.oa_status,w.simulated,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w "+join+" WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
+        var rows=db.rows(prefix+"SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w "+join+" WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
         if(!rows.isEmpty()) {
             var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
             for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
@@ -95,6 +99,7 @@ public class CatalogService {
         long v=revision==null?latest:revision;
         if(v<0||v>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","数据版本不存在");
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,v,v);
+        if(row.get("lifecycleState").equals("DELETED")) throw new ApiException(410,"WORK_REMOVED","该成果已软删除；可重新检索或查看此前目录版本");
         long contentRevision=((Number)row.get("revision")).longValue();
         row.remove("canonicalKey");row.remove("searchText");row.remove("validTo");
         row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
@@ -108,7 +113,7 @@ public class CatalogService {
     }
     public Map<String,Object> stats(Query q) {
         // Sort/page do not change aggregation; normalize cache keys to avoid duplicate work.
-        return statsCache.get(new Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),"relevance",0,20,q.revision()),this::loadStats);
+        return statsCache.get(new Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),"relevance",0,20,q.revision(),q.excludeRetracted()),this::loadStats);
     }
     private Map<String,Object> loadStats(Query q) {
         return aggregate(q,filter(q));

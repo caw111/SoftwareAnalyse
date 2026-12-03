@@ -60,6 +60,7 @@ public class GovernanceService {
         actor.admin();validUrl(evidence);validate(proposal);
         long release=db.count("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
         var current=db.one("SELECT * FROM work WHERE id=? FOR UPDATE",id);
+        if(current.get("lifecycleState").equals("DELETED")) throw ApiException.conflict("请先有依据地恢复成果，再修订公共元数据");
         if(((Number)current.get("revision")).longValue()!=expected) throw ApiException.conflict("成果已修订，请刷新比较后重新处理");
         if(!current.get("simulated").equals(proposal.simulated())) throw ApiException.bad("修订不能改变真实/模拟数据集");
         String source=text(current,"primarySourceName"),key=text(current,"primarySourceKey");

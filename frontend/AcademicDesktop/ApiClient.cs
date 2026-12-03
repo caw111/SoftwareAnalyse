@@ -82,7 +82,7 @@ public sealed class ScholarVm(JsonNode data)
 public sealed class WorkVm(JsonNode data)
 {
     public JsonNode Data { get; } = data;
-    public string Id => Data.Text("id"); public string Title => Data.Text("title"); public string Type => Data.Text("type");
+    public string Id => Data.Text("id"); public string Title => (Data.Text("lifecycleState") == "RETRACTED" ? "【撤稿 / 失效】" : "") + Data.Text("title"); public string Type => Data.Text("type");
     public string TypeLabel => Labels.Type(Type);
     public string Identifier => Data.Text("doi", Data.Text("identifier"));
     public string DateLabel => Data.Text("dateValue", Data.Text("year", "年份未知"));
@@ -114,6 +114,7 @@ public static class Labels
     public static string IndexKind(string kind) => kind switch { "PAPER" => "单篇论文", "ISSUE" => "期次", "JOURNAL" => "期刊", "CONFERENCE" => "会议", _ => kind };
     public static string IndexState(string state) => state switch
     {
+        "RESULT_UNAVAILABLE" => "收录结果已下线",
         "DRAFT" => "草稿", "REVIEW_PENDING" => "等待审核", "NEED_MORE_INFO" => "待补充材料", "WAITING" => "待采集", "RUNNING" => "采集中", "RETRYING" => "等待重试",
         "PARTIAL" => "部分完成，需核对或接续", "REVIEW_REQUIRED" => "来源冲突待复核", "NEEDS_SELECTION" => "候选成果待确认", "COMPLETED" => "已收录",
         "NO_DATA" => "无可用匹配", "FAILED" => "采集失败", "STOPPED" => "已停止", "REJECTED" => "已驳回", "WITHDRAWN" => "已撤回", "TASK_MISSING" => "任务记录异常", _ => "处理状态待核对"
