@@ -1,6 +1,6 @@
 # 需求 设计 实现追踪表
 
-2026-12-03 E01新增重复参数多选、同贡献机构范围、版本化领域子树、出版/OA/四类型专属条件、日期升序及结果来源状态；默认10对齐SRS。[设计](design/advanced-search.md)、[验证](verification/advanced-search-2026-12-03.md)记录新范围，旧基线保留。
+2026-12-03 E01新增重复参数多选、同贡献机构范围、版本化领域子树、出版/OA/四类型专属条件、日期升序及结果来源状态；默认10对齐SRS。277项H2/PG、79组固定模拟、26项原生/PNG和运行包检查通过；真实人工相关度与规模门槛仍待完成。[设计](design/advanced-search.md)、[验证](verification/advanced-search-2026-12-03.md)记录新范围，旧基线保留。
 
 2026-12-03 V18补齐人物/机构来源署名复核和多机构历史映射；E07补齐全部申请待办、补采异常与审计/导入分页，最终188项H2/PG、25项具名原生、PNG及运行包检查通过。[设计](design/source-identity-reviews.md)、[验证记录](verification/source-identity-reviews-2026-12-03.md)记录本批范围与证据。以下早期逐项基线保留，不代表本批的当前缺口。
 
