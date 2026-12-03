@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private async Task CoreVerifyMatchReviews(ApiClient reviewer, JsonNode admin, string suffix, string output, JsonObject screenshots)
     {
+        AssertSmoke(ContributorAffiliation(new JsonObject { ["rawAffiliationsJson"] = "[\" Ａ 国大学 \" ]", ["affiliationMatches"] = new JsonArray(new JsonObject { ["sourceText"] = "a国大学", ["institutionId"] = "I1", ["institutionName"] = "规范机构" }) }).Contains("→ 规范机构（I1）"), "已确认原文映射的Unicode/空白变体被误显示为未匹配。");
         var originalClient = api; var originalAccount = account?.DeepClone(); int originalPage = Pages.SelectedIndex;
         string targetScholar = "MATCH-NATIVE-" + suffix, personAlias = "原生待识别人名" + suffix[..8];
         string rawFirst = "原生机构署名甲" + suffix[..8], rawSecond = "原生机构署名乙" + suffix[..8];

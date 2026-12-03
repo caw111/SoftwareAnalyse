@@ -1,5 +1,7 @@
 # v0.5 需求追踪
 
+2026年12月3日当前状态：服务器已由用户配置；生产发布只在main合入后通过门禁才部署。V18来源弱匹配、逐条多机构映射和E07管理中心已实现，验收见[本批记录](verification/source-identity-reviews-2026-12-03.md)。下文“没有服务器”和早期未实现项均为各日期的历史基线，最新缺口以[核心台账](core-business-delivery.md)为准。
+
 本表区分代码实现、功能验证和完整规模验收。基线为 [需求分析验收场景](../前期成果/需求分析/docs/需求分析验收场景.csv)，构件与数据模型见 [设计文档](design/component-design.md) 和 [ER](design/database-er.md)。
 
 2026-11-18：H2 与独立 PostgreSQL 各83项功能测试通过；8项部署脚本隔离模拟测试通过；四组桌面业务及200% DPI原生窗口通过。生产 Compose API/PostgreSQL 健康，V1–V7迁移成功，SSH隧道公共API可达。生产管理员登录未验证；CI/CD与桌面精确结果见 [v0.5记录](verification/server-v0.5.md)。[v0.4历史记录](verification/sources-v0.4.md) 保留当时真实四源任务和本机Docker未验证的事实，不将其改写为本轮结果。没有本机压测。
