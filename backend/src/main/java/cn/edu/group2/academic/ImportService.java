@@ -18,10 +18,14 @@ public class ImportService {
     public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities) {
         this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;
     }
+    public record AffiliationMatch(@NotBlank @Size(max=2000) String sourceText,@NotBlank @Size(max=80) String institutionId) {}
     public record Contributor(@Size(max=80) String scholarId,@NotBlank @Size(max=100) String name,
         @NotBlank @Size(max=40) String role,@Size(max=80) String institutionId,
-        @Size(max=80) String orcid,@Size(max=20) List<@NotBlank @Size(max=2000) String> rawAffiliations) {
-        public Contributor(String scholarId,String name,String role,String institutionId) {this(scholarId,name,role,institutionId,null,List.of());}
+        @Size(max=80) String orcid,@Size(max=20) List<@NotBlank @Size(max=2000) String> rawAffiliations,
+        @Size(max=20) List<@NotNull @Valid AffiliationMatch> affiliationMatches) {
+        public Contributor {affiliationMatches=affiliationMatches==null?List.of():List.copyOf(affiliationMatches);}
+        public Contributor(String scholarId,String name,String role,String institutionId,String orcid,List<String> rawAffiliations) {this(scholarId,name,role,institutionId,orcid,rawAffiliations,List.of());}
+        public Contributor(String scholarId,String name,String role,String institutionId) {this(scholarId,name,role,institutionId,null,List.of(),List.of());}
     }
     public record WorkInput(@NotBlank @Size(max=12) String type,@NotBlank @Size(max=1000) String title,
         @Size(max=10) String date,@Size(max=300) String doi,@Size(max=200) String identifier,
@@ -94,7 +98,18 @@ public class ImportService {
         if(w.citationCount()!=null&&(w.citationCount()<0||blank(w.citationSource())||!w.type().equals("PAPER"))) throw ApiException.bad("引用数仅用于论文，必须注明来源");
         String role=switch(w.type()) {case "PAPER"->"AUTHOR";case "PATENT"->"INVENTOR";case "PROJECT"->"PI";default->"AWARDEE";};
         if(w.contributors().stream().anyMatch(c->!role.equals(c.role()))) throw ApiException.bad("贡献角色不适用于成果类型");
+        for(var contributor:w.contributors()) validateAffiliationMatches(contributor);
         return new Normalized(title,doi,key,kind,precision,year);
+    }
+    static void validateAffiliationMatches(Contributor contributor) {
+        var raw=contributor.rawAffiliations()==null?List.<String>of():contributor.rawAffiliations();var seen=new HashSet<String>();
+        if(contributor.affiliationMatches().size()>20) throw ApiException.bad("每名贡献者最多20项机构原文映射");
+        for(var match:contributor.affiliationMatches()) {
+            if(match==null||blank(match.sourceText())||match.sourceText().length()>2000||blank(match.institutionId())||match.institutionId().length()>80) throw ApiException.bad("机构原文映射字段无效");
+            String source=InstitutionService.key(match.sourceText());
+            if(source.isEmpty()||raw.stream().noneMatch(text->text!=null&&InstitutionService.key(text).equals(source))) throw ApiException.bad("机构映射须对应贡献者现有来源署名原文");
+            if(!seen.add(source)) throw ApiException.bad("同一机构来源原文只能对应一个规范机构");
+        }
     }
     static boolean blank(String s) {return s==null||s.isBlank();}
     @Transactional
@@ -225,7 +240,9 @@ public class ImportService {
         for(var c:w.contributors()) {
             Map<String,Object> person=new TreeMap<>();person.put("id",blank(c.scholarId())?null:c.scholarId());person.put("name",c.name());person.put("role",c.role());
             person.put("institution",blank(c.institutionId())?null:c.institutionId());person.put("orcid",normalizedOrcid(c.orcid()));
-            person.put("affiliations",c.rawAffiliations()==null?List.of():c.rawAffiliations());people.add(person);
+            person.put("affiliations",c.rawAffiliations()==null?List.of():c.rawAffiliations());
+            if(!c.affiliationMatches().isEmpty()) {var matches=new TreeMap<String,String>();for(var match:c.affiliationMatches()) matches.put(InstitutionService.key(match.sourceText()),match.institutionId());person.put("affiliationMatches",matches);}
+            people.add(person);
         }
         material.put("people",people);material.put("institutions",new TreeSet<>(w.institutionIds()));material.put("fields",new TreeSet<>(w.fields()));
         material.put("details",canonicalJson(w.details()));
@@ -258,10 +275,11 @@ public class ImportService {
                     abstract_text=?,venue=?,citation_count=?,citation_source=?,oa_status=?,simulated=?,revision=?,details_json=?,
                     primary_source_name=?,primary_source_key=?,metadata_hash=?,source_updated_at=? WHERE id=?
                 """,update.toArray());
-            db.update("DELETE FROM contributor WHERE work_id=?",id);db.update("DELETE FROM work_institution WHERE work_id=?",id);db.update("DELETE FROM work_field WHERE work_id=?",id);
+            db.update("DELETE FROM contributor_affiliation WHERE work_id=?",id);db.update("DELETE FROM contributor WHERE work_id=?",id);db.update("DELETE FROM work_institution WHERE work_id=?",id);db.update("DELETE FROM work_field WHERE work_id=?",id);
         }
         int position=0;Set<String> institutions=new HashSet<>(w.institutionIds());
         for(var c:w.contributors()) {
+            validateAffiliationMatches(c);
             String scholar=blank(c.scholarId())?null:c.scholarId(),orcid=normalizedOrcid(c.orcid());
             if(scholar==null&&trustedCrossref&&orcid!=null) {
                 scholar=(w.simulated()?"DEMO-ORCID-":"ORCID-")+orcid;
@@ -272,6 +290,11 @@ public class ImportService {
             db.update("INSERT INTO contributor(work_id,position,scholar_id,name,role,institution_id,orcid,raw_affiliations_json) VALUES(?,?,?,?,?,?,?,?)",
                 id,++position,scholar,c.name(),c.role(),blank(c.institutionId())?null:c.institutionId(),orcid,json.writeValueAsString(c.rawAffiliations()==null?List.of():c.rawAffiliations()));
             if(!blank(c.institutionId())) institutions.add(c.institutionId());
+            for(var match:c.affiliationMatches()) {
+                if(db.count("SELECT COUNT(*) FROM institution WHERE id=?",match.institutionId())!=1) throw ApiException.bad("机构原文映射的规范机构不存在");
+                db.update("INSERT INTO contributor_affiliation(work_id,position,source_text,source_hash,institution_id) VALUES(?,?,?,?,?)",id,position,match.sourceText(),AuthService.hash(InstitutionService.key(match.sourceText())),match.institutionId());
+                institutions.add(match.institutionId());
+            }
         }
         for(String institution:institutions) db.update("INSERT INTO work_institution VALUES(?,?)",id,institution);
         for(String field:new HashSet<>(w.fields())) db.update("INSERT INTO work_field VALUES(?,?)",id,field);

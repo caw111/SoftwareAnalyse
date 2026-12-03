@@ -104,6 +104,7 @@ public sealed class ClaimVm(JsonNode data)
 }
 public sealed class ImportVm(JsonNode data)
 {
+    public string Id => data.Text("id");
     public string SourceName => data.Text("sourceName"); public string State => data.Text("state");
     public long Received => data.Number("received"); public long Inserted => data.Number("inserted");
     public long Duplicates => data.Number("duplicates"); public long Revision => data.Number("revision");

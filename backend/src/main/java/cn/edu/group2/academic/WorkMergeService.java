@@ -48,7 +48,16 @@ public class WorkMergeService {
             else db.update("UPDATE outcome_binding SET work_id=?,annotation_version=annotation_version+1 WHERE user_id=? AND work_id=?",dst,binding.get("userId"),src);
         }
         var people=new ArrayList<>(targetWork.contributors());
-        for(var person:sourceWork.contributors()) if(ImportService.blank(person.scholarId())||people.stream().noneMatch(p->Objects.equals(p.scholarId(),person.scholarId())&&p.role().equals(person.role())&&Objects.equals(p.institutionId(),person.institutionId()))) people.add(person);
+        for(var person:sourceWork.contributors()) {
+            boolean merged=false;
+            if(!ImportService.blank(person.scholarId())) for(int at=0;at<people.size();at++) {
+                var existing=people.get(at);
+                if(!Objects.equals(existing.scholarId(),person.scholarId())||!existing.role().equals(person.role())||!Objects.equals(existing.institutionId(),person.institutionId())) continue;
+                var combinedPerson=combineContributor(existing,person);
+                if(combinedPerson!=null) {people.set(at,combinedPerson);merged=true;break;}
+            }
+            if(!merged) people.add(person);
+        }
         if(people.size()>200) throw ApiException.bad("归并后超过200名贡献者，请先有依据地核对贡献关系");
         var institutions=new TreeSet<>(targetWork.institutionIds());institutions.addAll(sourceWork.institutionIds());var fields=new TreeSet<>(targetWork.fields());fields.addAll(sourceWork.fields());
         if(institutions.size()>200||fields.size()>200) throw ApiException.bad("归并后机构或领域超过200项，请先有依据地核对关系");
@@ -71,6 +80,21 @@ public class WorkMergeService {
         db.update("UPDATE work_merge SET after_json=? WHERE id=?",json.writeValueAsString(Map.of("target",governance.document(dst),"sourceId",src,"targetId",dst,"revision",next)),id);
         imports.audit(actor.id(),src,"WORK_MERGED","SEPARATE","MERGED",input.reason().strip());db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);
         return db.one("SELECT * FROM work_merge WHERE id=?",id);
+    }
+    private static ImportService.Contributor combineContributor(ImportService.Contributor target,ImportService.Contributor source) {
+        // Conflicting source assertions remain separate contributions rather than discarding one side's evidence.
+        if(!Objects.equals(target.name(),source.name())||!Objects.equals(target.orcid(),source.orcid())) return null;
+        var raw=new LinkedHashSet<String>();if(target.rawAffiliations()!=null) raw.addAll(target.rawAffiliations());if(source.rawAffiliations()!=null) raw.addAll(source.rawAffiliations());
+        if(raw.size()>20) return null;
+        var matches=new LinkedHashMap<String,ImportService.AffiliationMatch>();
+        for(var match:target.affiliationMatches()) matches.put(InstitutionService.key(match.sourceText()),match);
+        for(var match:source.affiliationMatches()) {
+            String key=InstitutionService.key(match.sourceText());var prior=matches.get(key);
+            if(prior!=null&&!prior.institutionId().equals(match.institutionId())) return null;
+            matches.putIfAbsent(key,match);
+        }
+        if(matches.size()>20) return null;
+        return new ImportService.Contributor(target.scholarId(),target.name(),target.role(),target.institutionId(),target.orcid(),List.copyOf(raw),List.copyOf(matches.values()));
     }
     public Object archive(AuthService.Actor actor) {
         if(!Set.of("USER","RESEARCHER").contains(actor.role())) throw ApiException.forbidden();

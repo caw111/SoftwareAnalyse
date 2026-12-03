@@ -21,6 +21,7 @@ public class CatalogRevisionStore {
             INSERT INTO contributor_revision(work_id,revision,position,scholar_id,name,role,institution_id,orcid,raw_affiliations_json)
             SELECT work_id,?,position,scholar_id,name,role,institution_id,orcid,raw_affiliations_json FROM contributor WHERE work_id=?
             """,revision,workId);
+        db.update("INSERT INTO contributor_affiliation_revision(work_id,revision,position,source_text,source_hash,institution_id) SELECT work_id,?,position,source_text,source_hash,institution_id FROM contributor_affiliation WHERE work_id=?",revision,workId);
         db.update("INSERT INTO work_institution_revision SELECT work_id,?,institution_id FROM work_institution WHERE work_id=?",revision,workId);
         db.update("INSERT INTO work_field_revision SELECT work_id,?,field_name FROM work_field WHERE work_id=?",revision,workId);
     }

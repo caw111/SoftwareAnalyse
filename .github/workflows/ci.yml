@@ -192,6 +192,9 @@ jobs:
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing merge/search business evidence: $requiredCheck" }
             }
             if ('search-native-initial-logout-loads-public-catalog' -notin $acceptance.checks) { throw 'Missing initial logout search recovery evidence.' }
+            foreach ($requiredCheck in @('match-native-source-candidates-adopt-keep-reject-and-multiple-affiliations','admin-native-todos-filter-imports-and-audit-pagination')) {
+              if ($requiredCheck -notin $acceptance.checks) { throw "Missing matching/admin business evidence: $requiredCheck" }
+            }
           } finally {
             ./scripts/stop-local.ps1
           }

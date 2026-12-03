@@ -127,7 +127,8 @@ public partial class MainWindow : Window
     private static string ContributorAffiliation(JsonNode contributor)
     {
         string matched = contributor.Text("institutionName");
-        if (!string.IsNullOrWhiteSpace(matched)) return matched;
+        var mapped = contributor["affiliationMatches"] is JsonArray matches ? matches.Items().ToList() : new List<JsonNode>();
+        if (mapped.Count == 0 && !string.IsNullOrWhiteSpace(matched)) return matched;
         try
         {
             JsonNode? raw = contributor["rawAffiliationsJson"];
@@ -136,7 +137,15 @@ public partial class MainWindow : Window
             {
                 var names = affiliations.Items().Select(item => item is JsonObject ? item.Text("name") : item.ToString())
                     .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToList();
-                if (names.Count > 0) return string.Join("；", names) + "（来源署名，未匹配规范机构）";
+                if (names.Count > 0)
+                {
+                    var descriptions = names.Select(name =>
+                    {
+                        var mapping = mapped.FirstOrDefault(m => m.Text("sourceText") == name);
+                        return mapping == null ? name + "（来源署名，未匹配规范机构）" : name + " → " + mapping.Text("institutionName") + "（" + mapping.Text("institutionId") + "）";
+                    });
+                    return string.Join("；", descriptions);
+                }
             }
         }
         catch (System.Text.Json.JsonException) { }
@@ -315,11 +324,11 @@ public partial class MainWindow : Window
     private async Task LoadAdmin()
     {
         RequireAccount("ADMIN");
-        var response = await api.Get($"api/claims?review=true&page={reviewPage}&size={ApplicationPageSize}");
+        var response = await api.Get($"api/admin/dashboard/claims?kind={SelectedId(AdminReviewKind)}&state={SelectedId(AdminReviewState)}&page={reviewPage}&size={ApplicationPageSize}");
+        await LoadAdminDashboard();
         ReviewGrid.ItemsSource = response["items"]!.Items().Select(c => new ClaimVm(c)).ToList();
         UpdatePager(response, ReviewPageInfo, ReviewPrevious, ReviewNext);
         ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
-        ImportsGrid.ItemsSource = (await api.Get("api/admin/imports")).Items().Select(i => new ImportVm(i)).ToList();
     }
     private async void RefreshAdmin(object sender, RoutedEventArgs e) => await Run(LoadPage);
     private async void ReviewSelected(object sender, SelectionChangedEventArgs e)
