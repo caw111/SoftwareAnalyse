@@ -20,7 +20,7 @@ class FeedbackHttpTest {
     @LocalServerPort int port;final HttpClient http=HttpClient.newHttpClient();String work,adminToken;
     @BeforeEach void setup() throws Exception {
         db.update("DELETE FROM feedback_event");db.update("DELETE FROM feedback_material");db.update("DELETE FROM public_feedback");db.update("DELETE FROM feedback_challenge");
-        work=db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE ORDER BY id LIMIT 1").get("id").toString();adminToken=login("admin","DemoPass2026!");
+        work=db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE AND lifecycle_state<>'DELETED' ORDER BY id LIMIT 1").get("id").toString();adminToken=login("admin","DemoPass2026!");
     }
     HttpResponse<String> request(String method,String path,Object body,String token) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).header("Content-Type","application/json");if(token!=null) builder.header("Authorization","Bearer "+token);
