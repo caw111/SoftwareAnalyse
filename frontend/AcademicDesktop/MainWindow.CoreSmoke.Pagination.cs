@@ -16,11 +16,11 @@ public partial class MainWindow
         try
         {
             var login = await initialSession.Post("api/auth/login", new { username, password }); initialSession.Token = login.Text("token"); api = initialSession; account = login["user"]!.DeepClone();
-            ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(4);
+            ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(6);
             activeQuery = null; release = null; page = 0; total = 0; displayedDataset = null; displayedWorkId = null; searchListOffset = searchDetailOffset = 0;
             WorkList.ItemsSource = null; DetailPanel.Children.Clear(); SearchText.Clear(); YearFrom.Clear(); YearTo.Clear(); WorkType.SelectedIndex = Sort.SelectedIndex = 0; InstitutionFilter.SelectedIndex = ScholarFilter.SelectedIndex = FieldFilter.SelectedIndex = 0; WorkPageSize.SelectedIndex = 1; ExcludeRetracted.IsChecked = false;
             await CoreClick(SessionButton);
-            AssertSmoke(account == null && initialSession.Token == null && Pages.SelectedIndex == 0 && activeQuery != null && WorkList.Items.Count > 0 && page == 0, "首次从个人主页退出后没有加载访客目录。");
+            AssertSmoke(account == null && initialSession.Token == null && Pages.SelectedIndex == 0 && activeQuery != null && WorkList.Items.Count > 0 && page == 0, "首次从本人管理页退出后没有加载访客目录。");
             AssertSmoke(originalClient.Token != null && (await originalClient.Get("api/auth/me")).Text("id") == originalAccount!.Text("id"), "独立退出测试影响了原科研会话。");
             CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-search-initial-logout.png")); screenshots["searchInitialLogout"] = "core-search-initial-logout.png";
         }
