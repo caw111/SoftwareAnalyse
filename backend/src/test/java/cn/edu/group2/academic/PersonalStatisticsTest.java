@@ -77,7 +77,7 @@ class PersonalStatisticsTest {
         governance.revise(id,new GovernanceService.Revision(((Number)catalog.detail(id,null).get("contentRevision")).longValue(),edited,"核对来源更新题名","https://example.org/revision",true),admin);
         assertEquals(first.at("/works/items/0/title").asText(),json.valueToTree(statistics.portal(scholar,"candidates",0,20,revision)).at("/works/items/0/title").asText());
         assertEquals(200,get("/api/scholars/"+scholar+"/portal",null).statusCode());
-        for(String query:List.of("section=all","page=-1","size=51","revision=999999999")) assertTrue(Set.of(400,410).contains(get("/api/scholars/"+scholar+"/portal?"+query,null).statusCode()));
+        for(String query:List.of("section=all","page=-1","size=101","revision=999999999")) assertTrue(Set.of(400,410).contains(get("/api/scholars/"+scholar+"/portal?"+query,null).statusCode()));
         assertEquals(404,get("/api/scholars/missing-person/portal",null).statusCode());
     }
     @Test void realAndSimulatedDataAreSeparatedAndUnboundResearcherHasEmptyOutcomes() {

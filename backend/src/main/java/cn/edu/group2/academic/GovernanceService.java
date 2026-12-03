@@ -20,6 +20,7 @@ public class GovernanceService {
     public record Lock(@NotNull @Min(0) Long baseRevision,boolean locked,@NotBlank @Size(max=2000) String reason) {}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object template(String id) {
+        if(db.count("SELECT COUNT(*) FROM work_redirect_current WHERE source_id=?",id)>0) throw ApiException.conflict("成果已归并，请进入规范成果修订");
         var current=db.one("SELECT revision,metadata_locked FROM work WHERE id=?",id);return Map.of("baseRevision",current.get("revision"),"locked",current.get("metadataLocked"),"work",document(id));
     }
     @SuppressWarnings("unchecked")
@@ -60,6 +61,7 @@ public class GovernanceService {
         actor.admin();validUrl(evidence);validate(proposal);
         long release=db.count("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
         var current=db.one("SELECT * FROM work WHERE id=? FOR UPDATE",id);
+        if(db.count("SELECT COUNT(*) FROM work_redirect_current WHERE source_id=?",id)>0) throw ApiException.conflict("成果已归并，请核对规范成果");
         if(current.get("lifecycleState").equals("DELETED")) throw ApiException.conflict("请先有依据地恢复成果，再修订公共元数据");
         if(((Number)current.get("revision")).longValue()!=expected) throw ApiException.conflict("成果已修订，请刷新比较后重新处理");
         if(!current.get("simulated").equals(proposal.simulated())) throw ApiException.bad("修订不能改变真实/模拟数据集");
@@ -83,6 +85,7 @@ public class GovernanceService {
     @Transactional
     public Object lock(String id,Lock input,AuthService.Actor actor) {
         actor.admin();db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");var current=db.one("SELECT revision FROM work WHERE id=? FOR UPDATE",id);
+        if(db.count("SELECT COUNT(*) FROM work_redirect_current WHERE source_id=?",id)>0) throw ApiException.conflict("请按规范成果设置锁定");
         if(((Number)current.get("revision")).longValue()!=input.baseRevision()) throw ApiException.conflict("成果已变化，请刷新后设置锁定");
         db.update("UPDATE work SET metadata_locked=? WHERE id=?",input.locked(),id);imports.audit(actor.id(),id,input.locked()?"METADATA_LOCKED":"METADATA_UNLOCKED",null,null,input.reason());return Map.of("id",id,"locked",input.locked());
     }

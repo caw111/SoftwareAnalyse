@@ -64,4 +64,23 @@ class SearchStatisticsTest {
   var ids=data.stream().map(i->i.get("id").toString()).toList();assertEquals(ids.stream().sorted().toList(),ids);
   var empty=catalog.stats(q("impossiblemissingterm",field,"relevance",0,20,revision));assertEquals(0L,empty.get("hotspotDenominator"));assertTrue(rows(empty.get("hotspots")).isEmpty());
  }
+ @Test void configuredPageSizesKeepOneCatalogReleaseAndNeverOverlap() {
+  String field=unique();var values=new ArrayList<ImportService.WorkInput>();
+  for(int i=0;i<123;i++) values.add(paper(unique(),String.format(Locale.ROOT,"Paging%03d",i),"","2026",null,List.of(),field));
+  long revision=publish(values.toArray(ImportService.WorkInput[]::new));
+  List<String> baseline=rows(catalog.search(q("",field,"title",0,100,revision)).get("items")).stream().map(r->r.get("id").toString()).toList();
+  for(int size:List.of(10,20,50,100)) {
+   var ids=new ArrayList<String>();
+   for(int page=0;(long)page*size<123;page++) {
+    var result=catalog.search(q("",field,"title",page,size,revision));assertEquals(123L,result.get("total"));assertEquals(size,result.get("size"));assertEquals(revision,result.get("revision"));
+    var items=rows(result.get("items"));assertEquals(Math.min(size,123-page*size),items.size());ids.addAll(items.stream().map(r->r.get("id").toString()).toList());
+   }
+   assertEquals(123,new HashSet<>(ids).size());assertEquals(baseline,ids.subList(0,100));
+  }
+  var first=values.getFirst();publish(paper(first.sourceKey(),"ZZZ moved after release","","2026",null,List.of(),field));
+  assertEquals("Paging000",rows(catalog.search(q("",field,"title",0,10,revision)).get("items")).getFirst().get("title"));
+  long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");assertNotEquals(baseline.getFirst(),rows(catalog.search(q("",field,"title",0,10,latest)).get("items")).getFirst().get("id"));
+  assertEquals(400,assertThrows(ApiException.class,()->q("",field,"title",0,101,revision)).status);
+  assertEquals(400,assertThrows(ApiException.class,()->q("",field,"title",101,100,revision)).status);
+ }
 }

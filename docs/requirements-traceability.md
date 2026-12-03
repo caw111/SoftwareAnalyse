@@ -4,6 +4,8 @@
 
 ## 当前基线同步
 
+V17接通C06重复成果归并、旧ID与标识、来源关联、贡献迁移及本人私人快照；E02接通10/20/50/100分页和失败/取消登录恢复。设计见[归并](design/work-merges.md)、[分页](design/search-pagination-recovery.md)，本机169项通过，最终原生/PG证据见[整合验收](verification/work-merges-2026-12-03.md)。人物/机构弱匹配、其余检索/管理/版本及数据验收仍未完成。
+
 V16新增C06门户/成果确认关联纠正，独立绑定编号防旧请求影响重新授权，私有说明归档及本人处理结果展示。见[设计与接口](design/authorization-governance.md)和[验证记录](verification/authorization-governance-2026-12-03.md)。归并和弱匹配复核继续保留为缺口。
 
 FR-PAPER-002～006新增DOI解析、带来源OA入口、参考文本/同版DOI内链及引用/OA/参考最近观测。结构设计见[论文访问](design/paper-access.md)，验收状态见[本轮记录](verification/paper-access-2026-12-02.md)。

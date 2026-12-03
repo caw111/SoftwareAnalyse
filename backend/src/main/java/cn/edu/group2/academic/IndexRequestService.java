@@ -113,7 +113,7 @@ public class IndexRequestService {
             }
             case "SELECT_RESULT" -> {
                 if(!scope.kind().equals("PAPER")||!scope.doi().isEmpty()||!Set.of("SUCCESS","FAILED","STOPPED").contains(task.get("state"))) throw ApiException.conflict("仅无DOI单篇且任务已结束时可人工确认候选");
-                if(input.workId()==null||db.count("SELECT COUNT(*) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id WHERE l.claim_id=? AND s.work_id=?",id,input.workId())==0) throw ApiException.bad("请选择本申请实际得到的公开候选成果");
+                if(input.workId()==null||db.count("SELECT COUNT(*) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id LEFT JOIN work_redirect_current r ON r.source_id=s.work_id WHERE l.claim_id=? AND COALESCE(r.target_id,s.work_id)=?",id,input.workId())==0) throw ApiException.bad("请选择本申请实际得到的公开候选成果");
                 db.update("UPDATE index_application SET selected_work_id=?,selection_reason=?,processing_version=processing_version+1 WHERE claim_id=?",input.workId(),input.reason(),id);
             }
             default -> throw ApiException.bad("未知补采处理动作");
@@ -161,12 +161,12 @@ public class IndexRequestService {
     }
     private String governedStatus(String id,String status) {
         if(!Set.of("COMPLETED","NO_DATA","PARTIAL","NEEDS_SELECTION").contains(status)) return status;
-        if(resultCount(id)==0&&db.count("SELECT COUNT(*) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state='DELETED'",id)>0) return "RESULT_UNAVAILABLE";
+        if(resultCount(id)==0&&db.count("SELECT COUNT(*) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id LEFT JOIN work_redirect_current r ON r.source_id=s.work_id JOIN work w ON w.id=COALESCE(r.target_id,s.work_id) WHERE l.claim_id=? AND w.lifecycle_state='DELETED'",id)>0) return "RESULT_UNAVAILABLE";
         return status;
     }
-    private long resultCount(String id) {return db.count("SELECT COUNT(DISTINCT s.work_id) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED'",id);}
+    private long resultCount(String id) {return db.count("SELECT COUNT(DISTINCT w.id) FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id LEFT JOIN work_redirect_current r ON r.source_id=s.work_id JOIN work w ON w.id=COALESCE(r.target_id,s.work_id) WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED'",id);}
     private List<Map<String,Object>> results(String id,long offset,int size) {
-        return db.rows("SELECT DISTINCT w.id,w.type,w.title,w.doi,w.year,w.simulated,w.lifecycle_state FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id JOIN work w ON w.id=s.work_id WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED' ORDER BY w.id LIMIT ? OFFSET ?",id,size,offset);
+        return db.rows("SELECT DISTINCT w.id,w.type,w.title,w.doi,w.year,w.simulated,w.lifecycle_state FROM index_task_link l JOIN crawl_page p ON p.task_id=l.task_id JOIN source_observation o ON o.task_id=p.import_task_id JOIN source_record s ON s.id=o.source_id LEFT JOIN work_redirect_current r ON r.source_id=s.work_id JOIN work w ON w.id=COALESCE(r.target_id,s.work_id) WHERE l.claim_id=? AND w.lifecycle_state<>'DELETED' ORDER BY w.id LIMIT ? OFFSET ?",id,size,offset);
     }
     private List<Map<String,Object>> localCandidates(Scope scope) {
         if(!scope.doi().isEmpty()&&scope.kind().equals("PAPER")) return db.rows("SELECT id,title,doi,year FROM work WHERE type='PAPER' AND simulated=FALSE AND doi=?",scope.doi());

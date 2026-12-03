@@ -52,6 +52,7 @@ public class SearchIndexService implements ApplicationRunner {
               SELECT d.work_id,d.revision,d.token_count FROM search_document d
               JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision
               WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED'
+                AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)
             ), population AS (SELECT COUNT(*) AS n,COALESCE(AVG(token_count),1) AS avgdl FROM corpus),
             frequency AS (
               SELECT t.term,COUNT(*) AS df FROM search_term t JOIN corpus c ON c.work_id=t.work_id AND c.revision=t.revision
@@ -64,7 +65,7 @@ public class SearchIndexService implements ApplicationRunner {
               GROUP BY t.work_id,t.revision HAVING COUNT(*)=?
             )
             """.formatted(marks);
-        var args=new ArrayList<Object>(List.of(revision,revision,simulated));args.addAll(terms);args.add(terms.size());
+        var args=new ArrayList<Object>(List.of(revision,revision,simulated,revision));args.addAll(terms);args.add(terms.size());
         return new Ranking(sql,args);
     }
 }

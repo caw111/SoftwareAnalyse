@@ -54,10 +54,14 @@ public partial class MainWindow
     }
     private async void InactiveOutcomesClick(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        RequireAccount(); var data = await api.Get("api/me/outcomes/inactive"); var archives = await api.Get("api/me/outcome-archives"); var all = data.Items().Concat(archives.Items()).ToList(); var viewer = new Window { Title = "本人失效成果与说明", Owner = this, Icon = Icon, Width = 760, Height = 650, MaxHeight = SystemParameters.WorkArea.Height - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        RequireAccount(); var data = await api.Get("api/me/outcomes/inactive"); var archives = await api.Get("api/me/outcome-archives"); var mergeArchives = await api.Get("api/me/outcome-merge-archives"); var all = data.Items().Concat(archives.Items()).Concat(mergeArchives.Items()).ToList(); var viewer = new Window { Title = "本人失效成果与说明", Owner = this, Icon = Icon, Width = 760, Height = 650, MaxHeight = SystemParameters.WorkArea.Height - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin = new Thickness(24) }; panel.Children.Add(Text("本人失效成果与说明", 20, true)); panel.Children.Add(Text("软删除或门户关联失效后，原有私有标签、说明和顺序仍保留。恢复后有效关联重新展示；本页只读。", 13));
         if (all.Count == 0) panel.Children.Add(Text("暂无失效关联。", 13));
-        foreach (var item in all) { panel.Children.Add(Text(item.Text("title"), 15, true)); panel.Children.Add(Text((item.Text("archiveId") != "" ? "已归档关联" : LifecycleLabel(item.Text("lifecycleState"))) + " · " + item.Text("id") + "\n标签：" + item.Text("personalTags", "无") + "\n顺序：" + item.Number("displayOrder") + "\n个人说明：" + item.Text("personalNote", "无") + (item.Text("archiveId") == "" ? "" : "\n治理原因：" + item.Text("reason") + "\n证据：" + item.Text("evidenceUrl")), 12)); }
+        foreach (var item in all)
+        {
+            panel.Children.Add(Text(item.Text("title"), 15, true)); panel.Children.Add(Text((item.Text("archiveId") != "" ? "已归档关联" : LifecycleLabel(item.Text("lifecycleState"))) + " · " + item.Text("id") + "\n标签：" + item.Text("personalTags", "无") + "\n顺序：" + item.Number("displayOrder") + "\n个人说明：" + item.Text("personalNote", "无") + (item.Text("archiveId") == "" ? "" : "\n治理原因：" + item.Text("reason") + "\n证据：" + item.Text("evidenceUrl")), 12));
+            if (item.Text("targetId") != "") { string target = item.Text("targetId"); var open = SecondaryButton("查看归并后的规范成果"); open.Click += async (_, _) => { open.IsEnabled = false; try { await ShowIndexPublicResult(target, viewer); } catch (Exception ex) { MessageBox.Show(viewer, ex.Message, "无法查看规范成果"); } finally { open.IsEnabled = true; } }; panel.Children.Add(open); }
+        }
         var back = SecondaryButton("返回"); back.Click += (_, _) => viewer.Close(); panel.Children.Add(back); viewer.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }; viewer.ShowDialog();
     });
 }

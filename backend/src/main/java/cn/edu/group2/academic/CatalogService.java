@@ -12,9 +12,10 @@ public class CatalogService {
     private final ObjectMapper json;
     private final SearchIndexService index;
     private final PaperAccessService papers;
+    private final WorkIdentity identities;
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers) {this.db=db;this.json=json;this.index=index;this.papers=papers;}
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;}
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {
         Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,false);}
@@ -22,7 +23,7 @@ public class CatalogService {
     }
     Query query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
         q=q==null?"":q.strip().toLowerCase(Locale.ROOT);
-        if(q.length()>500||page<0||size<1||size>50||(long)page*size>10000) throw ApiException.bad("关键词最多 500 字，分页最多 50 条，深度不超过 10,000 条");
+        if(q.length()>500||page<0||size<1||size>100||(long)page*size>10000) throw ApiException.bad("关键词最多 500 字，分页最多 100 条，深度不超过 10,000 条");
         if(!Set.of("","PAPER","PATENT","PROJECT","AWARD").contains(type)||!Set.of("real","demo").contains(dataset)||!Set.of("relevance","year","citations","title").contains(sort)) throw ApiException.bad("类型、数据集或排序不受支持");
         SearchTerms.query(q);
         if((from!=null&&(from<1000||from>2200))||(to!=null&&(to<1000||to>2200))||(from!=null&&to!=null&&from>to)) throw ApiException.bad("年份范围不合法");
@@ -36,10 +37,11 @@ public class CatalogService {
     Filter filter(Query q) {
         StringBuilder sql=new StringBuilder("w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state<>'DELETED'");
         List<Object> args=new ArrayList<>(List.of(q.revision(),q.revision(),q.dataset().equals("demo")));
+        sql.append(" AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?)");args.add(q.revision());
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) {
             String exact=exactKey(q.q());
-            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR (");args.add(exact);args.add(exact);
+            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) OR (");args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
             var terms=SearchTerms.query(q.q());
             if(terms.isEmpty()) sql.append("1=0");
             for(int i=0;i<terms.size();i++) {
@@ -73,7 +75,7 @@ public class CatalogService {
             prefix=ranking.sql();args.addAll(ranking.args());
             join=" LEFT JOIN relevance r ON r.work_id=w.id AND r.revision=w.revision ";score="COALESCE(r.score,0.0)";
         }
-        if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));}
+        if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));args.add(q.revision());args.add(exactKey(q.q()));}
         String order=switch(q.sort()) {
             case "citations" -> "w.citation_count DESC NULLS LAST,w.year DESC NULLS LAST,w.id";
             case "title" -> "w.title,w.id";
@@ -95,17 +97,20 @@ public class CatalogService {
         return result;
     }
     public Map<String,Object> detail(String id,Long revision) {
+        String requestedId=id;
         long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");
         long v=revision==null?latest:revision;
         if(v<0||v>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","数据版本不存在");
+        id=identities.resolve(id,v);
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,v,v);
         if(row.get("lifecycleState").equals("DELETED")) throw new ApiException(410,"WORK_REMOVED","该成果已软删除；可重新检索或查看此前目录版本");
         long contentRevision=((Number)row.get("revision")).longValue();
         row.remove("canonicalKey");row.remove("searchText");row.remove("validTo");
         row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
         row.put("revision",v);row.put("contentRevision",contentRevision);
+        if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}
         row.put("contributors",db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON c.institution_id=i.id WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision));
-        row.put("sources",db.rows("SELECT id,source_name,source_key,source_url,checksum,fetched_at,source_updated_at FROM source_record WHERE work_id=? AND accepted=TRUE AND revision<=? ORDER BY fetched_at,id",id,v));
+        row.put("sources",db.rows("SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at FROM source_record s WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id",id,id,v,v));
         row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
         row.put("institutions",db.rows("SELECT i.id,i.name FROM work_institution_revision wi JOIN institution i ON i.id=wi.institution_id WHERE wi.work_id=? AND wi.revision=? ORDER BY i.id",id,contentRevision));
         if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));

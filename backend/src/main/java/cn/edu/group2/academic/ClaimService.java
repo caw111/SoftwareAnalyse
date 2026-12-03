@@ -82,6 +82,7 @@ public class ClaimService {
         if(!Set.of("OUTCOME","REVOKE").contains(kind)) throw ApiException.bad("申请类型不合法");
         if(db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",userId)!=1) throw ApiException.forbidden();
         var work=db.one("SELECT title,type,lifecycle_state FROM work WHERE id=? FOR UPDATE",target);
+        if(db.count("SELECT COUNT(*) FROM work_redirect_current WHERE source_id=?",target)>0) throw ApiException.conflict("成果已归并，请按规范成果重新核对贡献申请");
         if(kind.equals("OUTCOME")&&work.get("lifecycleState").equals("DELETED")) throw ApiException.conflict("成果已软删除，不能新增确认关系");
         String expected=switch(work.get("type").toString()) {case "PAPER"->"AUTHOR";case "PATENT"->"INVENTOR";case "PROJECT"->"PI";default->"AWARDEE";};
         if(!role.equals(expected)) throw ApiException.bad("贡献角色不适用于成果类型");

@@ -12,7 +12,7 @@ namespace AcademicDesktop;
 public partial class MainWindow : Window
 {
     private ApiClient api;
-    private bool ready, busy, changingSession;
+    private bool ready, busy;
     private int page;
     private long total;
     private long? release;
@@ -65,37 +65,49 @@ public partial class MainWindow : Window
         {
             await LoadReference();
             if (account != null) { account = await api.Get("api/auth/me"); ConfigureWorkspace(); UpdateAccount(); }
-            if (Pages.SelectedIndex == 0) await Search(true); else await LoadPage();
+            if (Pages.SelectedIndex == 0) await ResumeSearch(); else await LoadPage();
             ConnectionDot.Fill = Brush("#2D9B82"); ConnectionText.Text = "服务已连接";
         }
         catch { ConnectionDot.Fill = Brush("#C98057"); ConnectionText.Text = "服务未连接"; throw; }
     }
     private async Task LoadReference()
     {
-        var reference = await api.Get("api/reference");
+        string institution = SelectedId(InstitutionFilter), field = SelectedId(FieldFilter), scholar = SelectedId(ScholarFilter);
+        var previousInstitution = InstitutionFilter.SelectedItem as ReferenceItem;
+        var previousField = FieldFilter.SelectedItem as ReferenceItem;
+        var previousScholar = ScholarFilter.SelectedItem as ScholarVm;
+        string graphStart = (GraphStart.SelectedItem as ScholarVm)?.Id ?? "", graphEnd = (GraphEnd.SelectedItem as ScholarVm)?.Id ?? "";
+        var referenceTask = api.Get("api/reference");
+        var scholarTask = api.Get("api/scholars?dataset=" + DataScope);
+        await Task.WhenAll(referenceTask, scholarTask);
+        var reference = await referenceTask;
         var institutions = new List<ReferenceItem> { new("", "全部机构") };
         institutions.AddRange(reference["institutions"]!.Items().Select(i => new ReferenceItem(i.Text("id"), i.Text("name"))));
-        InstitutionFilter.ItemsSource = institutions; InstitutionFilter.SelectedIndex = 0;
+        if (previousInstitution?.Id is { Length: > 0 } && !institutions.Any(i => i.Id == previousInstitution.Id)) institutions.Add(previousInstitution);
+        InstitutionFilter.ItemsSource = institutions; InstitutionFilter.SelectedValue = institutions.Any(i => i.Id == institution) ? institution : "";
         CertificationInstitution.ItemsSource = institutions.Skip(1).ToList();
         var fields = new List<ReferenceItem> { new("", "全部领域") };
         fields.AddRange(reference["fields"]!.Items().Select(f => new ReferenceItem(f.Text("name"), f.Text("name"))));
-        FieldFilter.ItemsSource = fields; FieldFilter.SelectedIndex = 0;
-        var scholars = (await api.Get("api/scholars?dataset=" + DataScope)).Items().Select(s => new ScholarVm(s)).ToList();
-        ScholarFilter.ItemsSource = new[] { new ScholarVm(new JsonObject { ["id"] = "", ["name"] = "全部学者", ["institutionName"] = "" }) }.Concat(scholars).ToList(); ScholarFilter.SelectedIndex = 0;
+        if (previousField?.Id is { Length: > 0 } && !fields.Any(f => f.Id == previousField.Id)) fields.Add(previousField);
+        FieldFilter.ItemsSource = fields; FieldFilter.SelectedValue = fields.Any(f => f.Id == field) ? field : "";
+        var scholars = (await scholarTask).Items().Select(s => new ScholarVm(s)).ToList();
+        if (previousScholar?.Id is { Length: > 0 } && previousScholar.Data.Flag("simulated") == (DataScope == "demo") && !scholars.Any(s => s.Id == previousScholar.Id)) scholars.Add(previousScholar);
+        ScholarFilter.ItemsSource = new[] { new ScholarVm(new JsonObject { ["id"] = "", ["name"] = "全部学者", ["institutionName"] = "" }) }.Concat(scholars).ToList(); ScholarFilter.SelectedValue = scholars.Any(s => s.Id == scholar) ? scholar : "";
         GraphStart.ItemsSource = scholars; GraphEnd.ItemsSource = scholars;
-        if (scholars.Count > 0) GraphStart.SelectedIndex = 0;
-        if (scholars.Count > 1) GraphEnd.SelectedIndex = 1;
+        if (scholars.Count > 0) GraphStart.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphStart) ?? scholars[0];
+        if (scholars.Count > 1) GraphEnd.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphEnd) ?? scholars[1];
         HighlightNavigation(Pages.SelectedIndex);
     }
     private async void DatasetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready) return;
-        await Run(async () => { release = null; adminPage = 0; adminRevision = null; await LoadReference(); if (Pages.SelectedIndex == 0) await Search(true); else await LoadPage(); });
+        await Run(async () => { adminPage = 0; adminRevision = null; await LoadReference(); if (Pages.SelectedIndex == 0) await SearchChangedCriteria(); else await LoadPage(); });
     }
     private async void Navigate(object sender, RoutedEventArgs e)
     {
         int index = int.Parse(((Button)sender).Tag.ToString()!);
         if (!CanAccessPage(index)) return;
+        if (Pages.SelectedIndex == 0 && index != 0) CaptureSearchPosition();
         Pages.SelectedIndex = index; HighlightNavigation(index);
         await Run(LoadPage);
     }
@@ -111,53 +123,7 @@ public partial class MainWindow : Window
             button.Foreground = Brush(selected ? "#FFFFFF" : "#BDD0D7");
         }
     }
-    private Task LoadPage() => Pages.SelectedIndex switch { 0 => Search(true), 1 => LoadScholars(), 2 => LoadStats(), 4 => LoadProfile(), 5 or 6 => LoadMine(), 7 => LoadAdminCatalog(), 8 => LoadAdmin(), 9 => LoadAdminStats(), _ => Task.CompletedTask };
-    private string Query(bool includePage = true)
-    {
-        var values = new Dictionary<string, string>
-        {
-            ["dataset"] = DataScope, ["q"] = SearchText.Text.Trim(), ["type"] = SelectedTag(WorkType),
-            ["sort"] = SelectedTag(Sort), ["institution"] = SelectedId(InstitutionFilter),
-            ["scholar"] = SelectedId(ScholarFilter), ["field"] = SelectedId(FieldFilter), ["excludeRetracted"] = ExcludeRetracted.IsChecked == true ? "true" : "false"
-        };
-        foreach (var (key, box) in new[] { ("from", YearFrom), ("to", YearTo) })
-            if (!string.IsNullOrWhiteSpace(box.Text))
-            {
-                if (!int.TryParse(box.Text, out _)) throw new InvalidOperationException("年份请输入四位数字。");
-                values[key] = box.Text;
-            }
-        if (includePage) { values["page"] = page.ToString(); values["size"] = "20"; }
-        if (release != null) values["revision"] = release.ToString()!;
-        return string.Join("&", values.Select(v => Uri.EscapeDataString(v.Key) + "=" + Uri.EscapeDataString(v.Value)));
-    }
-    private async Task Search(bool reset)
-    {
-        if (reset) { page = 0; release = null; }
-        var response = await api.Get("api/works?" + Query());
-        total = response.Number("total"); release = response.Number("revision");
-        activeQuery = Query(false);
-        var works = response["items"]!.Items().Select(w => new WorkVm(w)).ToList();
-        WorkList.ItemsSource = works;
-        ResultSummary.Text = total == 0 ? "没有符合条件的成果 · 可调整筛选条件" : $"找到 {total:N0} 项成果";
-        ReleaseText.Text = $"目录版本 {release}  ·  {(DataScope == "demo" ? "含模拟资料" : "真实资料")}";
-        PageNumber.Text = $"{page + 1} / {Math.Max(1, (total + 19) / 20)}";
-        PreviousPage.IsEnabled = page > 0; NextPage.IsEnabled = (page + 1) * 20 < total && (page + 1) * 20 <= 10000;
-        if (works.Count > 0) { WorkList.SelectedIndex = 0; await ShowDetail(works[0].Id, release); }
-        else { DetailPanel.Children.Clear(); DetailPanel.Children.Add(Text("当前筛选没有结果", 20, true)); DetailPanel.Children.Add(Text("条件已保留。清空关键词或调整类型、年份与学者后重试。", 13)); }
-    }
-    private async void SearchClick(object sender, RoutedEventArgs e) => await Run(() => Search(true));
-    private async void SearchKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) await Run(() => Search(true)); }
-    private async void Previous(object sender, RoutedEventArgs e) => await Run(async () => { if (activeQuery != Query(false)) await Search(true); else if (page > 0) { page--; await Search(false); } });
-    private async void Next(object sender, RoutedEventArgs e) => await Run(async () => { if (activeQuery != Query(false)) await Search(true); else if ((page + 1) * 20 < total) { page++; await Search(false); } });
-    private async void ResetSearch(object sender, RoutedEventArgs e)
-    {
-        SearchText.Clear(); YearFrom.Clear(); YearTo.Clear(); WorkType.SelectedIndex = 0; Sort.SelectedIndex = 0;
-        ExcludeRetracted.IsChecked = false;
-        ScholarFilter.SelectedIndex = 0; InstitutionFilter.SelectedIndex = 0; FieldFilter.SelectedIndex = 0;
-        await Run(() => Search(true));
-    }
-    private async void WorkSelected(object sender, SelectionChangedEventArgs e)
-    { if (!busy && WorkList.SelectedItem is WorkVm work) await Run(() => ShowDetail(work.Id, release)); }
+    private Task LoadPage() => Pages.SelectedIndex switch { 0 => ResumeSearch(), 1 => LoadScholars(), 2 => LoadStats(), 4 => LoadProfile(), 5 or 6 => LoadMine(), 7 => LoadAdminCatalog(), 8 => LoadAdmin(), 9 => LoadAdminStats(), _ => Task.CompletedTask };
     private static string ContributorAffiliation(JsonNode contributor)
     {
         string matched = contributor.Text("institutionName");
@@ -179,9 +145,12 @@ public partial class MainWindow : Window
     private async Task ShowDetail(string id, long? version)
     {
         var work = await api.Get($"api/works/{id}" + (version == null ? "" : "?revision=" + version));
+        string requestedId = id; id = work.Text("id");
+        double detailOffset = displayedWorkId == id ? WorkDetailScroll.VerticalOffset : 0;
         DetailPanel.Children.Clear();
         DetailPanel.Children.Add(Text(Labels.Type(work.Text("type")) + (work.Flag("simulated") ? "  /  模拟资料" : "  /  真实资料"), 11, false, "#087F78"));
         DetailPanel.Children.Add(Text(work.Text("title"), 19, true));
+        if (work.Flag("merged")) DetailPanel.Children.Add(Text($"原成果 {requestedId} 已归并，当前规范成果为 {id}。", 12, true, "#087F78"));
         if (work.Text("lifecycleState") == "RETRACTED") DetailPanel.Children.Add(Text("已撤稿 / 已失效：请结合原始来源核查，不按有效结论使用。", 13, true, "#B04733"));
         DetailPanel.Children.Add(Text("规范 ID  " + id, 10, false, "#7F929B"));
         AddDetail(Labels.DateKind(work.Text("dateKind")), work.Text("dateValue", "未知") + "  ·  " + Labels.Precision(work.Text("datePrecision")));
@@ -214,6 +183,7 @@ public partial class MainWindow : Window
             claimButton.Click += async (_, _) => await Run(async () => { OpenComposer(new WorkVm(work)); await LoadMine(); });
             DetailPanel.Children.Add(claimButton);
         }
+        displayedWorkId = id; WorkDetailScroll.UpdateLayout(); WorkDetailScroll.ScrollToVerticalOffset(detailOffset);
     }
     private void AddDetail(string label, string value) { DetailPanel.Children.Add(Text(label, 11, true, "#748A94")); DetailPanel.Children.Add(Text(value, 12)); }
     private async Task LoadScholars()
@@ -238,7 +208,7 @@ public partial class MainWindow : Window
     private async void StatsClick(object sender, RoutedEventArgs e) => await Run(LoadStats);
     private async Task LoadStats()
     {
-        var data = await api.Get("api/statistics?" + Query(false)); var metrics = data["metrics"]!;
+        var data = await api.Get("api/statistics?" + StatisticsQuery()); var metrics = data["metrics"]!;
         MetricCards.Children.Clear();
         AddMetric("规范成果", metrics.Number("total").ToString("N0"), "按成果 ID 去重");
         AddMetric("论文", metrics.Number("papers").ToString("N0"), "四类成果分别统计");
@@ -417,7 +387,7 @@ public partial class MainWindow : Window
     private static SolidColorBrush Brush(string color) => (SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
     private static TextBlock Text(string value, double size, bool bold = false, string color = "#294652") => new()
     { Text = value, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) };
-    protected override void OnClosed(EventArgs e) { api.Dispose(); base.OnClosed(e); if (!changingSession) Application.Current.Shutdown(); }
+    protected override void OnClosed(EventArgs e) { api.Dispose(); base.OnClosed(e); Application.Current.Shutdown(); }
     // Runs against a real API and WPF visual tree; no mock responses. Explicit --smoke only.
     private async Task RunSmoke()
     {

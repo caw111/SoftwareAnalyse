@@ -53,6 +53,7 @@ public partial class MainWindow
     {
         if (!ready || configuringNavigation || e.Source != Pages) return;
         if (!CanAccessPage(Pages.SelectedIndex)) { ConfigureWorkspace(); return; }
+        if (Pages.SelectedIndex != 0 && activeQuery != null) CaptureSearchPosition();
         HighlightNavigation(Pages.SelectedIndex);
         if (!busy) await Run(LoadPage);
     }
@@ -101,15 +102,40 @@ public partial class MainWindow
     private async void ChangeSession(object sender, RoutedEventArgs e)
     {
         if (busy) return;
+        CaptureSearchPosition();
+        if (account == null)
+        {
+            var login = new LoginWindow(ServerAddress.Text) { Owner = this };
+            if (login.ShowDialog() != true || login.Client == null) { RestoreSearchPosition(); return; }
+            // Keep this workspace and its public search context; cancellation never disposes its client.
+            var previousClient = api;
+            bool sameServer = ServerAddress.Text.TrimEnd('/').Equals(login.ServerUrl.TrimEnd('/'), StringComparison.Ordinal);
+            api = login.Client; account = login.Account;
+            ServerAddress.Text = login.ServerUrl;
+            if (!sameServer)
+            {
+                activeQuery = null; release = null; page = 0; displayedWorkId = null;
+                InstitutionFilter.SelectedIndex = ScholarFilter.SelectedIndex = FieldFilter.SelectedIndex = 0;
+                WorkList.ItemsSource = null; DetailPanel.Children.Clear();
+                searchListOffset = searchDetailOffset = 0;
+            }
+            previousClient.Dispose(); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount();
+            await Run(async () =>
+            {
+                if (!sameServer) await LoadReference();
+                if (Pages.SelectedIndex != 0 || !sameServer || activeQuery == null) await LoadPage();
+                if (Pages.SelectedIndex == 0 && WorkList.SelectedItem is WorkVm work) await ShowDetail(work.Id, release);
+                RestoreSearchPosition();
+            });
+            return;
+        }
         await Run(async () =>
         {
             try { if (api.Token != null) await api.Post("api/auth/logout", new { }); }
-            finally { api.Token = null; account = null; ClearPrivateViews(); }
+            finally { api.Token = null; account = null; ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); }
+            if (Pages.SelectedIndex == 0 && WorkList.SelectedItem is WorkVm work) await ShowDetail(work.Id, release);
+            RestoreSearchPosition();
         });
-        changingSession = true;
-        string address = ServerAddress.Text;
-        Close();
-        ((App)Application.Current).OpenEntry(address);
     }
     private async Task LoadProfile()
     {

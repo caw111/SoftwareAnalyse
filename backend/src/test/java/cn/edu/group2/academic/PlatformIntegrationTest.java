@@ -264,7 +264,7 @@ class PlatformIntegrationTest {
     @Test void concurrentAnnotationUpdatesHaveExactlyOneWinner() throws Exception {
         var owner = user("RESEARCHER");
         portal(owner,scholar());
-        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE AND lifecycle_state<>'DELETED' ORDER BY id LIMIT 1").get("id").toString();
+        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) ORDER BY id LIMIT 1").get("id").toString();
         action(action(pending(owner,"OUTCOME",workId,"AUTHOR"),"TAKE",admin),"APPROVE",admin);
         long bindingId = db.count("SELECT binding_id FROM outcome_binding WHERE user_id=? AND work_id=?",owner.id(),workId);
         var a = new ClaimService.Annotation(bindingId,0,"A","First",1);
@@ -280,11 +280,11 @@ class PlatformIntegrationTest {
     }
     @Test void statisticsCountCanonicalWorksAndSeparateUnknownCitations() {
         var stats=catalog.stats(query("",null));@SuppressWarnings("unchecked") var metrics=(Map<String,Object>)stats.get("metrics");
-        assertEquals(db.count("SELECT COUNT(*) FROM work WHERE simulated=TRUE AND lifecycle_state<>'DELETED'"),((Number)metrics.get("total")).longValue());
+        assertEquals(db.count("SELECT COUNT(*) FROM work WHERE simulated=TRUE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)"),((Number)metrics.get("total")).longValue());
         assertTrue(((Number)metrics.get("citationKnown")).longValue()<((Number)metrics.get("papers")).longValue());
     }
     @Test void organizationAwardKeepsInstitutionWithoutInventingPeople() {
-        String id=db.one("SELECT w.id FROM work w WHERE w.type='AWARD' AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM contributor c WHERE c.work_id=w.id) LIMIT 1").get("id").toString();
+        String id=db.one("SELECT w.id FROM work w WHERE w.type='AWARD' AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id) AND NOT EXISTS(SELECT 1 FROM contributor c WHERE c.work_id=w.id) LIMIT 1").get("id").toString();
         var detail=catalog.detail(id,null);
         assertTrue(((List<?>)detail.get("contributors")).isEmpty());
         assertFalse(((List<?>)detail.get("institutions")).isEmpty());

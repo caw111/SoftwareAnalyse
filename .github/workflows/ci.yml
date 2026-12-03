@@ -2,7 +2,7 @@ name: CI and deployment
 
 on:
   push:
-    branches: [Group2]
+    branches: [Group2, main]
   pull_request:
     branches: [Group2, main]
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# PR updates may cancel obsolete checks. Group2 pushes never interrupt deployment.
+# PR updates may cancel obsolete checks. Main pushes never interrupt deployment.
 concurrency:
   group: academic-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,7 +42,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@7296c772c13d12d9871528814b51fb2143c138ef # v6.4.1
         with:
           validate-wrappers: true
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/Group2' || github.repository != 'caw111/SoftwareAnalyse' }}
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || github.repository != 'caw111/SoftwareAnalyse' }}
       - name: Run functional tests and build the deployable JAR
         run: |
           bash ./gradlew --no-daemon --console=plain test bootJar
@@ -104,7 +104,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@7296c772c13d12d9871528814b51fb2143c138ef # v6.4.1
         with:
           validate-wrappers: true
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/Group2' || github.repository != 'caw111/SoftwareAnalyse' }}
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || github.repository != 'caw111/SoftwareAnalyse' }}
       - name: Run the same functional suite against isolated PostgreSQL
         env:
           TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/academic_test
@@ -188,6 +188,9 @@ jobs:
             }
             if ('lifecycle-native-retract-delete-private-history-and-restore' -notin $acceptance.checks) { throw 'Missing lifecycle business evidence.' }
             if ('authorization-native-revoke-unbind-and-private-archive' -notin $acceptance.checks) { throw 'Missing authorization governance evidence.' }
+            foreach ($requiredCheck in @('merge-native-compare-redirect-recollect-and-private-archives','search-native-page-sizes-return-failure-and-login-cancel')) {
+              if ($requiredCheck -notin $acceptance.checks) { throw "Missing merge/search business evidence: $requiredCheck" }
+            }
           } finally {
             ./scripts/stop-local.ps1
           }
@@ -243,7 +246,7 @@ jobs:
   publish:
     name: Publish the tested API image
     needs: [backend-h2, backend-postgres, windows-desktop]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/Group2' && github.repository == 'caw111/SoftwareAnalyse'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -303,7 +306,7 @@ jobs:
   deploy:
     name: Deploy API and verify readiness
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/Group2' && github.repository == 'caw111/SoftwareAnalyse' && vars.ENABLE_SERVER_DEPLOYMENT == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse' && vars.ENABLE_SERVER_DEPLOYMENT == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: production

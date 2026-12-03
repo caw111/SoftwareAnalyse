@@ -245,6 +245,8 @@ GET `/api/me/statistics?dataset=real|demo`，仅登录USER/RESEARCHER，访客40
 
 ## 成果生命周期（V15）
 
+V17重复成果归并接口、旧ID/标识解析和本人归档见[归并契约](design/work-merges.md)。公共目录分页上限现为100，桌面支持10/20/50/100，偏移深度仍限制10,000。WorkInput的contributors/institutionIds/fields最多200项以容纳归并关系，Crossref采集作者截取预算仍保留其来源规则。
+
 关联授权纠正新增V16接口，详见[绑定版本、动作与私人归档契约](design/authorization-governance.md)。仅管理员可解除当前门户或单项确认；个人说明仅本人可从归档接口读取。
 
 GET `/api/admin/lifecycle?q=&state=&page=0&size=20`，管理员按标题/ID与ACTIVE/RETRACTED/DELETED筛选，每页1–100、深度10,000。GET `/api/admin/works/{id}/lifecycle`查看完整变更和依据。POST同路径接收`{requestKey,baseRevision,action,reason,evidenceUrl}`，action为DELETE/RESTORE/RETRACT/REINSTATE；同键相同请求幂等，状态或基准冲突409，权限403。

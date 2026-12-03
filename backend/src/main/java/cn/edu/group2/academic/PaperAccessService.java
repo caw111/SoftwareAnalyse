@@ -8,8 +8,12 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class PaperAccessService {
-    private final Db db;private final ObjectMapper json;
-    PaperAccessService(Db db,ObjectMapper json) {this.db=db;this.json=json;}
+    private final Db db;private final ObjectMapper json;private final WorkIdentity identities;
+    PaperAccessService(Db db,ObjectMapper json,WorkIdentity identities) {this.db=db;this.json=json;this.identities=identities;}
+    private Map<String,Object> local(String doi,boolean simulated,long revision) {
+        var rows=db.rows("SELECT w.id FROM work_revision w WHERE w.type='PAPER' AND w.simulated=? AND w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND (w.doi=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.identifier_value=? AND a.revision<=?)) ORDER BY w.id",simulated,revision,revision,doi,doi,revision);
+        for(var row:rows) {var value=identities.publicLocal(row.get("id").toString(),revision);if(value!=null) return value;}return null;
+    }
     static final Set<String> FIELDS=Set.of("oaSource","oaEvidenceUrl","oaLandingPage","oaPdfUrl","referencesSource","referencesEvidenceUrl","references","referenceTotal");
     static String text(Map<?,?> map,String key) {return Objects.toString(map.get(key),"").strip();}
     static String doiUrl(String doi) {return "https://doi.org/"+URLEncoder.encode(doi,StandardCharsets.UTF_8).replace("+","%20");}
@@ -47,7 +51,7 @@ public class PaperAccessService {
         if(value==null||value.length()>500) throw ApiException.bad("DOI长度不合法");
         String doi=ImportService.normalizeDoi(value);if(doi==null||doi.length()>300) throw ApiException.bad("请提供有效DOI");
         var result=new LinkedHashMap<String,Object>();result.put("doi",doi);result.put("publisherUrl",doiUrl(doi));result.put("revision",query.revision());result.put("dataset",query.dataset());
-        var local=db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND lifecycle_state<>'DELETED' AND revision<=? AND (valid_to IS NULL OR valid_to>?)",doi,query.dataset().equals("demo"),query.revision(),query.revision());result.put("local",local.isEmpty()?null:local.getFirst());
+        result.put("local",local(doi,query.dataset().equals("demo"),query.revision()));
         return result;
     }
     @SuppressWarnings("unchecked")
@@ -60,8 +64,7 @@ public class PaperAccessService {
         if(data.get("references") instanceof List<?> list) for(Object item:list) {
             var input=(Map<?,?>)item;var ref=new LinkedHashMap<String,Object>();String refDoi=text(input,"doi");if(!refDoi.isBlank()) refDoi=ImportService.normalizeDoi(refDoi);
             ref.put("doi",refDoi);ref.put("title",text(input,"title"));ref.put("citation",text(input,"citation"));ref.put("publisherUrl",refDoi.isBlank()?null:doiUrl(refDoi));
-            var local=refDoi.isBlank()?List.<Map<String,Object>>of():db.rows("SELECT id,title FROM work_revision WHERE doi=? AND simulated=? AND lifecycle_state<>'DELETED' AND revision<=? AND (valid_to IS NULL OR valid_to>?)",refDoi,simulated,revision,revision);
-            ref.put("local",local.isEmpty()?null:local.getFirst());references.add(ref);
+            ref.put("local",refDoi.isBlank()?null:local(refDoi,simulated,revision));references.add(ref);
         }
         result.put("references",references);result.put("referenceTotal",data.get("referenceTotal"));
         boolean partial=data.get("referenceTotal") instanceof Number total&&total.longValue()>references.size();
@@ -71,9 +74,9 @@ public class PaperAccessService {
         var observations=db.rows("""
             SELECT s.normalized_json,s.fetched_at,MAX(t.created_at) AS seen_at FROM source_record s
             LEFT JOIN source_observation o ON o.source_id=s.id LEFT JOIN import_task t ON t.id=o.task_id AND t.revision<=?
-            WHERE s.work_id=? AND s.accepted=TRUE AND s.revision<=?
+            WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=?
             GROUP BY s.id,s.normalized_json,s.fetched_at
-            """,revision,work.get("id"),revision);
+            """,revision,work.get("id"),work.get("id"),revision,revision);
         for(var observation:observations) {
             if(observation.get("normalizedJson")==null) continue;
             var normalized=json.readTree(observation.get("normalizedJson").toString());long seen=((Number)observation.get("fetchedAt")).longValue();if(observation.get("seenAt") instanceof Number time) seen=Math.max(seen,time.longValue());

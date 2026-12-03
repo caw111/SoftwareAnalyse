@@ -135,7 +135,7 @@ class HttpContractTest {
         db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?", userId);
         db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,'Annotation test','I1','Fixture',TRUE)", scholarId);
         db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)", userId, scholarId);
-        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE AND lifecycle_state<>'DELETED' ORDER BY id LIMIT 1").get("id").toString();
+        String workId = db.one("SELECT id FROM work WHERE type='PAPER' AND simulated=TRUE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) ORDER BY id LIMIT 1").get("id").toString();
         db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) VALUES(?,?,?,'AUTHOR')", userId, workId, scholarId);
         return new OwnedOutcome(token, userId, workId);
     }
@@ -183,6 +183,8 @@ class HttpContractTest {
             assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
             org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("16").load().migrate();
             assertEquals(1,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "outcome_binding",Integer.class));
+            org.flywaydb.core.Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("17").load().migrate();
+            assertEquals(0,legacy.queryForObject("SELECT COUNT(*) FROM " + prefix + "work_merge",Integer.class));
         } finally {
             try { legacy.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
             finally { source.destroy(); }
@@ -508,7 +510,7 @@ class HttpContractTest {
 
     @Test void personalOutcomeOrderAndClearingFollowTheCurrentBinding() throws Exception {
         var owner = ownedOutcome();
-        String secondWork = db.one("SELECT id FROM work WHERE id<>? AND lifecycle_state<>'DELETED' ORDER BY id LIMIT 1",owner.workId()).get("id").toString();
+        String secondWork = db.one("SELECT id FROM work WHERE id<>? AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) ORDER BY id LIMIT 1",owner.workId()).get("id").toString();
         db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role) SELECT user_id,?,scholar_id,'AUTHOR' FROM portal_binding WHERE user_id=?",secondWork,owner.userId());
         assertEquals(200,request("POST",annotationPath(owner),annotationBody(owner,"置后","说明",99),owner.token()).statusCode());
         var list = json.readTree(request("GET","/api/me/outcomes",null,owner.token()).body());

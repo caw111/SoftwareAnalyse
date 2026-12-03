@@ -321,7 +321,9 @@ public partial class MainWindow
             AssertSmoke((await owner.Get("api/me/outcomes")).Items().Count() == 0 && (await owner.Get("api/me/outcome-archives")).Items().Single().Text("personalNote").Contains("删除恢复后完整保留"), "撤销关联未保留本人说明。");
             await CoreGovernAuthorization(governedUser, true, output, screenshots);
             AssertSmoke((await owner.Get("api/auth/me")).Text("scholarId") == "", "解除门户未生效。");
-            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); await CoreInspectInactiveOutcome(output, screenshots); checks.Add("authorization-native-revoke-unbind-and-private-archive");
+            api = owner; account = await owner.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(5); UpdateLayout(); await CoreInspectInactiveOutcome(output, screenshots); checks.Add("authorization-native-revoke-unbind-and-private-archive");
+            await CoreVerifyWorkMerge(owner, reviewer, admin, scholarId, suffix, output, screenshots); checks.Add("merge-native-compare-redirect-recollect-and-private-archives");
+            await CoreVerifyPagination(output, screenshots); checks.Add("search-native-page-sizes-return-failure-and-login-cancel");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }

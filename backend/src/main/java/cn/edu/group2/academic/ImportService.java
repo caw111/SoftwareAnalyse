@@ -14,9 +14,9 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ImportService {
     final Db db; final ObjectMapper json;
-    final CatalogRevisionStore snapshots; final SearchIndexService searchIndex;
-    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex) {
-        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;
+    final CatalogRevisionStore snapshots; final SearchIndexService searchIndex;private final WorkIdentity identities;
+    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities) {
+        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;
     }
     public record Contributor(@Size(max=80) String scholarId,@NotBlank @Size(max=100) String name,
         @NotBlank @Size(max=40) String role,@Size(max=80) String institutionId,
@@ -29,9 +29,9 @@ public class ImportService {
         @Size(max=16000) String abstractText,@Size(max=300) String venue,@PositiveOrZero Integer citationCount,
         @Size(max=200) String citationSource,@Size(max=20) String oaStatus,boolean simulated,
         @NotBlank @Size(max=300) String sourceKey,@NotBlank @Size(max=2000) String sourceUrl,
-        @NotNull @Size(max=40) List<@NotNull @Valid Contributor> contributors,
-        @NotNull @Size(max=20) List<@NotBlank @Size(max=80) String> institutionIds,
-        @NotNull @Size(max=20) List<@NotBlank @Size(max=100) String> fields,
+        @NotNull @Size(max=200) List<@NotNull @Valid Contributor> contributors,
+        @NotNull @Size(max=200) List<@NotBlank @Size(max=80) String> institutionIds,
+        @NotNull @Size(max=200) List<@NotBlank @Size(max=100) String> fields,
         @NotNull Map<String,Object> details,Map<String,Object> rawPayload,@PositiveOrZero Long sourceUpdatedAt) {
         public WorkInput(String type,String title,String date,String doi,String identifier,String identifierType,String authority,
             String abstractText,String venue,Integer citationCount,String citationSource,String oaStatus,boolean simulated,
@@ -136,8 +136,8 @@ public class ImportService {
                 SELECT h.*,s.checksum FROM source_head h JOIN source_record s ON s.id=h.last_source_id
                 WHERE h.source_name=? AND h.source_key=?
                 """,batch.sourceName(),w.sourceKey());
-            var byKey=db.rows("SELECT * FROM work WHERE canonical_key=?",n.key());
-            Map<String,Object> current=!head.isEmpty()?db.one("SELECT * FROM work WHERE id=?",head.getFirst().get("workId"))
+            var byKey=identities.byKey(n.key());
+            Map<String,Object> current=!head.isEmpty()?db.one("SELECT * FROM work WHERE id=?",identities.current(head.getFirst().get("workId").toString()))
                 :byKey.isEmpty()?null:byKey.getFirst();
             String workId=current==null?Db.id():current.get("id").toString();
             boolean identicalObservation=!head.isEmpty()&&head.getFirst().get("checksum").equals(checksum);

@@ -33,7 +33,7 @@ public class WorkflowController {
     @GetMapping("/admin/statistics") Object statistics(HttpServletRequest r) {
         auth.require(r).admin();
         var summary=db.one("""
-            SELECT (SELECT COUNT(*) FROM work WHERE lifecycle_state<>'DELETED') AS catalog_total,
+            SELECT (SELECT COUNT(*) FROM work WHERE lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)) AS catalog_total,
                    (SELECT COUNT(*) FROM app_user) AS users,
                    (SELECT COUNT(*) FROM app_user WHERE role='RESEARCHER') AS researchers,
                    (SELECT COUNT(*) FROM claim WHERE state='PENDING_REVIEW') AS pending_applications,
@@ -42,10 +42,10 @@ public class WorkflowController {
                    (SELECT COUNT(*) FROM import_task) AS imports,
                    (SELECT revision FROM catalog_release WHERE id=1) AS catalog_revision
             """);
-        summary.put("byType",db.rows("SELECT type,COUNT(*) AS count FROM work WHERE lifecycle_state<>'DELETED' GROUP BY type ORDER BY type"));
+        summary.put("byType",db.rows("SELECT type,COUNT(*) AS count FROM work WHERE lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) GROUP BY type ORDER BY type"));
         summary.put("byState",db.rows("SELECT state,COUNT(*) AS count FROM claim GROUP BY state ORDER BY state"));
-        summary.put("realCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=FALSE AND lifecycle_state<>'DELETED'"));
-        summary.put("demoCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=TRUE AND lifecycle_state<>'DELETED'"));
+        summary.put("realCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=FALSE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)"));
+        summary.put("demoCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=TRUE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)"));
         summary.put("deletedCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE lifecycle_state='DELETED'"));
         return summary;
     }

@@ -16,7 +16,7 @@ class AuthorizationGovernanceTest {
     @BeforeEach void setup() {
         admin=new AuthService.Actor(db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString(),"admin","Admin","ADMIN");String name="authgov-"+Db.id().substring(0,9);owner=new AuthService.Actor(auth.createUser(name,"AuthorizationTest2026!",name,"RESEARCHER"),name,name,"RESEARCHER");
         scholar="AUTH-"+Db.id();db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",scholar,name);db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",owner.id(),scholar);
-        work=db.one("SELECT id FROM work WHERE simulated=TRUE AND type='PAPER' AND lifecycle_state='ACTIVE' ORDER BY id LIMIT 1").get("id").toString();
+        work=db.one("SELECT id FROM work WHERE simulated=TRUE AND type='PAPER' AND lifecycle_state='ACTIVE' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) ORDER BY id LIMIT 1").get("id").toString();
         db.update("INSERT INTO outcome_binding(user_id,work_id,scholar_id,contribution_role,personal_tags,personal_note,display_order) VALUES(?,?,?,'AUTHOR','归档标签','私有说明必须仅本人可见',11)",owner.id(),work,scholar);
     }
     long binding() {return db.count("SELECT binding_id FROM outcome_binding WHERE user_id=? AND work_id=?",owner.id(),work);}
