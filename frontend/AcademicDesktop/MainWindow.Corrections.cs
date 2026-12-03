@@ -84,8 +84,10 @@ public partial class MainWindow
             {
                 var parts = line.Split('|', StringSplitOptions.TrimEntries); if (parts.Length > 3 || parts[0] == "") throw new InvalidOperationException("请按姓名 | 学者ID | 机构ID填写贡献人。");
                 string scholar = parts.Length > 1 ? parts[1] : "", institution = parts.Length > 2 ? parts[2] : "";
-                var old = original.FirstOrDefault(person => person.Text("name") == parts[0] && person.Text("scholarId") == scholar);
-                members.Add(new JsonObject { ["name"] = parts[0], ["scholarId"] = scholar, ["institutionId"] = institution, ["role"] = role, ["orcid"] = old?.Text("orcid") ?? "", ["rawAffiliations"] = old?["rawAffiliations"]?.DeepClone() ?? new JsonArray() });
+                var old = original.FirstOrDefault(person => person.Text("name") == parts[0] && person.Text("scholarId") == scholar && person.Text("institutionId") == institution)
+                    ?? original.FirstOrDefault(person => person.Text("name") == parts[0] && person.Text("scholarId") == scholar);
+                if (old != null) original.Remove(old);
+                members.Add(new JsonObject { ["name"] = parts[0], ["scholarId"] = scholar, ["institutionId"] = institution, ["role"] = role, ["orcid"] = old?.Text("orcid") ?? "", ["rawAffiliations"] = old?["rawAffiliations"]?.DeepClone() ?? new JsonArray(), ["affiliationMatches"] = old?["affiliationMatches"]?.DeepClone() ?? new JsonArray() });
             }
             work["contributors"] = members; work["institutionIds"] = new JsonArray(SupplementList(institutions.Text).Select(item => (JsonNode?)JsonValue.Create(item)).ToArray()); work["fields"] = new JsonArray(SupplementList(fields.Text).Select(item => (JsonNode?)JsonValue.Create(item)).ToArray());
             int? count = null; if (!string.IsNullOrWhiteSpace(cited.Text)) { if (!int.TryParse(cited.Text, out int value) || value < 0) throw new InvalidOperationException("引用数须为非负整数或空白。"); count = value; }

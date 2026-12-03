@@ -65,11 +65,11 @@ public partial class MainWindow
         var precheck = index["precheck"];
         return IndexScopeSummary(index["scope"]!) + "处理进度：" + Labels.IndexState(index.Text("processingState")) + "\n预检查：" + (precheck?.Text("message") ?? "尚未检查") + "\n";
     }
-    private async Task ShowIndexProgress(string id)
+    private async Task ShowIndexProgress(string id, Window? owner = null)
     {
         RequireAccount();
         var data = await api.Get("api/index-applications/" + id);
-        var dialog = new Window { Title = "补采申请与进度", Owner = this, Icon = Icon, Width = 920, Height = 760, MaxHeight = SystemParameters.WorkArea.Height - 40, MaxWidth = SystemParameters.WorkArea.Width - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var dialog = new Window { Title = "补采申请与进度", Owner = owner ?? this, Icon = Icon, Width = 920, Height = 760, MaxHeight = SystemParameters.WorkArea.Height - 40, MaxWidth = SystemParameters.WorkArea.Width - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var root = new Grid { Margin = new Thickness(20) };
         foreach (var height in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto }) root.RowDefinitions.Add(new RowDefinition { Height = height });
         var heading = Text("", 16, true); root.Children.Add(heading);

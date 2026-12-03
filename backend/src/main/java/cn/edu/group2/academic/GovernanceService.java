@@ -26,8 +26,10 @@ public class GovernanceService {
     @SuppressWarnings("unchecked")
     ImportService.WorkInput document(String id) {
         var work=db.one("SELECT * FROM work WHERE id=?",id);
+        var matches=new HashMap<Integer,List<ImportService.AffiliationMatch>>();
+        for(var row:db.rows("SELECT position,source_text,institution_id FROM contributor_affiliation WHERE work_id=? ORDER BY position,source_hash",id)) matches.computeIfAbsent(((Number)row.get("position")).intValue(),position->new ArrayList<>()).add(new ImportService.AffiliationMatch(text(row,"sourceText"),text(row,"institutionId")));
         var people=db.rows("SELECT * FROM contributor WHERE work_id=? ORDER BY position",id).stream().map(person->new ImportService.Contributor(
-            text(person,"scholarId"),text(person,"name"),text(person,"role"),text(person,"institutionId"),text(person,"orcid"),json.readValue(text(person,"rawAffiliationsJson"),List.class))).toList();
+            text(person,"scholarId"),text(person,"name"),text(person,"role"),text(person,"institutionId"),text(person,"orcid"),json.readValue(text(person,"rawAffiliationsJson"),List.class),matches.getOrDefault(((Number)person.get("position")).intValue(),List.of()))).toList();
         return new ImportService.WorkInput(text(work,"type"),text(work,"title"),text(work,"dateValue"),text(work,"doi"),text(work,"identifier"),text(work,"identifierType"),text(work,"authority"),
             text(work,"abstractText"),text(work,"venue"),work.get("citationCount")==null?null:((Number)work.get("citationCount")).intValue(),text(work,"citationSource"),text(work,"oaStatus"),Boolean.TRUE.equals(work.get("simulated")),
             text(work,"primarySourceKey"),sourceUrl(id),people,db.rows("SELECT institution_id FROM work_institution WHERE work_id=? ORDER BY institution_id",id).stream().map(row->text(row,"institutionId")).toList(),
@@ -46,6 +48,7 @@ public class GovernanceService {
             if(!ImportService.blank(person.scholarId())&&db.count("SELECT COUNT(*) FROM scholar WHERE id=? AND simulated=?",person.scholarId(),work.simulated())!=1) throw ApiException.bad("人物ID不存在或数据集不符");
             if(!ImportService.blank(person.institutionId())&&db.count("SELECT COUNT(*) FROM institution WHERE id=?",person.institutionId())!=1) throw ApiException.bad("贡献机构不存在");
             if(!ImportService.blank(person.orcid())) ProfileService.normalizeOrcid(person.orcid());
+            for(var match:person.affiliationMatches()) if(db.count("SELECT COUNT(*) FROM institution WHERE id=?",match.institutionId())!=1) throw ApiException.bad("机构原文映射的规范机构不存在");
         }
         for(String institution:work.institutionIds()) if(db.count("SELECT COUNT(*) FROM institution WHERE id=?",institution)!=1) throw ApiException.bad("成果机构不存在");
     }

@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class WorkflowController {
-    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;final IndexRequestService indexes;
-    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals,IndexRequestService indexes) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;this.indexes=indexes;}
+    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;final IndexRequestService indexes;final AdminDashboardService dashboard;
+    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals,IndexRequestService indexes,AdminDashboardService dashboard) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;this.indexes=indexes;this.dashboard=dashboard;}
     @PostMapping("/institution-applications") Object institutionApplication(HttpServletRequest r,@Valid @RequestBody InstitutionService.Details input) {
         return institutions.create(input,auth.require(r));
     }
@@ -61,8 +61,8 @@ public class WorkflowController {
         return claims.annotate(id,input,auth.require(r));
     }
     @PostMapping("/admin/imports") Object ingest(HttpServletRequest r,@Valid @RequestBody ImportService.Batch batch) {return imports.ingest(batch,auth.require(r));}
-    @GetMapping("/admin/imports") Object imports(HttpServletRequest r) {auth.require(r).admin();return db.rows("SELECT * FROM import_task ORDER BY created_at DESC LIMIT 100");}
-    @GetMapping("/admin/audit") Object audit(HttpServletRequest r) {auth.require(r).admin();return db.rows("SELECT * FROM audit_event ORDER BY created_at DESC LIMIT 200");}
+    @GetMapping("/admin/imports") Object imports(HttpServletRequest r,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) Long snapshot) {return dashboard.imports(page,size,snapshot,auth.require(r));}
+    @GetMapping("/admin/audit") Object audit(HttpServletRequest r,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) Long snapshot) {return dashboard.audit(page,size,snapshot,auth.require(r));}
     record Institution(@NotBlank @Size(max=80) String id,@NotBlank @Size(max=200) String name) {}
     record Scholar(@NotBlank @Size(max=80) String id,@NotBlank @Size(max=100) String name,@NotBlank @Size(max=80) String institutionId,@NotNull @Size(max=2000) String bio,boolean simulated) {}
     @PostMapping("/admin/institutions") Object institution(HttpServletRequest r,@Valid @RequestBody Institution input) {

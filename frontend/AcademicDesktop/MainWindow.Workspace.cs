@@ -91,6 +91,8 @@ public partial class MainWindow
     private void ClearPrivateViews()
     {
         MyClaims.ItemsSource = null; MyWorks.ItemsSource = null; ReviewGrid.ItemsSource = null; ImportsGrid.ItemsSource = null;
+        AuditGrid.ItemsSource = null; AuditDetail.Clear(); AdminTodoKinds.Children.Clear(); AdminTodoSummary.Text = AdminTodoNotes.Text = "";
+        importsPage = auditPage = 0; importsSnapshot = auditSnapshot = null; AdminReviewKind.SelectedIndex = AdminReviewState.SelectedIndex = 0;
         ReviewEvidence.Clear(); ReviewReason.Clear(); SupplementEvidence.Clear(); CertificationEvidence.Clear();
         ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
         ApplicationEvidence.Clear(); ApplicationWork.ItemsSource = null; ProfileEditor.Visibility = Visibility.Collapsed; ApplicationComposer.Visibility = Visibility.Collapsed;
@@ -327,6 +329,8 @@ public partial class MainWindow
     private async Task LoadAdminCatalog()
     {
         RequireAccount("ADMIN");
+        if (AdminCatalogTabs.SelectedIndex == 2) { await LoadAdminImports(); return; }
+        if (AdminCatalogTabs.SelectedIndex == 4) { await LoadAdminAudit(); return; }
         string query = AdminQuery();
         if (query != adminActiveQuery) { adminPage = 0; adminRevision = null; }
         var response = await api.Get($"api/works?{query}&page={adminPage}&size=20" + (adminRevision == null ? "" : $"&revision={adminRevision}"));
@@ -336,7 +340,6 @@ public partial class MainWindow
         AdminCatalogInfo.Text = $"共 {count:N0} 项 · 第 {adminPage + 1} 页 · 目录版本 {adminRevision}";
         AdminPrevious.IsEnabled = adminPage > 0; AdminNext.IsEnabled = (adminPage + 1) * 20 < count && (adminPage + 1) * 20 <= 10000;
         AdminWorkDetail.Text = "选择成果查看规范字段与原始来源。";
-        ImportsGrid.ItemsSource = (await api.Get("api/admin/imports")).Items().Select(i => new ImportVm(i)).ToList();
         if (AdminCatalogTabs.SelectedIndex == 0) await LoadCrawlOverview();
         else if (AdminCatalogTabs.SelectedIndex == 3) await LoadQuality();
     }

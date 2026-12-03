@@ -56,7 +56,7 @@ public class CatalogService {
         if(!q.field().isBlank()) {sql.append(" AND EXISTS(SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision AND f.field_name=?)");args.add(q.field());}
         if(!q.scholar().isBlank()) {
             sql.append(" AND EXISTS(SELECT 1 FROM contributor_revision c WHERE c.work_id=w.id AND c.revision=w.revision AND c.scholar_id=?");args.add(q.scholar());
-            if(!q.institution().isBlank()) {sql.append(" AND c.institution_id=?");args.add(q.institution());}sql.append(")");
+            if(!q.institution().isBlank()) {sql.append(" AND (c.institution_id=? OR EXISTS(SELECT 1 FROM contributor_affiliation_revision ca WHERE ca.work_id=c.work_id AND ca.revision=c.revision AND ca.position=c.position AND ca.institution_id=?))");args.add(q.institution());args.add(q.institution());}sql.append(")");
         } else if(!q.institution().isBlank()) {sql.append(" AND EXISTS(SELECT 1 FROM work_institution_revision i WHERE i.work_id=w.id AND i.revision=w.revision AND i.institution_id=?)");args.add(q.institution());}
         return new Filter(sql.toString(),args);
     }
@@ -88,6 +88,7 @@ public class CatalogService {
             var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
             for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
             var people=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON i.id=c.institution_id WHERE "+String.join(" OR ",pairs)+" ORDER BY c.position",peopleArgs.toArray());
+            attachAffiliationMatches(people);
             for(var row:rows) row.put("contributors",people.stream().filter(p->p.get("workId").equals(row.get("id"))&&p.get("revision").equals(row.get("contentRevision"))).toList());
         }
         var result=new LinkedHashMap<String,Object>();
@@ -109,12 +110,24 @@ public class CatalogService {
         row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
         row.put("revision",v);row.put("contentRevision",contentRevision);
         if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}
-        row.put("contributors",db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON c.institution_id=i.id WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision));
+        var contributors=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON c.institution_id=i.id WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision);attachAffiliationMatches(contributors);row.put("contributors",contributors);
         row.put("sources",db.rows("SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at FROM source_record s WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id",id,id,v,v));
         row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
         row.put("institutions",db.rows("SELECT i.id,i.name FROM work_institution_revision wi JOIN institution i ON i.id=wi.institution_id WHERE wi.work_id=? AND wi.revision=? ORDER BY i.id",id,contentRevision));
         if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));
         return row;
+    }
+    private void attachAffiliationMatches(List<Map<String,Object>> people) {
+        if(people.isEmpty()) return;
+        var versions=new LinkedHashMap<String,Map<String,Object>>();for(var person:people) versions.putIfAbsent(person.get("workId")+"/"+person.get("revision"),person);
+        var args=new ArrayList<Object>();var conditions=new ArrayList<String>();
+        for(var person:versions.values()) {conditions.add("(a.work_id=? AND a.revision=?)");args.add(person.get("workId"));args.add(person.get("revision"));}
+        var grouped=new HashMap<String,List<Map<String,Object>>>();
+        for(var row:db.rows("SELECT a.work_id,a.revision,a.position,a.source_text,a.institution_id,i.name AS institution_name FROM contributor_affiliation_revision a JOIN institution i ON i.id=a.institution_id WHERE "+String.join(" OR ",conditions)+" ORDER BY a.position,a.source_hash",args.toArray())) {
+            String key=row.get("workId")+"/"+row.get("revision")+"/"+row.get("position");
+            grouped.computeIfAbsent(key,k->new ArrayList<>()).add(Map.of("sourceText",row.get("sourceText"),"institutionId",row.get("institutionId"),"institutionName",row.get("institutionName")));
+        }
+        for(var person:people) person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));
     }
     public Map<String,Object> stats(Query q) {
         // Sort/page do not change aggregation; normalize cache keys to avoid duplicate work.

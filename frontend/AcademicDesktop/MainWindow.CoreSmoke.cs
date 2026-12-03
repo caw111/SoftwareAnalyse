@@ -325,6 +325,8 @@ public partial class MainWindow
             await CoreVerifyWorkMerge(owner, reviewer, admin, scholarId, suffix, output, screenshots); checks.Add("merge-native-compare-redirect-recollect-and-private-archives");
             await CoreVerifyPagination(output, screenshots); checks.Add("search-native-page-sizes-return-failure-and-login-cancel");
             await CoreVerifyInitialLogout(username, password, output, screenshots); checks.Add("search-native-initial-logout-loads-public-catalog");
+            await CoreVerifyMatchReviews(reviewer, admin, suffix, output, screenshots); checks.Add("match-native-source-candidates-adopt-keep-reject-and-multiple-affiliations");
+            await CoreVerifyAdminDashboard(reviewer, admin, output, screenshots); checks.Add("admin-native-todos-filter-imports-and-audit-pagination");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
