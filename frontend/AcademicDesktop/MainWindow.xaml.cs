@@ -141,7 +141,8 @@ public partial class MainWindow : Window
                 {
                     var descriptions = names.Select(name =>
                     {
-                        var mapping = mapped.FirstOrDefault(m => m.Text("sourceText") == name);
+                        string Key(string value) => string.Concat(value.Normalize(System.Text.NormalizationForm.FormKC).Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+                        var mapping = mapped.FirstOrDefault(m => Key(m.Text("sourceText")) == Key(name));
                         return mapping == null ? name + "（来源署名，未匹配规范机构）" : name + " → " + mapping.Text("institutionName") + "（" + mapping.Text("institutionId") + "）";
                     });
                     return string.Join("；", descriptions);
