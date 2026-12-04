@@ -12,7 +12,8 @@ public class PortalApplicationService {
     private final Db db;
     private final ImportService audit;
     private final ClaimHistory history;
-    PortalApplicationService(Db db,ImportService audit,ClaimHistory history) {this.db=db;this.audit=audit;this.history=history;}
+    private final InstitutionDirectoryService institutions;
+    PortalApplicationService(Db db,ImportService audit,ClaimHistory history,InstitutionDirectoryService institutions) {this.db=db;this.audit=audit;this.history=history;this.institutions=institutions;}
     public record Details(@NotBlank @Size(max=100) String name,@NotBlank @Size(max=80) String institutionId,
         @NotNull @Size(max=2000) String bio,@NotBlank @Size(max=2048) String sourceUrl,
         @NotNull @Size(max=80) String orcid,boolean simulated,@NotBlank @Size(max=8000) String evidence) {}
@@ -48,18 +49,23 @@ public class PortalApplicationService {
     }
     void validate(String id,String user) {
         requireUnbound(user);
-        db.one("SELECT a.claim_id FROM portal_application a JOIN claim c ON c.id=a.claim_id WHERE a.claim_id=? AND c.user_id=?",id,user);
+        var data=db.one("SELECT a.institution_id FROM portal_application a JOIN claim c ON c.id=a.claim_id WHERE a.claim_id=? AND c.user_id=?",id,user);
+        institutions.requireSelectable(data.get("institutionId").toString());
     }
     Map<String,Object> detail(String id) {
         var data=db.one("SELECT a.*,i.name AS institution_name FROM portal_application a JOIN institution i ON i.id=a.institution_id WHERE claim_id=?",id);
+        long revision=db.count("SELECT revision FROM catalog_release WHERE id=1");String canonical=institutions.canonical(data.get("institutionId").toString(),revision);var profile=institutions.profile(canonical,revision);
+        data.put("canonicalInstitutionId",canonical);data.put("institutionName",profile.get("name"));data.put("institutionState",profile.get("state"));
         data.put("candidates",db.rows("""
             SELECT s.id,s.name,s.institution_id,s.simulated,p.orcid,CASE WHEN b.user_id IS NULL THEN FALSE ELSE TRUE END AS claimed
             FROM scholar s LEFT JOIN scholar_profile p ON p.scholar_id=s.id LEFT JOIN portal_binding b ON b.scholar_id=s.id
-            WHERE s.simulated=? AND ((s.institution_id=? AND LOWER(s.name)=LOWER(?)) OR (?<>'' AND (p.orcid=? OR EXISTS(SELECT 1 FROM contributor c WHERE c.scholar_id=s.id AND c.orcid=?)))) ORDER BY s.id LIMIT 50
-            """,data.get("simulated"),data.get("institutionId"),data.get("name"),data.get("orcid"),data.get("orcid"),data.get("orcid")));
+            WHERE s.simulated=? AND ((
+            """+InstitutionSql.canonical("s.institution_id",revision)+"=? AND LOWER(s.name)=LOWER(?)) OR (?<>'' AND (p.orcid=? OR EXISTS(SELECT 1 FROM contributor c WHERE c.scholar_id=s.id AND c.orcid=?)))) ORDER BY s.id LIMIT 50",
+            data.get("simulated"),canonical,data.get("name"),data.get("orcid"),data.get("orcid"),data.get("orcid")));
         return data;
     }
     void approve(String id,String user,String resolution) {
+        long release=db.count("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
         validate(id,user);
         if(resolution==null || !(resolution.equals("CREATE")||resolution.startsWith("LINK:"))) throw ApiException.bad("请明确选择新建，或关联已有学者ID");
         db.one("SELECT id FROM portal_registry_lock WHERE id=1 FOR UPDATE");
@@ -72,10 +78,13 @@ public class PortalApplicationService {
             scholar="PORTAL-"+Db.id();
             db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,?,?,?,?)",scholar,data.get("name"),data.get("institutionId"),data.get("bio"),data.get("simulated"));
             db.update("INSERT INTO scholar_profile(scholar_id,orcid,source_url) VALUES(?,?,?)",scholar,orcid,data.get("sourceUrl"));
+            db.update("INSERT INTO scholar_directory_state VALUES(?,?)",scholar,release+1);
+            db.update("UPDATE catalog_release SET revision=? WHERE id=1",release+1);
         } else {
             scholar=resolution.substring(5);
             var existing=db.one("SELECT * FROM scholar WHERE id=? FOR UPDATE",scholar);
-            if(!Objects.equals(existing.get("institutionId"),data.get("institutionId"))||!existing.get("simulated").equals(data.get("simulated"))) throw ApiException.conflict("所选学者的机构或数据集不符，请要求申请人补充核对");
+            String existingInstitution=Objects.toString(existing.get("institutionId"),"");
+            if(existingInstitution.isBlank()||!institutions.current(existingInstitution).get("canonicalId").equals(institutions.current(data.get("institutionId").toString()).get("canonicalId"))||!existing.get("simulated").equals(data.get("simulated"))) throw ApiException.conflict("所选学者的机构或数据集不符，请要求申请人补充核对");
         }
         if(db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",scholar)>0) throw ApiException.conflict("目标门户已有管理人，请人工处理争议");
         db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",user,scholar);
@@ -93,7 +102,7 @@ public class PortalApplicationService {
             if(!Set.of("http","https").contains(Objects.toString(uri.getScheme(),"").toLowerCase(Locale.ROOT))||uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getPort()<-1||uri.getPort()>65535)
                 throw new IllegalArgumentException();
         } catch(IllegalArgumentException ex) {throw ApiException.bad("来源须为有效HTTP/HTTPS地址，不能包含登录凭据");}
-        db.one("SELECT id FROM institution WHERE id=?",input.institutionId());
+        institutions.requireSelectable(input.institutionId());
         return new Details(input.name().strip(),input.institutionId(),input.bio().strip(),input.sourceUrl().strip(),ProfileService.normalizeOrcid(input.orcid()),input.simulated(),input.evidence().strip());
     }
 }

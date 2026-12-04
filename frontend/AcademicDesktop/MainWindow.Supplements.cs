@@ -49,7 +49,9 @@ public partial class MainWindow
         var contributors = editor.TextField("来源贡献人（每行：姓名 | 学者ID，可空 | 发生时机构ID，可空；专利为发明人，项目为负责人，奖励为完成人）",
             work?["contributors"] is JsonArray people ? string.Join("\n", people.Items().Select(item => item.Text("name") + " | " + item.Text("scholarId") + " | " + item.Text("institutionId"))) : "", 12000, editable, true);
         var reference = await api.Get("api/reference");
-        var institutions = new ListBox { ItemsSource = reference["institutions"]!.Items().Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList(), DisplayMemberPath = "Name", SelectionMode = SelectionMode.Multiple, Height = 110, IsEnabled = editable };
+        var choices = reference["institutions"]!.Items().Where(item => item.Text("state", "ACTIVE") == "ACTIVE" && item.Text("canonicalId", item.Text("id")) == item.Text("id")).Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList();
+        if (work?["institutionIds"] is JsonArray originalIds) foreach (var original in originalIds.Items()) { string oldId = original.ToString(); if (choices.All(item => item.Id != oldId)) choices.Add(new ReferenceItem(oldId, oldId + "（原材料机构；已停用或归并，保存须明确改选）")); }
+        var institutions = new ListBox { ItemsSource = choices, DisplayMemberPath = "Name", SelectionMode = SelectionMode.Multiple, Height = 110, IsEnabled = editable };
         var chosen = work?["institutionIds"] is JsonArray ids ? ids.Select(item => item!.GetValue<string>()).ToHashSet() : [];
         foreach (var item in institutions.Items.OfType<ReferenceItem>()) if (chosen.Contains(item.Id)) institutions.SelectedItems.Add(item);
         editor.AddField("来源已确认的成果机构（可多选；项目依托单位、奖励完成单位与人员分开）", institutions);

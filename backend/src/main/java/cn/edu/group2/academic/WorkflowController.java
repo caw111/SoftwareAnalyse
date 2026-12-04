@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api")
 public class WorkflowController {
-    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;final IndexRequestService indexes;final AdminDashboardService dashboard;
-    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals,IndexRequestService indexes,AdminDashboardService dashboard) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;this.indexes=indexes;this.dashboard=dashboard;}
+    final AuthService auth;final ClaimService claims;final ImportService imports;final Db db;final ProfileService profiles;final InstitutionService institutions;final PortalApplicationService portals;final IndexRequestService indexes;final AdminDashboardService dashboard;final ScholarDirectoryService scholars;
+    WorkflowController(AuthService auth,ClaimService claims,ImportService imports,Db db,ProfileService profiles,InstitutionService institutions,PortalApplicationService portals,IndexRequestService indexes,AdminDashboardService dashboard,ScholarDirectoryService scholars) {this.auth=auth;this.claims=claims;this.imports=imports;this.db=db;this.profiles=profiles;this.institutions=institutions;this.portals=portals;this.indexes=indexes;this.dashboard=dashboard;this.scholars=scholars;}
     @PostMapping("/institution-applications") Object institutionApplication(HttpServletRequest r,@Valid @RequestBody InstitutionService.Details input) {
         return institutions.create(input,auth.require(r));
     }
@@ -69,6 +69,6 @@ public class WorkflowController {
         return institutions.createDirect(input.id(),input.name(),auth.require(r));
     }
     @PostMapping("/admin/scholars") Object scholar(HttpServletRequest r,@Valid @RequestBody Scholar input) {
-        auth.require(r).admin();db.update("INSERT INTO scholar VALUES(?,?,?,?,?)",input.id(),input.name(),input.institutionId(),input.bio(),input.simulated());return Map.of("id",input.id());
+        return scholars.create(input.id(),input.name(),input.institutionId(),input.bio(),input.simulated(),auth.require(r));
     }
 }

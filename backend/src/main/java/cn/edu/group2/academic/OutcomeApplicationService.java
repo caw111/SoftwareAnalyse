@@ -16,8 +16,9 @@ public class OutcomeApplicationService {
     private final ClaimHistory history;
     private final ObjectMapper json;
     private final Validator validator;
-    OutcomeApplicationService(Db db,ImportService imports,ClaimHistory history,ObjectMapper json,Validator validator) {
-        this.db=db;this.imports=imports;this.history=history;this.json=json;this.validator=validator;
+    private final InstitutionDirectoryService institutions;
+    OutcomeApplicationService(Db db,ImportService imports,ClaimHistory history,ObjectMapper json,Validator validator,InstitutionDirectoryService institutions) {
+        this.db=db;this.imports=imports;this.history=history;this.json=json;this.validator=validator;this.institutions=institutions;
     }
     public record Details(@NotNull @Valid ImportService.WorkInput work,@NotBlank @Size(max=8000) String evidence) {}
     public record Edit(@NotNull @Min(0) Integer version,@NotNull @Valid Details details) {}
@@ -122,10 +123,11 @@ public class OutcomeApplicationService {
         if(work.type().equals("AWARD") && work.contributors().isEmpty() && (strings(work,"awardeeInstitutions").isEmpty()||work.institutionIds().isEmpty())) throw ApiException.bad("单位获奖需正式公布的完成单位；不能用提名者代替");
         for(var person:work.contributors()) {
             if(!ImportService.blank(person.scholarId()) && db.count("SELECT COUNT(*) FROM scholar WHERE id=? AND simulated=?",person.scholarId(),work.simulated())!=1) throw ApiException.bad("人员ID不存在或与数据类型不符");
-            if(!ImportService.blank(person.institutionId())) db.one("SELECT id FROM institution WHERE id=?",person.institutionId());
+            if(!ImportService.blank(person.institutionId())) institutions.requireSelectable(person.institutionId());
+            for(var match:person.affiliationMatches()) institutions.requireSelectable(match.institutionId());
             if(!ImportService.blank(person.orcid())) ProfileService.normalizeOrcid(person.orcid());
         }
-        for(var institution:work.institutionIds()) db.one("SELECT id FROM institution WHERE id=?",institution);
+        for(var institution:work.institutionIds()) institutions.requireSelectable(institution);
         for(String date:List.of("applicationDate","startDate","endDate","legalStatusCheckedAt")) if(work.details().get(date) instanceof String value && !value.isBlank()) {
             try { java.time.LocalDate.parse(value); } catch(java.time.DateTimeException ex) {throw ApiException.bad("申请及计划起止日期须为真实YYYY-MM-DD");}
         }

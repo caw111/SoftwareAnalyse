@@ -13,9 +13,11 @@ public class CatalogService {
     private final SearchIndexService index;
     private final PaperAccessService papers;
     private final WorkIdentity identities;
+    private final ScholarDirectoryService scholars;
+    private final InstitutionDirectoryService institutionDirectory;
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;}
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;}
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
         Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,excludeRetracted,SearchCriteria.legacy(type,scholar,institution,field));}
@@ -60,6 +62,7 @@ public class CatalogService {
             sql.append("))");
         }
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
+        var selectedInstitutions=criteria.institutions().stream().map(id->institutionDirectory.canonical(id,q.revision())).distinct().toList();
         if(q.from()!=null) {sql.append(" AND w.year>=?");args.add(q.from());}
         if(q.to()!=null) {sql.append(" AND w.year<=?");args.add(q.to());}
         if(!criteria.fields().isEmpty()) {
@@ -77,12 +80,12 @@ public class CatalogService {
         if(!criteria.scholars().isEmpty()) {
             sql.append(" AND EXISTS(SELECT 1 FROM contributor_revision c WHERE c.work_id=w.id AND c.revision=w.revision");appendIn(sql,args,"c.scholar_id",criteria.scholars());
             if(!criteria.institutions().isEmpty()&&criteria.institutionScope().equals("same_contribution")) {
-                sql.append(" AND (c.institution_id IN (").append(marks(criteria.institutions())).append(") OR EXISTS(SELECT 1 FROM contributor_affiliation_revision ca WHERE ca.work_id=c.work_id AND ca.revision=c.revision AND ca.position=c.position AND ca.institution_id IN (").append(marks(criteria.institutions())).append(")))");args.addAll(criteria.institutions());args.addAll(criteria.institutions());
+                sql.append(" AND (").append(InstitutionSql.canonical("c.institution_id",q.revision())).append(" IN (").append(marks(selectedInstitutions)).append(") OR EXISTS(SELECT 1 FROM contributor_affiliation_revision ca WHERE ca.work_id=c.work_id AND ca.revision=c.revision AND ca.position=c.position AND ").append(InstitutionSql.canonical("ca.institution_id",q.revision())).append(" IN (").append(marks(selectedInstitutions)).append(")))");args.addAll(selectedInstitutions);args.addAll(selectedInstitutions);
             }
             sql.append(")");
         }
         if(!criteria.institutions().isEmpty()&&(criteria.scholars().isEmpty()||criteria.institutionScope().equals("any_contribution"))) {
-            sql.append(" AND EXISTS(SELECT 1 FROM work_institution_revision i WHERE i.work_id=w.id AND i.revision=w.revision");appendIn(sql,args,"i.institution_id",criteria.institutions());sql.append(")");
+            sql.append(" AND EXISTS(SELECT 1 FROM work_institution_revision i WHERE i.work_id=w.id AND i.revision=w.revision");appendIn(sql,args,InstitutionSql.canonical("i.institution_id",q.revision()),selectedInstitutions);sql.append(")");
         }
         if(!criteria.oa().isEmpty()) {sql.append(" AND w.type='PAPER'");appendIn(sql,args,"w.oa_status",criteria.oa());}
         appendProjection(sql,args,"venue",criteria.venues());appendProjection(sql,args,"publisher",criteria.publishers());
@@ -128,7 +131,7 @@ public class CatalogService {
             var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
             for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
             var people=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON i.id=c.institution_id WHERE "+String.join(" OR ",pairs)+" ORDER BY c.position",peopleArgs.toArray());
-            attachAffiliationMatches(people);
+            attachAffiliationMatches(people,q.revision());
             for(var row:rows) row.put("contributors",people.stream().filter(p->p.get("workId").equals(row.get("id"))&&p.get("revision").equals(row.get("contentRevision"))).toList());
         }
         var result=new LinkedHashMap<String,Object>();
@@ -163,14 +166,19 @@ public class CatalogService {
         row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
         row.put("revision",v);row.put("contentRevision",contentRevision);
         if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}
-        var contributors=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON c.institution_id=i.id WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision);attachAffiliationMatches(contributors);row.put("contributors",contributors);
+        var contributors=db.rows("SELECT c.* FROM contributor_revision c WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision);attachAffiliationMatches(contributors,v);row.put("contributors",contributors);
         row.put("sources",db.rows("SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at FROM source_record s WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id",id,id,v,v));
         row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
-        row.put("institutions",db.rows("SELECT i.id,i.name FROM work_institution_revision wi JOIN institution i ON i.id=wi.institution_id WHERE wi.work_id=? AND wi.revision=? ORDER BY i.id",id,contentRevision));
+        var institutions=new LinkedHashMap<String,Map<String,Object>>();
+        for(var source:db.rows("SELECT institution_id FROM work_institution_revision WHERE work_id=? AND revision=? ORDER BY institution_id",id,contentRevision)) {
+            String raw=source.get("institutionId").toString(),canonical=institutionDirectory.canonical(raw,v);var profile=institutions.computeIfAbsent(canonical,key->{var value=new LinkedHashMap<>(institutionDirectory.profile(key,v));value.put("sourceIds",new ArrayList<String>());return value;});
+            @SuppressWarnings("unchecked") var sourceIds=(List<String>)profile.get("sourceIds");sourceIds.add(raw);
+        }
+        row.put("institutions",new ArrayList<>(institutions.values()));
         if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));
         return row;
     }
-    private void attachAffiliationMatches(List<Map<String,Object>> people) {
+    private void attachAffiliationMatches(List<Map<String,Object>> people,long release) {
         if(people.isEmpty()) return;
         var versions=new LinkedHashMap<String,Map<String,Object>>();for(var person:people) versions.putIfAbsent(person.get("workId")+"/"+person.get("revision"),person);
         var args=new ArrayList<Object>();var conditions=new ArrayList<String>();
@@ -178,9 +186,12 @@ public class CatalogService {
         var grouped=new HashMap<String,List<Map<String,Object>>>();
         for(var row:db.rows("SELECT a.work_id,a.revision,a.position,a.source_text,a.institution_id,i.name AS institution_name FROM contributor_affiliation_revision a JOIN institution i ON i.id=a.institution_id WHERE "+String.join(" OR ",conditions)+" ORDER BY a.position,a.source_hash",args.toArray())) {
             String key=row.get("workId")+"/"+row.get("revision")+"/"+row.get("position");
-            grouped.computeIfAbsent(key,k->new ArrayList<>()).add(Map.of("sourceText",row.get("sourceText"),"institutionId",row.get("institutionId"),"institutionName",row.get("institutionName")));
+            var match=new LinkedHashMap<String,Object>();match.put("sourceText",row.get("sourceText"));match.put("institutionId",row.get("institutionId"));decorateInstitution(match,release);grouped.computeIfAbsent(key,k->new ArrayList<>()).add(match);
         }
-        for(var person:people) person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));
+        for(var person:people) {decorateInstitution(person,release);person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));}
+    }
+    private void decorateInstitution(Map<String,Object> row,long release) {
+        String raw=Objects.toString(row.get("institutionId"),"");if(raw.isBlank()) return;String canonical=institutionDirectory.canonical(raw,release);var profile=institutionDirectory.profile(canonical,release);row.put("institutionName",profile.get("name"));row.put("canonicalInstitutionId",canonical);row.put("institutionState",profile.get("state"));
     }
     public Map<String,Object> stats(Query q) {
         // Sort/page do not change aggregation; normalize cache keys to avoid duplicate work.
@@ -192,7 +203,8 @@ public class CatalogService {
     Map<String,Object> aggregate(Query q,Filter f) {
         var args=f.args().toArray();
         var metrics=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN w.type='PAPER' THEN 1 ELSE 0 END),0) AS papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.citation_count IS NOT NULL THEN 1 ELSE 0 END),0) AS citation_known,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='OPEN' THEN 1 ELSE 0 END),0) AS open_papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='UNKNOWN' THEN 1 ELSE 0 END),0) AS oa_unknown FROM work_revision w WHERE "+f.sql(),args);
-        var institutions=db.rows("SELECT i.id,i.name,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision JOIN institution i ON i.id=wi.institution_id WHERE "+f.sql()+" GROUP BY i.id,i.name ORDER BY count DESC,i.id LIMIT 100",args);
+        String canonical=InstitutionSql.canonical("wi.institution_id",q.revision());
+        var institutions=db.rows("SELECT "+canonical+" AS id,"+InstitutionSql.name(canonical,q.revision())+" AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision WHERE "+f.sql()+" GROUP BY 1,2 ORDER BY count DESC,id LIMIT 100",args);
         long previous=-1;int rank=0,position=0;
         for(var item:institutions) {position++;long count=((Number)item.get("count")).longValue();if(count!=previous)rank=position;previous=count;item.put("rank",rank);}
         var result=new LinkedHashMap<String,Object>();
@@ -220,20 +232,19 @@ public class CatalogService {
         return result;
     }
     public Object scholars(String q,String dataset) {
-        if(q.length()>80||!Set.of("real","demo").contains(dataset)) throw ApiException.bad("查询参数不合法");
-        return db.rows("SELECT s.*,i.name AS institution_name,CASE WHEN p.user_id IS NULL THEN FALSE ELSE TRUE END AS claimed FROM scholar s LEFT JOIN institution i ON i.id=s.institution_id LEFT JOIN portal_binding p ON p.scholar_id=s.id WHERE s.simulated=? AND (LOWER(s.name) LIKE ? OR s.id=?) ORDER BY s.id LIMIT 100",dataset.equals("demo"),"%"+q.toLowerCase(Locale.ROOT).replace("%","").replace("_","")+"%",q);
+        return scholars(q,dataset,"","","profile",true,null,20,null);
     }
     public Object scholarsPage(String q,String dataset,int page,int size) {
-        if(q.length()>80||!Set.of("real","demo").contains(dataset)||page<0||size<1||size>100||(long)page*size>=10000) throw ApiException.bad("人物检索或分页参数无效");
-        String filter=" FROM scholar s LEFT JOIN institution i ON i.id=s.institution_id LEFT JOIN portal_binding p ON p.scholar_id=s.id WHERE s.simulated=? AND (LOWER(s.name) LIKE ? ESCAPE '!' OR s.id=?)";
-        String needle=q.strip().toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_");var args=new Object[]{dataset.equals("demo"),"%"+needle+"%",q.strip()};
-        var paged=new ArrayList<Object>(Arrays.asList(args));paged.add(size);paged.add((long)page*size);
-        return Map.of("items",db.rows("SELECT s.*,i.name AS institution_name,CASE WHEN p.user_id IS NULL THEN FALSE ELSE TRUE END AS claimed"+filter+" ORDER BY s.name,s.id LIMIT ? OFFSET ?",paged.toArray()),"total",db.count("SELECT COUNT(*)"+filter,args),"page",page,"size",size);
+        return scholars(q,dataset,"","","profile",true,page,size,null);
     }
+    public Object scholars(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long revision) {return scholars.search(q,dataset,institution,field,fieldScope,descendants,page,size,revision);}
     public Object referenceData() {return referenceData(null);}
     public Object referenceData(Long revision) {
         long latest=db.count("SELECT revision FROM catalog_release WHERE id=1"),version=revision==null?latest:revision;
         if(version<0||version>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定目录版本不存在");
-        return Map.of("institutions",db.rows("SELECT * FROM institution ORDER BY id"),"fields",db.rows("SELECT DISTINCT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) ORDER BY f.field_name",version,version,version),"revision",version);
+        var institutions=new ArrayList<Object>();
+        for(var row:db.rows("SELECT i.id FROM institution i LEFT JOIN institution_state s ON s.institution_id=i.id WHERE COALESCE(s.created_revision,0)<=? ORDER BY i.id",version)) {String id=row.get("id").toString();if(id.equals(institutionDirectory.canonical(id,version))) institutions.add(institutionDirectory.profile(id,version));}
+        var fields=db.rows("SELECT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) UNION SELECT sf.field_name AS name FROM scholar_field_revision sf WHERE sf.revision=(SELECT MAX(fs.revision) FROM scholar_field_set fs WHERE fs.scholar_id=sf.scholar_id AND fs.revision<=?) ORDER BY name",version,version,version,version);
+        return Map.of("institutions",institutions,"fields",fields,"revision",version);
     }
 }

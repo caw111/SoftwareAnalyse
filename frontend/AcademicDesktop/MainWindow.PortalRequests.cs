@@ -21,7 +21,10 @@ public partial class MainWindow
         var editor = new RequestEditor(this, "申请新建学者门户", "仅在未找到本人门户时申请。审核员将核对来源、同名候选和机构，明确新建或关联已有学者；通过后不自动确认候选成果。\n" + (claim == null ? "" : Labels.State(claim.Text("state")) + " · " + claim.Text("reason") + "\n门户ID：" + data?.Text("approvedScholarId", "待审核")), editable);
         var name = editor.TextField("姓名 *", data?.Text("name") ?? account!.Text("displayName"), 100, editable);
         var reference = await api.Get("api/reference");
-        var institution = new ComboBox { ItemsSource = reference["institutions"]!.Items().Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList(), DisplayMemberPath = "Name", SelectedValuePath = "Id", IsEnabled = editable };
+        var choices = reference["institutions"]!.Items().Where(item => item.Text("state", "ACTIVE") == "ACTIVE" && item.Text("canonicalId", item.Text("id")) == item.Text("id")).Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList();
+        string originalInstitution = data?.Text("institutionId") ?? "";
+        if (originalInstitution.Length > 0 && choices.All(item => item.Id != originalInstitution)) choices.Add(new ReferenceItem(originalInstitution, originalInstitution + "（原材料机构；已停用或归并，保存须明确改选）"));
+        var institution = new ComboBox { ItemsSource = choices, DisplayMemberPath = "Name", SelectedValuePath = "Id", IsEnabled = editable };
         institution.SelectedValue = data?.Text("institutionId") ?? SelectedId(CertificationInstitution);
         if (institution.SelectedIndex < 0 && institution.Items.Count > 0) institution.SelectedIndex = 0;
         editor.AddField("机构 *", institution);

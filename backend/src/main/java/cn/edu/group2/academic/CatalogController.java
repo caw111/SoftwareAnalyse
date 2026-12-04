@@ -18,6 +18,9 @@ public class CatalogController {
         return request.getRequestURI().endsWith("statistics")?catalog.stats(query):catalog.search(query);
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}
-    @GetMapping("/scholars") Object scholars(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size) {return page==null?catalog.scholars(q,dataset):catalog.scholarsPage(q,dataset,page,size);}
+    @GetMapping("/scholars") Object scholars(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,
+        @RequestParam(defaultValue="") String institution,@RequestParam(defaultValue="") String field,@RequestParam(defaultValue="profile") String fieldScope,@RequestParam(defaultValue="true") boolean includeDescendants,@RequestParam(required=false) Long revision) {
+        return catalog.scholars(q,dataset,institution,field,fieldScope,includeDescendants,page,size,revision);
+    }
     @GetMapping("/reference") Object reference(@RequestParam(required=false) Long revision) {return catalog.referenceData(revision);}
 }

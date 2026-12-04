@@ -187,7 +187,7 @@ public class ClaimService {
             case "INDEX" -> indexes.approve(target,actor);
             case "SUPPLEMENT" -> supplements.approve(target,actor,resolution);
             case "PORTAL_NEW" -> portals.approve(target,user,resolution);
-            case "INSTITUTION" -> institutions.approve(target);
+            case "INSTITUTION" -> institutions.approve(target,actor,resolution,reason);
             case "IDENTITY" -> db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",user);
             case "PORTAL" -> {
                 db.one("SELECT id FROM scholar WHERE id=? FOR UPDATE",target);

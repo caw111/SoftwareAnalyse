@@ -14,11 +14,12 @@ import tools.jackson.databind.ObjectMapper;
 public class AuthService {
     private final Db db;
     private final ObjectMapper json;
+    private final InstitutionDirectoryService institutions;
     private final Pbkdf2PasswordEncoder encoder = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private final Semaphore passwordSlots = new Semaphore(2);
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
-    public AuthService(Db db,ObjectMapper json) { this.db=db; this.json=json; dummyHash=encoder.encode("unused-timing-equalizer"); }
+    public AuthService(Db db,ObjectMapper json,InstitutionDirectoryService institutions) { this.db=db; this.json=json;this.institutions=institutions; dummyHash=encoder.encode("unused-timing-equalizer"); }
     record Actor(String id,String username,String displayName,String role) {
         void admin() { if (!role.equals("ADMIN")) throw ApiException.forbidden(); }
         void researcher() { if (!role.equals("RESEARCHER")) throw ApiException.forbidden(); }
@@ -40,6 +41,7 @@ public class AuthService {
             WHERE u.id=?
             """,actor.id()));
         value.put("websites",json.readTree(value.remove("websitesJson").toString()));
+        String raw=Objects.toString(value.get("institutionId"),"");if(!raw.isBlank()) {long revision=db.count("SELECT revision FROM catalog_release WHERE id=1");String canonical=institutions.canonical(raw,revision);var institution=institutions.profile(canonical,revision);value.put("rawInstitutionId",raw);value.put("institutionId",canonical);value.put("canonicalInstitutionId",canonical);value.put("institutionName",institution.get("name"));value.put("institutionState",institution.get("state"));}
         return value;
     }
     @Transactional

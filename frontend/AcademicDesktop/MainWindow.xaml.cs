@@ -88,7 +88,7 @@ public partial class MainWindow : Window
         institutions.AddRange(reference["institutions"]!.Items().Select(i => new ReferenceItem(i.Text("id"), i.Text("name"))));
         if (previousInstitution?.Id is { Length: > 0 } && !institutions.Any(i => i.Id == previousInstitution.Id)) institutions.Add(previousInstitution);
         InstitutionFilter.ItemsSource = institutions; InstitutionFilter.SelectedValue = institutions.Any(i => i.Id == institution) ? institution : "";
-        CertificationInstitution.ItemsSource = institutions.Skip(1).ToList();
+        CertificationInstitution.ItemsSource = reference["institutions"]!.Items().Where(i => i.Text("state", "ACTIVE") == "ACTIVE" && i.Text("canonicalId", i.Text("id")) == i.Text("id")).Select(i => new ReferenceItem(i.Text("id"), i.Text("name"))).ToList();
         var fields = new List<ReferenceItem> { new("", "全部领域") };
         fields.AddRange(reference["fields"]!.Items().Select(f => new ReferenceItem(f.Text("name"), f.Text("name"))));
         if (previousField?.Id is { Length: > 0 } && !fields.Any(f => f.Id == previousField.Id)) fields.Add(previousField);
@@ -201,16 +201,10 @@ public partial class MainWindow : Window
         displayedWorkId = id; WorkDetailScroll.UpdateLayout(); WorkDetailScroll.ScrollToVerticalOffset(detailOffset);
     }
     private void AddDetail(string label, string value) { DetailPanel.Children.Add(Text(label, 11, true, "#748A94")); DetailPanel.Children.Add(Text(value, 12)); }
-    private async Task LoadScholars()
-    {
-        var list = await api.Get("api/scholars?dataset=" + DataScope + "&q=" + Uri.EscapeDataString(ScholarSearch.Text));
-        ScholarsGrid.ItemsSource = list.Items().Select(s => new ScholarVm(s)).ToList();
-        if (ScholarsGrid.Items.Count > 0) ScholarsGrid.SelectedIndex = 0;
-        else { ScholarName.Text = "未找到学者"; ScholarBio.Text = "请尝试其他姓名或切换数据范围。"; }
-    }
-    private async void LoadScholarsClick(object sender, RoutedEventArgs e) => await Run(LoadScholars);
-    private void ScholarSelected(object sender, SelectionChangedEventArgs e)
-    { if (ScholarsGrid.SelectedItem is ScholarVm s) { ScholarName.Text = s.Name + " · " + s.Id; ScholarBio.Text = s.InstitutionName + "\n\n" + s.Data.Text("bio") + "\n\n" + s.ClaimLabel; } }
+    private Task LoadScholars() => LoadScholarDirectory(false);
+    private async void LoadScholarsClick(object sender, RoutedEventArgs e) => await Run(() => LoadScholarDirectory(true));
+    private async void ScholarSelected(object sender, SelectionChangedEventArgs e)
+    { if (ScholarsGrid.SelectedItem is ScholarVm scholar) await ShowScholarDirectorySelection(scholar); }
     private async void ScholarWorks(object sender, RoutedEventArgs e)
     {
         if (ScholarsGrid.SelectedItem is not ScholarVm s) return;
@@ -331,7 +325,7 @@ public partial class MainWindow : Window
         await LoadAdminDashboard();
         ReviewGrid.ItemsSource = response["items"]!.Items().Select(c => new ClaimVm(c)).ToList();
         UpdatePager(response, ReviewPageInfo, ReviewPrevious, ReviewNext);
-        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
+        ReviewEvidence.Clear(); ReviewReason.Clear(); ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewInstitutionDistinct.IsChecked = false; ReviewInstitutionDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
     }
     private async void RefreshAdmin(object sender, RoutedEventArgs e) => await Run(LoadPage);
     private async void ReviewSelected(object sender, SelectionChangedEventArgs e)
@@ -342,6 +336,7 @@ public partial class MainWindow : Window
             var data = await api.Get("api/claims/" + claim.Id);
             ReviewPortalResolution.Visibility = data.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
             ReviewSupplementDistinct.Visibility = data.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false;
+            ReviewInstitutionDistinct.Visibility = data.Text("kind") == "INSTITUTION" ? Visibility.Visible : Visibility.Collapsed; ReviewInstitutionDistinct.IsChecked = false;
             ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = data.Text("kind") == "INDEX" ? Visibility.Visible : Visibility.Collapsed;
             ReviewEvidence.Text = $"申请 ID：{data.Text("id")}\n提交：{DisplayTime(data, "createdAt")} · 更新：{DisplayTime(data, "updatedAt")}\n当前审核人：{data.Text("reviewerId", "未领取")} · 占用到期：{DisplayTime(data, "leaseUntil")}\n\n" + InstitutionSummary(data) + PortalSummary(data) + SupplementSummary(data) + IndexRequestSummary(data) + CorrectionSummary(data) + data.Text("evidence") + "\n\n处理历史：\n" + string.Join("\n", data["history"]!.Items().Select(h => $"{Labels.State(h.Text("beforeState"))} → {Labels.State(h.Text("afterState"))} · {h.Text("reason")}"));
         });
@@ -358,12 +353,14 @@ public partial class MainWindow : Window
             resolution = target == "新建" ? "CREATE" : "LINK:" + target;
         }
         if (claim.Data.Text("kind") == "SUPPLEMENT" && action == "APPROVE" && ReviewSupplementDistinct.IsChecked == true) resolution = "DISTINCT";
+        if (claim.Data.Text("kind") == "INSTITUTION" && action == "APPROVE" && ReviewInstitutionDistinct.IsChecked == true) resolution = "DISTINCT";
         var updated = await api.Post($"api/claims/{claim.Id}/actions", new { version = claim.Version, action, reason = ReviewReason.Text, evidence = (string?)null, resolution });
         await LoadAdmin();
         ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ClaimVm>().FirstOrDefault(c => c.Id == claim.Id);
         var detail = await api.Get("api/claims/" + claim.Id);
         ReviewPortalResolution.Visibility = detail.Text("kind") == "PORTAL_NEW" ? Visibility.Visible : Visibility.Collapsed;
         ReviewSupplementDistinct.Visibility = detail.Text("kind") == "SUPPLEMENT" ? Visibility.Visible : Visibility.Collapsed;
+        ReviewInstitutionDistinct.Visibility = detail.Text("kind") == "INSTITUTION" ? Visibility.Visible : Visibility.Collapsed;
         ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = detail.Text("kind") == "INDEX" ? Visibility.Visible : Visibility.Collapsed;
         ReviewEvidence.Text = InstitutionSummary(detail) + PortalSummary(detail) + SupplementSummary(detail) + IndexRequestSummary(detail) + CorrectionSummary(detail) + detail.Text("evidence") + "\n\n" + Labels.State(updated.Text("state")) + " · " + updated.Text("reason");
         ShowMessage("操作完成：" + Labels.State(updated.Text("state")));
