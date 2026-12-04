@@ -1,0 +1,250 @@
+package cn.edu.group2.academic;
+
+import java.time.Duration;
+import java.util.*;
+import com.github.benmanes.caffeine.cache.*;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+public class CatalogService {
+    private final Db db;
+    private final ObjectMapper json;
+    private final SearchIndexService index;
+    private final PaperAccessService papers;
+    private final WorkIdentity identities;
+    private final ScholarDirectoryService scholars;
+    private final InstitutionDirectoryService institutionDirectory;
+    private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;}
+    public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
+                        String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
+        Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,excludeRetracted,SearchCriteria.legacy(type,scholar,institution,field));}
+        Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,false);}
+        Query withoutRetracted(boolean exclude) {return new Query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,exclude,criteria);}
+    }
+    Query query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
+        q=q==null?"":q.strip().toLowerCase(Locale.ROOT);
+        if(q.length()>500||page<0||size<1||size>100||(long)page*size>10000) throw ApiException.bad("关键词最多 500 字，分页最多 100 条，深度不超过 10,000 条");
+        if(!Set.of("","PAPER","PATENT","PROJECT","AWARD").contains(type)||!Set.of("real","demo").contains(dataset)||!Set.of("relevance","year","year_asc","citations","title").contains(sort)) throw ApiException.bad("类型、数据集或排序不受支持");
+        SearchTerms.query(q);
+        if((from!=null&&(from<1000||from>2200))||(to!=null&&(to<1000||to>2200))||(from!=null&&to!=null&&from>to)) throw ApiException.bad("年份范围不合法");
+        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");
+        long version=revision==null?latest:revision;
+        if(version<0||version>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定数据版本不存在，请重新检索");
+        return new Query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,version);
+    }
+    Query query(String q,SearchCriteria criteria,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
+        var base=query(q,"","","","",from,to,dataset,sort,page,size,revision);
+        return new Query(base.q(),single(criteria.types()),single(criteria.scholars()),single(criteria.institutions()),single(criteria.fields()),from,to,dataset,sort,page,size,base.revision(),false,criteria);
+    }
+    Query requestQuery(org.springframework.util.MultiValueMap<String,String> parameters) {
+        return query(SearchCriteria.scalar(parameters,"q",""),SearchCriteria.from(parameters),SearchCriteria.integer(parameters,"from",null),SearchCriteria.integer(parameters,"to",null),SearchCriteria.scalar(parameters,"dataset","real"),SearchCriteria.scalar(parameters,"sort","relevance"),SearchCriteria.integer(parameters,"page",0),SearchCriteria.integer(parameters,"size",10),SearchCriteria.revision(parameters)).withoutRetracted(SearchCriteria.bool(parameters,"excludeRetracted",false));
+    }
+    private static String single(List<String> values) {return values.size()==1?values.getFirst():"";}
+    record Filter(String sql,List<Object> args) {}
+    static String exactKey(String query) {return query.replaceFirst("^(https?://(dx\\.)?doi\\.org/|doi:\\s*)","");}
+    Filter filter(Query q) {
+        StringBuilder sql=new StringBuilder("w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state<>'DELETED'");
+        List<Object> args=new ArrayList<>(List.of(q.revision(),q.revision(),q.dataset().equals("demo")));
+        sql.append(" AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?)");args.add(q.revision());
+        if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
+        if(!q.q().isBlank()) {
+            String exact=exactKey(q.q());
+            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) OR (");args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
+            var terms=SearchTerms.query(q.q());
+            if(terms.isEmpty()) sql.append("1=0");
+            for(int i=0;i<terms.size();i++) {
+                if(i>0) sql.append(" AND ");
+                sql.append("EXISTS(SELECT 1 FROM search_term st WHERE st.work_id=w.id AND st.revision=w.revision AND st.term=?)");args.add(terms.get(i));
+            }
+            sql.append("))");
+        }
+        var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
+        var selectedInstitutions=criteria.institutions().stream().map(id->institutionDirectory.canonical(id,q.revision())).distinct().toList();
+        if(q.from()!=null) {sql.append(" AND w.year>=?");args.add(q.from());}
+        if(q.to()!=null) {sql.append(" AND w.year<=?");args.add(q.to());}
+        if(!criteria.fields().isEmpty()) {
+            var named=criteria.fields().stream().filter(field->!field.equals(FieldTaxonomyService.UNCLASSIFIED)).toList();
+            sql.append(" AND (");boolean unclassified=criteria.fields().contains(FieldTaxonomyService.UNCLASSIFIED);
+            if(unclassified) sql.append("NOT EXISTS(SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision)");
+            if(!named.isEmpty()) {
+                if(unclassified) sql.append(" OR ");
+                sql.append("EXISTS(SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision AND (f.field_name IN (").append(marks(named)).append(")");args.addAll(named);
+                if(criteria.includeDescendants()) {sql.append(" OR EXISTS(SELECT 1 FROM field_taxonomy_closure tc WHERE tc.revision=(SELECT MAX(tr.revision) FROM field_taxonomy_release tr WHERE tr.revision<=?) AND tc.descendant=f.field_name AND tc.ancestor IN (").append(marks(named)).append("))");args.add(q.revision());args.addAll(named);}
+                sql.append("))");
+            }
+            sql.append(")");
+        }
+        if(!criteria.scholars().isEmpty()) {
+            sql.append(" AND EXISTS(SELECT 1 FROM contributor_revision c WHERE c.work_id=w.id AND c.revision=w.revision");appendIn(sql,args,"c.scholar_id",criteria.scholars());
+            if(!criteria.institutions().isEmpty()&&criteria.institutionScope().equals("same_contribution")) {
+                sql.append(" AND (").append(InstitutionSql.canonical("c.institution_id",q.revision())).append(" IN (").append(marks(selectedInstitutions)).append(") OR EXISTS(SELECT 1 FROM contributor_affiliation_revision ca WHERE ca.work_id=c.work_id AND ca.revision=c.revision AND ca.position=c.position AND ").append(InstitutionSql.canonical("ca.institution_id",q.revision())).append(" IN (").append(marks(selectedInstitutions)).append(")))");args.addAll(selectedInstitutions);args.addAll(selectedInstitutions);
+            }
+            sql.append(")");
+        }
+        if(!criteria.institutions().isEmpty()&&(criteria.scholars().isEmpty()||criteria.institutionScope().equals("any_contribution"))) {
+            sql.append(" AND EXISTS(SELECT 1 FROM work_institution_revision i WHERE i.work_id=w.id AND i.revision=w.revision");appendIn(sql,args,InstitutionSql.canonical("i.institution_id",q.revision()),selectedInstitutions);sql.append(")");
+        }
+        if(!criteria.oa().isEmpty()) {sql.append(" AND w.type='PAPER'");appendIn(sql,args,"w.oa_status",criteria.oa());}
+        appendProjection(sql,args,"venue",criteria.venues());appendProjection(sql,args,"publisher",criteria.publishers());
+        for(var entry:criteria.attributes().entrySet()) appendProjection(sql,args,entry.getKey(),entry.getValue());
+        return new Filter(sql.toString(),args);
+    }
+    private static String marks(Collection<?> values) {return String.join(",",Collections.nCopies(values.size(),"?"));}
+    private static void appendIn(StringBuilder sql,List<Object> args,String column,List<String> values) {if(values.isEmpty()) return;sql.append(" AND ").append(column).append(" IN (").append(marks(values)).append(")");args.addAll(values);}
+    private static void appendProjection(StringBuilder sql,List<Object> args,String field,List<String> terms) {
+        if(terms.isEmpty()) return;
+        sql.append(" AND EXISTS(SELECT 1 FROM work_search_value sv WHERE sv.work_id=w.id AND sv.revision=w.revision AND sv.field_name=? AND (");args.add(field);
+        for(int i=0;i<terms.size();i++) {if(i>0) sql.append(" OR ");sql.append("sv.value_key LIKE ? ESCAPE '!'");String term=AdvancedSearchIndex.key(terms.get(i));args.add("%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%");}
+        sql.append("))");
+    }
+    public Map<String,Object> search(Query q) {return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
+    private Map<String,Object> loadSearch(Query q) {
+        return searchCatalog(q,filter(q));
+    }
+    Map<String,Object> search(Query q,Filter f) {return withCurrentConflicts(q,searchCatalog(q,f));}
+    private Map<String,Object> searchCatalog(Query q,Filter f) {
+        long total=db.count("SELECT COUNT(*) FROM work_revision w WHERE "+f.sql(),f.args().toArray());
+        var terms=SearchTerms.query(q.q());
+        boolean ranked=!terms.isEmpty();
+        String prefix="",join="",score="0.0",exact="0";
+        var args=new ArrayList<Object>();
+        if(ranked) {
+            var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms);
+            prefix=ranking.sql();args.addAll(ranking.args());
+            join=" LEFT JOIN relevance r ON r.work_id=w.id AND r.revision=w.revision ";score="COALESCE(r.score,0.0)";
+        }
+        if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));args.add(q.revision());args.add(exactKey(q.q()));}
+        String order=switch(q.sort()) {
+            case "citations" -> "w.citation_count DESC NULLS LAST,w.year DESC NULLS LAST,w.id";
+            case "title" -> "w.title,w.id";
+            case "year" -> "w.year DESC NULLS LAST,w.date_value DESC NULLS LAST,relevance_score DESC,w.id";
+            case "year_asc" -> "w.year ASC NULLS LAST,w.date_value ASC NULLS LAST,relevance_score DESC,w.id";
+            default -> ranked?"exact_match DESC,relevance_score DESC,w.year DESC NULLS LAST,w.id":"w.created_at DESC,w.id";
+        };
+        args.addAll(f.args());args.add(q.size());args.add((long)q.page()*q.size());
+        var rows=db.rows(prefix+"SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w "+join+" WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
+        for(var row:rows) {String abstractText=Objects.toString(row.remove("abstractText"),"");row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));}
+        if(!rows.isEmpty()) {
+            var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
+            for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
+            var people=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON i.id=c.institution_id WHERE "+String.join(" OR ",pairs)+" ORDER BY c.position",peopleArgs.toArray());
+            attachAffiliationMatches(people,q.revision());
+            for(var row:rows) row.put("contributors",people.stream().filter(p->p.get("workId").equals(row.get("id"))&&p.get("revision").equals(row.get("contentRevision"))).toList());
+        }
+        var result=new LinkedHashMap<String,Object>();
+        result.put("items",rows);result.put("total",total);result.put("page",q.page());result.put("size",q.size());result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("filters",q);
+        result.put("effectiveFilters",q.criteria());
+        result.put("facets",db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray()));
+        result.put("ranking",Map.of("algorithm",SearchIndexService.RULE_VERSION,"tokenizer",SearchTerms.VERSION,"k1",1.2,"b",0.75,"weightsStatus","baseline-needs-server-evaluation","exactIdentifierFirst",true));
+        result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()?"最新收录：原始created_at降序，修订不改变收录时间；并列按独立ID":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
+        result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));
+        return result;
+    }
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> withCurrentConflicts(Query query,Map<String,Object> cached) {
+        var rows=(List<Map<String,Object>>)cached.get("items");var flagged=new HashSet<String>();
+        if(!rows.isEmpty()) {
+            var args=new ArrayList<Object>(rows.stream().map(row->row.get("id")).toList());args.add(query.revision());
+            for(var row:db.rows("SELECT DISTINCT work_id FROM metadata_conflict WHERE state='OPEN' AND work_id IN ("+marks(rows)+") AND COALESCE(observed_work_revision,base_revision)<=?",args.toArray())) flagged.add(row.get("workId").toString());
+        }
+        var result=new LinkedHashMap<>(cached);result.put("items",rows.stream().map(row->{var copy=new LinkedHashMap<>(row);copy.put("hasConflict",flagged.contains(row.get("id").toString()));return copy;}).toList());
+        result.put("conflictAsOf",Db.now());result.put("conflictNotes","冲突提示为当前待复核状态，题录、排序和分类按目录版本读取");return result;
+    }
+    public Map<String,Object> detail(String id,Long revision) {
+        String requestedId=id;
+        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");
+        long v=revision==null?latest:revision;
+        if(v<0||v>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","数据版本不存在");
+        id=identities.resolve(id,v);
+        var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,v,v);
+        if(row.get("lifecycleState").equals("DELETED")) throw new ApiException(410,"WORK_REMOVED","该成果已软删除；可重新检索或查看此前目录版本");
+        long contentRevision=((Number)row.get("revision")).longValue();
+        row.remove("canonicalKey");row.remove("searchText");row.remove("validTo");
+        row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
+        row.put("revision",v);row.put("contentRevision",contentRevision);
+        if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}
+        var contributors=db.rows("SELECT c.* FROM contributor_revision c WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision);attachAffiliationMatches(contributors,v);row.put("contributors",contributors);
+        row.put("sources",db.rows("SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at FROM source_record s WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id",id,id,v,v));
+        row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
+        var institutions=new LinkedHashMap<String,Map<String,Object>>();
+        for(var source:db.rows("SELECT institution_id FROM work_institution_revision WHERE work_id=? AND revision=? ORDER BY institution_id",id,contentRevision)) {
+            String raw=source.get("institutionId").toString(),canonical=institutionDirectory.canonical(raw,v);var profile=institutions.computeIfAbsent(canonical,key->{var value=new LinkedHashMap<>(institutionDirectory.profile(key,v));value.put("sourceIds",new ArrayList<String>());return value;});
+            @SuppressWarnings("unchecked") var sourceIds=(List<String>)profile.get("sourceIds");sourceIds.add(raw);
+        }
+        row.put("institutions",new ArrayList<>(institutions.values()));
+        if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));
+        return row;
+    }
+    private void attachAffiliationMatches(List<Map<String,Object>> people,long release) {
+        if(people.isEmpty()) return;
+        var versions=new LinkedHashMap<String,Map<String,Object>>();for(var person:people) versions.putIfAbsent(person.get("workId")+"/"+person.get("revision"),person);
+        var args=new ArrayList<Object>();var conditions=new ArrayList<String>();
+        for(var person:versions.values()) {conditions.add("(a.work_id=? AND a.revision=?)");args.add(person.get("workId"));args.add(person.get("revision"));}
+        var grouped=new HashMap<String,List<Map<String,Object>>>();
+        for(var row:db.rows("SELECT a.work_id,a.revision,a.position,a.source_text,a.institution_id,i.name AS institution_name FROM contributor_affiliation_revision a JOIN institution i ON i.id=a.institution_id WHERE "+String.join(" OR ",conditions)+" ORDER BY a.position,a.source_hash",args.toArray())) {
+            String key=row.get("workId")+"/"+row.get("revision")+"/"+row.get("position");
+            var match=new LinkedHashMap<String,Object>();match.put("sourceText",row.get("sourceText"));match.put("institutionId",row.get("institutionId"));decorateInstitution(match,release);grouped.computeIfAbsent(key,k->new ArrayList<>()).add(match);
+        }
+        for(var person:people) {decorateInstitution(person,release);person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));}
+    }
+    private void decorateInstitution(Map<String,Object> row,long release) {
+        String raw=Objects.toString(row.get("institutionId"),"");if(raw.isBlank()) return;String canonical=institutionDirectory.canonical(raw,release);var profile=institutionDirectory.profile(canonical,release);row.put("institutionName",profile.get("name"));row.put("canonicalInstitutionId",canonical);row.put("institutionState",profile.get("state"));
+    }
+    public Map<String,Object> stats(Query q) {
+        // Sort/page do not change aggregation; normalize cache keys to avoid duplicate work.
+        return statsCache.get(new Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),"relevance",0,20,q.revision(),q.excludeRetracted(),q.criteria()),this::loadStats);
+    }
+    private Map<String,Object> loadStats(Query q) {
+        return aggregate(q,filter(q));
+    }
+    Map<String,Object> aggregate(Query q,Filter f) {
+        var args=f.args().toArray();
+        var metrics=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN w.type='PAPER' THEN 1 ELSE 0 END),0) AS papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.citation_count IS NOT NULL THEN 1 ELSE 0 END),0) AS citation_known,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='OPEN' THEN 1 ELSE 0 END),0) AS open_papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='UNKNOWN' THEN 1 ELSE 0 END),0) AS oa_unknown FROM work_revision w WHERE "+f.sql(),args);
+        String canonical=InstitutionSql.canonical("wi.institution_id",q.revision());
+        var institutions=db.rows("SELECT "+canonical+" AS id,"+InstitutionSql.name(canonical,q.revision())+" AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision WHERE "+f.sql()+" GROUP BY 1,2 ORDER BY count DESC,id LIMIT 100",args);
+        long previous=-1;int rank=0,position=0;
+        for(var item:institutions) {position++;long count=((Number)item.get("count")).longValue();if(count!=previous)rank=position;previous=count;item.put("rank",rank);}
+        var result=new LinkedHashMap<String,Object>();
+        result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("generatedAt",Db.now());result.put("metrics",metrics);
+        result.put("types",db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",args));
+        result.put("years",db.rows("SELECT w.year,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.year ORDER BY w.year NULLS LAST",args));
+        result.put("fields",db.rows("SELECT COALESCE(f.field_name,'未分类') AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w LEFT JOIN work_field_revision f ON f.work_id=w.id AND f.revision=w.revision WHERE "+f.sql()+" GROUP BY f.field_name ORDER BY count DESC,name LIMIT 50",args));
+        result.put("institutions",institutions);
+        result.put("citations",db.rows("SELECT w.citation_source AS source,SUM(w.citation_count) AS count,COUNT(*) AS covered FROM work_revision w WHERE "+f.sql()+" AND w.type='PAPER' AND w.citation_count IS NOT NULL GROUP BY w.citation_source",args));
+        var hotspots=db.rows("SELECT st.term,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN search_term st ON st.work_id=w.id AND st.revision=w.revision AND st.text_term=TRUE WHERE "+f.sql()+" GROUP BY st.term ORDER BY count DESC,st.term LIMIT 20",args);
+        long denominator=db.count("SELECT COUNT(*) FROM work_revision w JOIN search_document d ON d.work_id=w.id AND d.revision=w.revision WHERE "+f.sql()+" AND d.text_present=TRUE",args);
+        for(var hot:hotspots) hot.put("share",denominator==0?null:((Number)hot.get("count")).doubleValue()/denominator);
+        result.put("hotspots",hotspots);result.put("hotspotDenominator",denominator);
+        result.put("hotspotRule",SearchTerms.VERSION+"/title-and-abstract/document-frequency/no-prediction");
+        List<Map<String,Object>> trend=List.of();
+        if(!hotspots.isEmpty()) {
+            var hotArgs=new ArrayList<>(f.args());hotArgs.addAll(hotspots.stream().map(h->h.get("term")).toList());
+            trend=db.rows("SELECT w.year,st.term,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN search_term st ON st.work_id=w.id AND st.revision=w.revision AND st.text_term=TRUE WHERE "+f.sql()+" AND st.term IN ("+String.join(",",Collections.nCopies(hotspots.size(),"?"))+") GROUP BY w.year,st.term ORDER BY w.year NULLS LAST,st.term",hotArgs.toArray());
+        }
+        result.put("hotspotTrend",trend);
+        result.put("hotspotBuckets",db.rows("SELECT w.year,COUNT(*) AS denominator FROM work_revision w JOIN search_document d ON d.work_id=w.id AND d.revision=w.revision WHERE "+f.sql()+" AND d.text_present=TRUE GROUP BY w.year ORDER BY w.year NULLS LAST",args));
+        var quality=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_field_revision wf WHERE wf.work_id=w.id AND wf.revision=w.revision) THEN 1 ELSE 0 END),0) AS unclassified,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_institution_revision wi WHERE wi.work_id=w.id AND wi.revision=w.revision) THEN 1 ELSE 0 END),0) AS institution_unmatched,COALESCE(SUM(CASE WHEN w.abstract_text<>'' THEN 1 ELSE 0 END),0) AS abstract_available FROM work_revision w WHERE "+f.sql(),args);
+        result.put("coverage",quality);
+        result.put("notes","机构整计数、多领域分别按规范成果去重，分组之和不等于全库总量；引用按来源分组且未知不当作零；热点为标题/摘要词项的文档频次，同篇重复词只计一次，不是已确认学科或预测。年份为各类业务时间，未知单列。");
+        return result;
+    }
+    public Object scholars(String q,String dataset) {
+        return scholars(q,dataset,"","","profile",true,null,20,null);
+    }
+    public Object scholarsPage(String q,String dataset,int page,int size) {
+        return scholars(q,dataset,"","","profile",true,page,size,null);
+    }
+    public Object scholars(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long revision) {return scholars.search(q,dataset,institution,field,fieldScope,descendants,page,size,revision);}
+    public Object referenceData() {return referenceData(null);}
+    public Object referenceData(Long revision) {
+        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1"),version=revision==null?latest:revision;
+        if(version<0||version>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定目录版本不存在");
+        var institutions=new ArrayList<Object>();
+        for(var row:db.rows("SELECT i.id FROM institution i LEFT JOIN institution_state s ON s.institution_id=i.id WHERE COALESCE(s.created_revision,0)<=? ORDER BY i.id",version)) {String id=row.get("id").toString();if(id.equals(institutionDirectory.canonical(id,version))) institutions.add(institutionDirectory.profile(id,version));}
+        var fields=db.rows("SELECT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) UNION SELECT sf.field_name AS name FROM scholar_field_revision sf WHERE sf.revision=(SELECT MAX(fs.revision) FROM scholar_field_set fs WHERE fs.scholar_id=sf.scholar_id AND fs.revision<=?) ORDER BY name",version,version,version,version);
+        return Map.of("institutions",institutions,"fields",fields,"revision",version);
+    }
+}

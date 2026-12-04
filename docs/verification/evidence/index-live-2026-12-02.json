@@ -1,0 +1,23 @@
+{
+  "officialDoi": "10.1038/nphys1170",
+  "mode": "one low-volume precheck through application; no publication",
+  "claimId": "ebf1f45d-be79-4084-ad11-4fe650fd0a56",
+  "precheck": {
+    "checkedAt": 1796211797160,
+    "previewOnly": true,
+    "excluded": 0,
+    "message": "已找到来源候选；预览不等于审核或收录完成",
+    "code": "FOUND",
+    "received": 1,
+    "matches": [
+      {
+        "date": "2009-01",
+        "title": "Measured measurement",
+        "venue": "Nature Physics",
+        "doi": "10.1038/nphys1170"
+      }
+    ],
+    "localCandidates": []
+  },
+  "verifiedAt": "2026-12-02T11:43:17Z"
+}
