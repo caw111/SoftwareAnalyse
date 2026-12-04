@@ -1,6 +1,16 @@
 # E05 共著网络验收
 
-设计见[共著网络](../design/coauthor-network.md)。完整网络、全图BFS、等长提示及全部边证据分页已接通；最终验收仍在进行。
+设计见[共著网络](../design/coauthor-network.md)。完整网络、全图BFS、等长提示及全部边证据分页已接通；本批功能自动验收通过；生产上线与整体目标另行验收。
+
+## 最终功能验证
+
+[最终运行47309272912](https://github.com/caw111/SoftwareAnalyse/actions/runs/47309272912)全部通过：Group2源码e60cc01bc2af8d789a6b05cc8a7a7c8aec3646c5，PR #4 head 593d10029dfd81bdefc737fe184f23b4ce73b359，CI合成SHA 538c66e014c6ccb849bdb0f514fe8dd4ac464328。下载的H2/PostgreSQL JUnit各302项，失败/错误/跳过均0，含七项网络专项；两份固定模拟检索报告各79组，明确humanRelevanceAssessment=false，不替代人工相关度评估。
+
+原生JSON为ok=true，28项具名流程、122张PNG。关键图已目视复核：工具条、全部11个节点与孤点均在实际视口内；姓名/独立ID/机构完整显示，143人选择第六页及精确ID定位可用。0/等长/6/7边、25篇证据分页、同版论文返回及真实422/服务器切换保留通过。严格布局断言未降级：检查文字所需高度、列表真实裁切区域、工具条、视口和每个节点的实际视觉边界。本机未启动EXE，原生及解压连通证据来自GitHub Windows作业。
+
+[完整Windows运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47309272912/artifacts/15828311700)已下载，外层/内层CRC及SHA-256核对通过，内层227项；SHA-256为e43f49897c9e6f3a274e01c3f1cc87e27960b837f9a565ed0efb70edfa3a51cb。解压后的EXE/API/打包Java连通ok=true，127.0.0.1:18082。JUnit、原生、PNG和包证据保存在忽略目录artifacts/verification/graph-network-final。
+
+E05功能通过，PR #4当前可合并；本次验收补记只更新Group2文档及PR说明，保持已验证的PR运行代码不变。主机首次部署仍未取得成功证据，E06、E08和最终数据/人工质量/相关度/覆盖率/性能门槛继续保留。以下失败记录按阶段保留，不代表最终结果。
 
 ## 首轮结果与修订
 
