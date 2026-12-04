@@ -1,0 +1,366 @@
+{
+  "counter": "LINE",
+  "minimumPercentPerModule": 80,
+  "modules": {
+    "cleaning_deduplication_disambiguation": {
+      "covered": 1333,
+      "missed": 59,
+      "total": 1392,
+      "percent": 95.76,
+      "passed": true,
+      "sources": {
+        "CnipaPatentParser.java": {
+          "covered": 72,
+          "missed": 9,
+          "missedLines": [
+            66,
+            67,
+            73,
+            102,
+            104,
+            112,
+            113,
+            114,
+            116
+          ]
+        },
+        "CrossrefClient.java": {
+          "covered": 169,
+          "missed": 12,
+          "missedLines": [
+            48,
+            80,
+            81,
+            82,
+            97,
+            104,
+            105,
+            106,
+            118,
+            236,
+            237,
+            238
+          ]
+        },
+        "CrossrefScope.java": {
+          "covered": 27,
+          "missed": 2,
+          "missedLines": [
+            26,
+            27
+          ]
+        },
+        "GovernanceController.java": {
+          "covered": 5,
+          "missed": 4,
+          "missedLines": [
+            15,
+            16,
+            17,
+            18
+          ]
+        },
+        "GovernanceService.java": {
+          "covered": 83,
+          "missed": 6,
+          "missedLines": [
+            106,
+            107,
+            108,
+            109,
+            129,
+            134
+          ]
+        },
+        "ImportService.java": {
+          "covered": 227,
+          "missed": 8,
+          "missedLines": [
+            51,
+            53,
+            76,
+            226,
+            229,
+            230,
+            231,
+            232
+          ]
+        },
+        "InstitutionDirectoryController.java": {
+          "covered": 7,
+          "missed": 2,
+          "missedLines": [
+            15,
+            18
+          ]
+        },
+        "InstitutionDirectoryService.java": {
+          "covered": 87,
+          "missed": 1,
+          "missedLines": [
+            128
+          ]
+        },
+        "InstitutionService.java": {
+          "covered": 1,
+          "missed": 0,
+          "missedLines": []
+        },
+        "InstitutionSql.java": {
+          "covered": 2,
+          "missed": 0,
+          "missedLines": []
+        },
+        "MatchReviewController.java": {
+          "covered": 7,
+          "missed": 1,
+          "missedLines": [
+            14
+          ]
+        },
+        "MatchReviewService.java": {
+          "covered": 100,
+          "missed": 5,
+          "missedLines": [
+            102,
+            103,
+            104,
+            105,
+            106
+          ]
+        },
+        "OpenAlexClient.java": {
+          "covered": 166,
+          "missed": 3,
+          "missedLines": [
+            49,
+            235,
+            236
+          ]
+        },
+        "PaperAccessService.java": {
+          "covered": 66,
+          "missed": 0,
+          "missedLines": []
+        },
+        "ProfileService.java": {
+          "covered": 11,
+          "missed": 0,
+          "missedLines": []
+        },
+        "RegisteredHtmlParser.java": {
+          "covered": 146,
+          "missed": 2,
+          "missedLines": [
+            34,
+            191
+          ]
+        },
+        "RegisteredSourceClient.java": {
+          "covered": 65,
+          "missed": 3,
+          "missedLines": [
+            29,
+            70,
+            97
+          ]
+        },
+        "WorkIdentity.java": {
+          "covered": 13,
+          "missed": 0,
+          "missedLines": []
+        },
+        "WorkMergeController.java": {
+          "covered": 4,
+          "missed": 1,
+          "missedLines": [
+            12
+          ]
+        },
+        "WorkMergeService.java": {
+          "covered": 74,
+          "missed": 0,
+          "missedLines": []
+        },
+        "WorkflowController.java": {
+          "covered": 1,
+          "missed": 0,
+          "missedLines": []
+        }
+      }
+    },
+    "search_ranking": {
+      "covered": 465,
+      "missed": 5,
+      "total": 470,
+      "percent": 98.94,
+      "passed": true,
+      "sources": {
+        "AdvancedSearchIndex.java": {
+          "covered": 42,
+          "missed": 1,
+          "missedLines": [
+            46
+          ]
+        },
+        "CatalogController.java": {
+          "covered": 7,
+          "missed": 0,
+          "missedLines": []
+        },
+        "CatalogReleaseService.java": {
+          "covered": 67,
+          "missed": 1,
+          "missedLines": [
+            47
+          ]
+        },
+        "CatalogRetentionController.java": {
+          "covered": 4,
+          "missed": 0,
+          "missedLines": []
+        },
+        "CatalogRevisionStore.java": {
+          "covered": 10,
+          "missed": 0,
+          "missedLines": []
+        },
+        "CatalogService.java": {
+          "covered": 148,
+          "missed": 3,
+          "missedLines": [
+            232,
+            235,
+            239
+          ]
+        },
+        "FieldTaxonomyController.java": {
+          "covered": 3,
+          "missed": 0,
+          "missedLines": []
+        },
+        "FieldTaxonomyService.java": {
+          "covered": 41,
+          "missed": 0,
+          "missedLines": []
+        },
+        "ScholarDirectoryController.java": {
+          "covered": 3,
+          "missed": 0,
+          "missedLines": []
+        },
+        "ScholarDirectoryService.java": {
+          "covered": 39,
+          "missed": 0,
+          "missedLines": []
+        },
+        "SearchCriteria.java": {
+          "covered": 38,
+          "missed": 0,
+          "missedLines": []
+        },
+        "SearchIndexService.java": {
+          "covered": 38,
+          "missed": 0,
+          "missedLines": []
+        },
+        "SearchTerms.java": {
+          "covered": 25,
+          "missed": 0,
+          "missedLines": []
+        }
+      }
+    },
+    "statistics": {
+      "covered": 312,
+      "missed": 18,
+      "total": 330,
+      "percent": 94.55,
+      "passed": true,
+      "sources": {
+        "AdminDashboardController.java": {
+          "covered": 1,
+          "missed": 3,
+          "missedLines": [
+            11,
+            12,
+            13
+          ]
+        },
+        "AdminDashboardService.java": {
+          "covered": 31,
+          "missed": 0,
+          "missedLines": []
+        },
+        "CatalogHotspots.java": {
+          "covered": 37,
+          "missed": 0,
+          "missedLines": []
+        },
+        "CatalogService.java": {
+          "covered": 26,
+          "missed": 0,
+          "missedLines": []
+        },
+        "GraphService.java": {
+          "covered": 79,
+          "missed": 0,
+          "missedLines": []
+        },
+        "PersonalStatisticsController.java": {
+          "covered": 3,
+          "missed": 0,
+          "missedLines": []
+        },
+        "PersonalStatisticsService.java": {
+          "covered": 31,
+          "missed": 0,
+          "missedLines": []
+        },
+        "QualityController.java": {
+          "covered": 1,
+          "missed": 12,
+          "missedLines": [
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24
+          ]
+        },
+        "StatisticsTaskController.java": {
+          "covered": 10,
+          "missed": 0,
+          "missedLines": []
+        },
+        "StatisticsTaskRunner.java": {
+          "covered": 14,
+          "missed": 3,
+          "missedLines": [
+            35,
+            36,
+            37
+          ]
+        },
+        "StatisticsTaskService.java": {
+          "covered": 71,
+          "missed": 0,
+          "missedLines": []
+        },
+        "WorkflowController.java": {
+          "covered": 8,
+          "missed": 0,
+          "missedLines": []
+        }
+      }
+    }
+  },
+  "passed": true
+}

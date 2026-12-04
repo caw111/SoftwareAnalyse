@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.*;
 import com.github.benmanes.caffeine.cache.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -15,9 +16,10 @@ public class CatalogService {
     private final WorkIdentity identities;
     private final ScholarDirectoryService scholars;
     private final InstitutionDirectoryService institutionDirectory;
+    private final CatalogReleaseService releases;
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;}
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;}
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
         Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,excludeRetracted,SearchCriteria.legacy(type,scholar,institution,field));}
@@ -30,9 +32,7 @@ public class CatalogService {
         if(!Set.of("","PAPER","PATENT","PROJECT","AWARD").contains(type)||!Set.of("real","demo").contains(dataset)||!Set.of("relevance","year","year_asc","citations","title").contains(sort)) throw ApiException.bad("类型、数据集或排序不受支持");
         SearchTerms.query(q);
         if((from!=null&&(from<1000||from>2200))||(to!=null&&(to<1000||to>2200))||(from!=null&&to!=null&&from>to)) throw ApiException.bad("年份范围不合法");
-        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");
-        long version=revision==null?latest:revision;
-        if(version<0||version>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定数据版本不存在，请重新检索");
+        long version=releases.resolve(revision);
         return new Query(q,type,scholar,institution,field,from,to,dataset,sort,page,size,version);
     }
     Query query(String q,SearchCriteria criteria,Integer from,Integer to,String dataset,String sort,int page,int size,Long revision) {
@@ -100,11 +100,13 @@ public class CatalogService {
         for(int i=0;i<terms.size();i++) {if(i>0) sql.append(" OR ");sql.append("sv.value_key LIKE ? ESCAPE '!'");String term=AdvancedSearchIndex.key(terms.get(i));args.add("%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%");}
         sql.append("))");
     }
-    public Map<String,Object> search(Query q) {return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
+    void requireAvailable(Query q) {releases.requireAvailable(q.revision());}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> search(Query q) {requireAvailable(q);return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
     private Map<String,Object> loadSearch(Query q) {
         return searchCatalog(q,filter(q));
     }
-    Map<String,Object> search(Query q,Filter f) {return withCurrentConflicts(q,searchCatalog(q,f));}
+    Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f));}
     private Map<String,Object> searchCatalog(Query q,Filter f) {
         long total=db.count("SELECT COUNT(*) FROM work_revision w WHERE "+f.sql(),f.args().toArray());
         var terms=SearchTerms.query(q.q());
@@ -153,11 +155,10 @@ public class CatalogService {
         var result=new LinkedHashMap<>(cached);result.put("items",rows.stream().map(row->{var copy=new LinkedHashMap<>(row);copy.put("hasConflict",flagged.contains(row.get("id").toString()));return copy;}).toList());
         result.put("conflictAsOf",Db.now());result.put("conflictNotes","冲突提示为当前待复核状态，题录、排序和分类按目录版本读取");return result;
     }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> detail(String id,Long revision) {
         String requestedId=id;
-        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");
-        long v=revision==null?latest:revision;
-        if(v<0||v>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","数据版本不存在");
+        long v=releases.resolve(revision);
         id=identities.resolve(id,v);
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,v,v);
         if(row.get("lifecycleState").equals("DELETED")) throw new ApiException(410,"WORK_REMOVED","该成果已软删除；可重新检索或查看此前目录版本");
@@ -193,11 +194,18 @@ public class CatalogService {
     private void decorateInstitution(Map<String,Object> row,long release) {
         String raw=Objects.toString(row.get("institutionId"),"");if(raw.isBlank()) return;String canonical=institutionDirectory.canonical(raw,release);var profile=institutionDirectory.profile(canonical,release);row.put("institutionName",profile.get("name"));row.put("canonicalInstitutionId",canonical);row.put("institutionState",profile.get("state"));
     }
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> stats(Query q) {
-        // Sort/page do not change aggregation; normalize cache keys to avoid duplicate work.
-        return statsCache.get(new Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),"relevance",0,20,q.revision(),q.excludeRetracted(),q.criteria()),this::loadStats);
+        requireAvailable(q);
+        var scope=StatisticsTaskService.normalized(q,q.revision());
+        var snapshots=db.rows("SELECT result_json FROM statistics_task WHERE snapshot_key=? AND state='SUCCESS' ORDER BY sequence_no DESC LIMIT 1",
+            StatisticsTaskService.key(json,scope));
+        if(!snapshots.isEmpty()) return json.readValue(snapshots.getFirst().get("resultJson").toString(), new tools.jackson.core.type.TypeReference<Map<String,Object>>() {});
+        return statsCache.get(scope,this::freshStatistics);
     }
-    private Map<String,Object> loadStats(Query q) {
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,timeout=60)
+    public Map<String,Object> freshStatistics(Query q) {
+        requireAvailable(q);
         return aggregate(q,filter(q));
     }
     Map<String,Object> aggregate(Query q,Filter f) {
@@ -214,18 +222,7 @@ public class CatalogService {
         result.put("fields",db.rows("SELECT COALESCE(f.field_name,'未分类') AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w LEFT JOIN work_field_revision f ON f.work_id=w.id AND f.revision=w.revision WHERE "+f.sql()+" GROUP BY f.field_name ORDER BY count DESC,name LIMIT 50",args));
         result.put("institutions",institutions);
         result.put("citations",db.rows("SELECT w.citation_source AS source,SUM(w.citation_count) AS count,COUNT(*) AS covered FROM work_revision w WHERE "+f.sql()+" AND w.type='PAPER' AND w.citation_count IS NOT NULL GROUP BY w.citation_source",args));
-        var hotspots=db.rows("SELECT st.term,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN search_term st ON st.work_id=w.id AND st.revision=w.revision AND st.text_term=TRUE WHERE "+f.sql()+" GROUP BY st.term ORDER BY count DESC,st.term LIMIT 20",args);
-        long denominator=db.count("SELECT COUNT(*) FROM work_revision w JOIN search_document d ON d.work_id=w.id AND d.revision=w.revision WHERE "+f.sql()+" AND d.text_present=TRUE",args);
-        for(var hot:hotspots) hot.put("share",denominator==0?null:((Number)hot.get("count")).doubleValue()/denominator);
-        result.put("hotspots",hotspots);result.put("hotspotDenominator",denominator);
-        result.put("hotspotRule",SearchTerms.VERSION+"/title-and-abstract/document-frequency/no-prediction");
-        List<Map<String,Object>> trend=List.of();
-        if(!hotspots.isEmpty()) {
-            var hotArgs=new ArrayList<>(f.args());hotArgs.addAll(hotspots.stream().map(h->h.get("term")).toList());
-            trend=db.rows("SELECT w.year,st.term,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN search_term st ON st.work_id=w.id AND st.revision=w.revision AND st.text_term=TRUE WHERE "+f.sql()+" AND st.term IN ("+String.join(",",Collections.nCopies(hotspots.size(),"?"))+") GROUP BY w.year,st.term ORDER BY w.year NULLS LAST,st.term",hotArgs.toArray());
-        }
-        result.put("hotspotTrend",trend);
-        result.put("hotspotBuckets",db.rows("SELECT w.year,COUNT(*) AS denominator FROM work_revision w JOIN search_document d ON d.work_id=w.id AND d.revision=w.revision WHERE "+f.sql()+" AND d.text_present=TRUE GROUP BY w.year ORDER BY w.year NULLS LAST",args));
+        CatalogHotspots.collect(db,f,result);
         var quality=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_field_revision wf WHERE wf.work_id=w.id AND wf.revision=w.revision) THEN 1 ELSE 0 END),0) AS unclassified,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_institution_revision wi WHERE wi.work_id=w.id AND wi.revision=w.revision) THEN 1 ELSE 0 END),0) AS institution_unmatched,COALESCE(SUM(CASE WHEN w.abstract_text<>'' THEN 1 ELSE 0 END),0) AS abstract_available FROM work_revision w WHERE "+f.sql(),args);
         result.put("coverage",quality);
         result.put("notes","机构整计数、多领域分别按规范成果去重，分组之和不等于全库总量；引用按来源分组且未知不当作零；热点为标题/摘要词项的文档频次，同篇重复词只计一次，不是已确认学科或预测。年份为各类业务时间，未知单列。");
@@ -238,10 +235,11 @@ public class CatalogService {
         return scholars(q,dataset,"","","profile",true,page,size,null);
     }
     public Object scholars(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long revision) {return scholars.search(q,dataset,institution,field,fieldScope,descendants,page,size,revision);}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object referenceData() {return referenceData(null);}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object referenceData(Long revision) {
-        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1"),version=revision==null?latest:revision;
-        if(version<0||version>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定目录版本不存在");
+        long version=releases.resolve(revision);
         var institutions=new ArrayList<Object>();
         for(var row:db.rows("SELECT i.id FROM institution i LEFT JOIN institution_state s ON s.institution_id=i.id WHERE COALESCE(s.created_revision,0)<=? ORDER BY i.id",version)) {String id=row.get("id").toString();if(id.equals(institutionDirectory.canonical(id,version))) institutions.add(institutionDirectory.profile(id,version));}
         var fields=db.rows("SELECT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) UNION SELECT sf.field_name AS name FROM scholar_field_revision sf WHERE sf.revision=(SELECT MAX(fs.revision) FROM scholar_field_set fs WHERE fs.scholar_id=sf.scholar_id AND fs.revision<=?) ORDER BY name",version,version,version,version);

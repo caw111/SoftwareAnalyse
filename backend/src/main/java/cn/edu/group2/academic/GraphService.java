@@ -55,10 +55,12 @@ public class GraphService {
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object network(CatalogService.Query q) {
+        catalog.requireAvailable(q);
         var snapshot=graph(q);var result=context(q,snapshot);result.put("nodes",snapshot.nodes());result.put("edges",snapshot.edges());return result;
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object path(String start,String end,CatalogService.Query q) {
+        catalog.requireAvailable(q);
         endpoint(start,q);endpoint(end,q);var snapshot=graph(q);var adjacency=new TreeMap<String,SortedSet<String>>();var weights=new HashMap<Pair,Map<String,Object>>();
         for(var node:snapshot.nodes()) adjacency.put(node.get("id").toString(),new TreeSet<>());
         for(var edge:snapshot.edges()) {String a=edge.get("source").toString(),b=edge.get("target").toString();adjacency.get(a).add(b);adjacency.get(b).add(a);weights.put(Pair.of(a,b),edge);}
@@ -99,6 +101,7 @@ public class GraphService {
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> evidence(String source,String target,CatalogService.Query q) {
+        catalog.requireAvailable(q);
         if(q.page()<0||q.size()<1||q.size()>100) throw ApiException.bad("证据分页须为非负页码，每页1至100条");
         endpoint(source,q);endpoint(target,q);if(source.equals(target)) throw ApiException.bad("共著边须选择两个不同独立人物");
         var f=paperFilter(q);var args=new ArrayList<Object>(f.args());args.add(source);args.add(target);

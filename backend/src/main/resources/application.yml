@@ -48,6 +48,8 @@ app:
   demo: ${APP_DEMO:true}
   admin-password: ${ADMIN_PASSWORD:}
   demo-count: ${DEMO_COUNT:64}
+  catalog:
+    retention-hours: ${APP_CATALOG_RETENTION_HOURS:168}
   crawl:
     # The worker executes only tasks explicitly started by an administrator.
     # Per-source automatic schedules remain disabled in the database until configured.

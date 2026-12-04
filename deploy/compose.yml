@@ -33,6 +33,7 @@ services:
       CRAWL_POLL_MS: ${CRAWL_POLL_MS:-2000}
       CRAWL_CONTACT_EMAIL: ${CRAWL_CONTACT_EMAIL:-}
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      APP_CATALOG_RETENTION_HOURS: ${APP_CATALOG_RETENTION_HOURS:-168}
     depends_on:
       db:
         condition: service_healthy

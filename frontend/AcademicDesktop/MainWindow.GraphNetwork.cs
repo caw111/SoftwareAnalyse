@@ -177,7 +177,7 @@ public partial class MainWindow
             graphFilterText.Text = string.Join("\n", graphQuery.Split('&').Select(Uri.UnescapeDataString));
             graphEdgeList.ItemsSource = graphEdges.ToList(); FilterGraphNodes(); LayoutGraph(); DrawGraph(); graphUserMoved = false; FitGraph();
         }
-        catch (Exception ex) { graphStale = true; MarkGraphFailure("网络未更新", ex); throw; }
+        catch (Exception ex) { graphStale = true; MarkGraphFailure("网络未更新", ex); MarkCatalogUnavailable(ex, requested); throw; }
     }
     private void MarkGraphFailure(string operation, Exception error)
     {

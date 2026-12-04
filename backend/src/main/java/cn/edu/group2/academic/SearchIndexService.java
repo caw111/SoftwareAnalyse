@@ -14,7 +14,8 @@ public class SearchIndexService implements ApplicationRunner {
     private final Db db;
     private final TransactionTemplate tx;
     private final AdvancedSearchIndex advanced;
-    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;}
+    private final CatalogReleaseService releases;
+    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;}
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
     public void index(String workId,long revision) {
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision=?",workId,revision);
@@ -41,14 +42,16 @@ public class SearchIndexService implements ApplicationRunner {
         // Migrated installations get a bounded, restartable index rebuild before readiness.
         while(Boolean.TRUE.equals(tx.execute(status->{
             db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE NOT EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) ORDER BY w.revision,w.id LIMIT 100");
+            long floor=releases.firstAvailableRevision();
+            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) ORDER BY w.revision,w.id LIMIT 100",floor);
             for(var row:missing) index(row.get("id").toString(),((Number)row.get("revision")).longValue());
             return !missing.isEmpty();
         }))) { /* Each committed batch can be resumed by another replica. */ }
         // Filter projections have an independent version; existing text documents must not hide a missing projection.
         while(Boolean.TRUE.equals(tx.execute(status->{
             db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",AdvancedSearchIndex.RULE_VERSION);
+            long floor=releases.firstAvailableRevision();
+            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",floor,AdvancedSearchIndex.RULE_VERSION);
             for(var row:missing) advanced.index(row.get("id").toString(),((Number)row.get("revision")).longValue());
             return !missing.isEmpty();
         }))) { /* Each projection batch and completion marker commit together. */ }

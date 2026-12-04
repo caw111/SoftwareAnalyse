@@ -11,3 +11,5 @@
 | 2020 再次采集 | 46 | 0 | 46 | 0 | 0 | 6 |
 
 固定版本 6 的目录及统计均有 95 项。检索编号 `Z-101-2-01` 返回两个不同成果 ID，年度分别为 2020 和 2023。2020 年度目录在 2021 年 11 月 3 日发布。自动回归覆盖两个年度复用编号、错年标题拒绝、分页期间上游原文移除后的续读，以及获奖人、等级和来源时间的区分。[实测任务、JAR 与原文校验和](evidence/most-batches-2026-12-04.json)
+
+合并请求的 H2、PostgreSQL 各通过 324 项测试。Windows 通过 29 项原生检查，共 131 张截图。桌面选中 2020 年度后，保存的任务保留该批次并处于待启动状态。完整包使用包内 JRE 成功连通客户端。[CI 记录](https://github.com/caw111/SoftwareAnalyse/actions/runs/47320108099) · [Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47320108099/artifacts/15833767027)

@@ -9,7 +9,8 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class LifecycleService {
     private final Db db;private final CatalogRevisionStore snapshots;private final SearchIndexService index;private final ImportService audit;private final ObjectMapper json;
-    LifecycleService(Db db,CatalogRevisionStore snapshots,SearchIndexService index,ImportService audit,ObjectMapper json) {this.db=db;this.snapshots=snapshots;this.index=index;this.audit=audit;this.json=json;}
+    private final CatalogReleaseService releases;
+    LifecycleService(Db db,CatalogRevisionStore snapshots,SearchIndexService index,ImportService audit,ObjectMapper json,CatalogReleaseService releases) {this.db=db;this.snapshots=snapshots;this.index=index;this.audit=audit;this.json=json;this.releases=releases;}
     public record Action(@NotBlank @Size(max=100) String requestKey,@NotNull @Min(0) Long baseRevision,@NotBlank String action,
         @NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl) {}
     @Transactional
@@ -35,7 +36,7 @@ public class LifecycleService {
         snapshots.publish(id,revision);index.index(id,revision);
         db.update("INSERT INTO lifecycle_change VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",change,id,input.requestKey(),hash,base,revision,before,next,actor.id(),input.reason().strip(),input.evidenceUrl(),json.writeValueAsString(current),json.writeValueAsString(db.one("SELECT * FROM work WHERE id=?",id)),Db.now());
         audit.audit(actor.id(),id,"WORK_LIFECYCLE",before,next,input.reason().strip());
-        db.update("UPDATE catalog_release SET revision=? WHERE id=1",revision);
+        releases.publish(revision);
         return db.one("SELECT * FROM lifecycle_change WHERE id=?",change);
     }
     public Object list(String q,String state,int page,int size,AuthService.Actor actor) {

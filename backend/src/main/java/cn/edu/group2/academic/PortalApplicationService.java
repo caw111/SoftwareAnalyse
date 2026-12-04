@@ -13,7 +13,8 @@ public class PortalApplicationService {
     private final ImportService audit;
     private final ClaimHistory history;
     private final InstitutionDirectoryService institutions;
-    PortalApplicationService(Db db,ImportService audit,ClaimHistory history,InstitutionDirectoryService institutions) {this.db=db;this.audit=audit;this.history=history;this.institutions=institutions;}
+    private final CatalogReleaseService releases;
+    PortalApplicationService(Db db,ImportService audit,ClaimHistory history,InstitutionDirectoryService institutions,CatalogReleaseService releases) {this.db=db;this.audit=audit;this.history=history;this.institutions=institutions;this.releases=releases;}
     public record Details(@NotBlank @Size(max=100) String name,@NotBlank @Size(max=80) String institutionId,
         @NotNull @Size(max=2000) String bio,@NotBlank @Size(max=2048) String sourceUrl,
         @NotNull @Size(max=80) String orcid,boolean simulated,@NotBlank @Size(max=8000) String evidence) {}
@@ -79,7 +80,7 @@ public class PortalApplicationService {
             db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,?,?,?,?)",scholar,data.get("name"),data.get("institutionId"),data.get("bio"),data.get("simulated"));
             db.update("INSERT INTO scholar_profile(scholar_id,orcid,source_url) VALUES(?,?,?)",scholar,orcid,data.get("sourceUrl"));
             db.update("INSERT INTO scholar_directory_state VALUES(?,?)",scholar,release+1);
-            db.update("UPDATE catalog_release SET revision=? WHERE id=1",release+1);
+            releases.publish(release+1);
         } else {
             scholar=resolution.substring(5);
             var existing=db.one("SELECT * FROM scholar WHERE id=? FOR UPDATE",scholar);

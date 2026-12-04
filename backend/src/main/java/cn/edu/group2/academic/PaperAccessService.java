@@ -4,12 +4,14 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class PaperAccessService {
     private final Db db;private final ObjectMapper json;private final WorkIdentity identities;
-    PaperAccessService(Db db,ObjectMapper json,WorkIdentity identities) {this.db=db;this.json=json;this.identities=identities;}
+    private final CatalogReleaseService releases;
+    PaperAccessService(Db db,ObjectMapper json,WorkIdentity identities,CatalogReleaseService releases) {this.db=db;this.json=json;this.identities=identities;this.releases=releases;}
     private Map<String,Object> local(String doi,boolean simulated,long revision) {
         var rows=db.rows("SELECT w.id FROM work_revision w WHERE w.type='PAPER' AND w.simulated=? AND w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND (w.doi=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.identifier_value=? AND a.revision<=?)) ORDER BY w.id",simulated,revision,revision,doi,doi,revision);
         for(var row:rows) {var value=identities.publicLocal(row.get("id").toString(),revision);if(value!=null) return value;}return null;
@@ -47,7 +49,9 @@ public class PaperAccessService {
             if(!(value instanceof Number number)||number.doubleValue()!=number.longValue()||number.longValue()<count||number.longValue()>1_000_000) throw ApiException.bad("参考文献总量不合法");
         }
     }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object resolve(String value,CatalogService.Query query) {
+        releases.requireAvailable(query.revision());
         if(value==null||value.length()>500) throw ApiException.bad("DOI长度不合法");
         String doi=ImportService.normalizeDoi(value);if(doi==null||doi.length()>300) throw ApiException.bad("请提供有效DOI");
         var result=new LinkedHashMap<String,Object>();result.put("doi",doi);result.put("publisherUrl",doiUrl(doi));result.put("revision",query.revision());result.put("dataset",query.dataset());

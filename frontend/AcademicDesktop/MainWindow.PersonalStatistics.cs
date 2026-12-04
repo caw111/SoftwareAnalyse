@@ -18,7 +18,7 @@ public partial class MainWindow
             {
                 link.IsEnabled = false;
                 try { await ShowScholarPortal(id, owner, work.Number("revision")); }
-                catch (Exception ex) { MessageBox.Show(owner, ex.Message, "无法打开门户"); }
+                catch (Exception ex) { MarkCatalogUnavailable(ex); MessageBox.Show(owner, ex.Message, "无法打开门户"); }
                 finally { link.IsEnabled = true; }
             };
             panel.Children.Add(link);

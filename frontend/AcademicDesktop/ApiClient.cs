@@ -51,7 +51,7 @@ public sealed class ApiClient : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized) Token = null;
-                throw new ApiFailure((int)response.StatusCode, value?.Text("message") ?? "请求失败，请稍后重试");
+                throw new ApiFailure((int)response.StatusCode, value?.Text("message") ?? "请求失败，请稍后重试", value?.Text("code") ?? "");
             }
             return value ?? new JsonObject();
         }
@@ -63,7 +63,7 @@ public sealed class ApiClient : IDisposable
     }
     public void Dispose() => http.Dispose();
 }
-public sealed class ApiFailure(int status, string message) : Exception(message) { public int Status { get; } = status; }
+public sealed class ApiFailure(int status, string message, string code = "") : Exception(message) { public int Status { get; } = status; public string Code { get; } = code; }
 public static class JsonValues
 {
     public static string Text(this JsonNode node, string key, string fallback = "") => node[key]?.ToString() ?? fallback;
