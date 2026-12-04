@@ -50,7 +50,7 @@ class RegisteredSourceIntegrationTest {
     Map<String,Object> state(Map<String,Object> task) {return store.detail(task.get("id").toString());}
 
     @Test void sourcesExposeDistinctCapabilitiesAndRegisteredScopesCannotBeForged() {
-        assertEquals(5,store.sources().size());
+        assertEquals(6,store.sources().size());
         for(var source:store.sources()) assertEquals(source.get("id").equals("crossref"),source.get("supportsIncremental"));
         assertThrows(ApiException.class,()->store.create(new CrawlStore.Create("nsfc-projects","","","",null,null,1,1,null,"BOUNDED",1,null,null,"http://127.0.0.1/private"),admin));
         assertThrows(ApiException.class,()->store.create(new CrawlStore.Create("nsfc-projects","","","",null,null,1,1,null,"BOUNDED",1,null,null,"lynu-grants-2025"),admin));
@@ -95,6 +95,37 @@ class RegisteredSourceIntegrationTest {
             if(source.equals("nsfc-projects")) assertEquals("department_number",work.get("identifierType"));
         }
     }
+    @Test void awardBatchFreezesYearAndKeepsRepeatedProjectNumbersDistinctAcrossYears() throws Exception {
+        var older=CrawlSourceCatalog.batch("most-awards","most-natural-science-2020");
+        var later=CrawlSourceCatalog.batch("most-awards","most-natural-science-2023");
+        String excerpt=new String(fixture("most-2020-excerpt.html"),StandardCharsets.UTF_8);
+        replies.put(older.url(),response(200,"text/html",excerpt));
+        var create=new CrawlStore.Create("most-awards","","","",null,null,1,2,null,"BOUNDED",2,null,null,older.id());
+        @SuppressWarnings("unchecked") var old=(Map<String,Object>)store.create(create,admin);
+        store.action(old.get("id").toString(),new CrawlStore.Action(((Number)old.get("version")).intValue(),"START"),admin);
+        run();
+        replies.put(older.url(),response(404,"text/html","removed after first slice"));
+        run();
+        assertEquals(1,businessRequests.get());
+        assertEquals("SUCCESS",state(old).get("state"));
+        var firstDocument=store.document(old.get("id").toString());
+        assertEquals(older.url(),firstDocument.get("requestUrl"));
+        assertEquals(2L,CrawlStore.num(firstDocument,"recordCount"));
+        var newer=start("most-awards",2,2,1);run();
+        assertEquals("SUCCESS",state(newer).get("state"));
+        String identifier="Z-101-2-01";
+        var records=db.rows("SELECT w.id,w.year,w.title,h.source_key FROM work w JOIN source_head h ON h.work_id=w.id WHERE h.source_name=? AND h.source_key IN (?,?) ORDER BY w.year",
+            CrawlSourceCatalog.source("most-awards").sourceName(),older.id()+":"+identifier,later.id()+":"+identifier);
+        assertEquals(2,records.size());
+        assertEquals(List.of(2020,2023),records.stream().map(row->((Number)row.get("year")).intValue()).toList());
+        assertNotEquals(records.getFirst().get("id"),records.getLast().get("id"));
+        var parser=new RegisteredHtmlParser();
+        assertThrows(CrawlFailure.class,()->parser.parse("most-awards",later.id(),excerpt));
+        var parsed=parser.parse("most-awards",older.id(),excerpt);
+        assertEquals("2021-11-03",parsed.publicationDate());
+        assertEquals(List.of("一等奖","二等奖"),parsed.rows().stream().map(row->row.work().details().get("awardLevel")).toList());
+        assertEquals(List.of(4,1),parsed.rows().stream().map(row->row.work().contributors().size()).toList());
+    }
     @Test void stopAtCommitBoundaryPublishesNeitherDocumentNorRows() {
         var task=start("nsfc-projects",1,1,1);var lease=store.claimNext();var page=client.fetch(lease);
         var current=state(task);store.action(lease.id(),new CrawlStore.Action(((Number)current.get("version")).intValue(),"STOP"),admin);
@@ -135,7 +166,7 @@ class RegisteredSourceIntegrationTest {
     @Test void retiredSourceRemainsDescribedButCannotCreateReenableStartRetryOrReachItsHost() {
         var source=store.sources().stream().filter(s->s.get("id").equals("lynu-patents")).findFirst().orElseThrow();
         assertEquals(false,source.get("available"));assertEquals(true,source.get("deprecated"));assertFalse(source.get("deprecationReason").toString().isBlank());
-        assertEquals(4,store.sources().stream().filter(s->Boolean.TRUE.equals(s.get("available"))).count());
+        assertEquals(5,store.sources().stream().filter(s->Boolean.TRUE.equals(s.get("available"))).count());
         assertFalse(CrawlSourceCatalog.allows(URI.create(CrawlSourceCatalog.source("lynu-patents").batches().getFirst().url())));
         assertFalse(CrawlSourceCatalog.allows(URI.create("https://sites.lynu.edu.cn/robots.txt")));
         // Even a stale pre-cutover database flag cannot restore a retired source's capability.

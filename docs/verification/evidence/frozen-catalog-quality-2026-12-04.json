@@ -1,0 +1,1475 @@
+{
+  "policy": {
+    "basis": "SRS 5.5/5.7/6.4/8.9; machine coverage only",
+    "coreProfiles": {
+      "PAPER": [
+        "id",
+        "type",
+        "title",
+        "simulated",
+        "lifecycleState",
+        "sourceLocator",
+        "businessDate",
+        "dateKind",
+        "datePrecision",
+        "doi",
+        "venue",
+        "orderedAuthors"
+      ],
+      "PATENT": [
+        "id",
+        "type",
+        "title",
+        "simulated",
+        "lifecycleState",
+        "sourceLocator",
+        "businessDate",
+        "dateKind",
+        "datePrecision",
+        "identifier",
+        "identifierType",
+        "authority",
+        "grantEvidence",
+        "orderedInventors"
+      ],
+      "PROJECT": [
+        "id",
+        "type",
+        "title",
+        "simulated",
+        "lifecycleState",
+        "sourceLocator",
+        "businessDate",
+        "dateKind",
+        "datePrecision",
+        "identifier",
+        "identifierType",
+        "authority",
+        "projectLead",
+        "hostInstitution",
+        "projectCategory"
+      ],
+      "AWARD": [
+        "id",
+        "type",
+        "title",
+        "simulated",
+        "lifecycleState",
+        "sourceLocator",
+        "businessDate",
+        "dateKind",
+        "datePrecision",
+        "identifier",
+        "identifierType",
+        "authority",
+        "awardName",
+        "awardLevel",
+        "awardContributionObject"
+      ]
+    },
+    "dateKinds": {
+      "PAPER": "publication_date",
+      "PATENT": "grant_date",
+      "PROJECT": "funding_year",
+      "AWARD": "award_year"
+    },
+    "locatorRule": "At least one accepted, same-version source record with UUID, nonblank name/key and http(s) URL with host",
+    "fieldSlotDenominator": "All selected records × declared per-type profile slots; missing values remain in the denominator",
+    "profileStatus": "Declared mechanical business-field profile, not an approved universal core-field definition or a semantic correctness claim. DOI is nullable in SRS 6.1; optional DOI absence does not invalidate a record. Per-field and supplementary counts remain authoritative.",
+    "awardContributionRule": "Named AWARDEE, explicit completionUnitsRaw, or stored work-institution relationship. Institution-only rows have no personal-awardee denominator and no invented personal names.",
+    "sourceEvidenceRule": "Presence and shape of stored checksum/raw length/fetched time only; no remote fetch or digest-of-source recomputation",
+    "unprojectedMetadata": [
+      "work_revision created_at is an ingest timestamp, not source publication/update time",
+      "sourcePublicationDate is counted only from an explicit details.sourcePublicationDate, never inferred from fetched_at or business year",
+      "canonical institution links do not imply verified ROR identity"
+    ],
+    "identityRule": "Dataset-separated DOI, patent authority+application ID, project authority+approval ID, award authority+award-year+project ID; otherwise exact source name+key; never infer by title/person name",
+    "notMeasured": [
+      "500-record human cleaning correctness",
+      "automatic merge precision",
+      "author association precision",
+      "ROR mapping correctness",
+      "remote URL availability",
+      "semantic truth of source fields",
+      "research-article eligibility",
+      ">=95% abnormal-processing-state coverage"
+    ],
+    "compactCoreRule": "Every profile field has the full per-type record denominator; fields omitted from coreMissing have zero missing values"
+  },
+  "inputs": {
+    "scriptSha256": "8857a0f235de77b3a4828a166aad470df2855de294f92491af648531e024f409",
+    "exporterSha256": "29dd1ed2440e4a8c7410e6bb3bb018bacd231ef52e99170f6cd57feabacd79af",
+    "h2DriverSha256": "29b70e427cc1c40cdc376283adbb0cc62853073797bb5fe5761f81fe73d57ce0",
+    "missingRecordsFileSha256": "da8e775de2387a26cb11bf48b89f63129e92cd7c29b50573cab4030ce8858909"
+  },
+  "union": {
+    "simulationRecordOccurrences": 10000,
+    "realRecordOccurrences": 514,
+    "realDeclaredIdentityKeyCount": 514,
+    "realStrongIdentityRecords": 399,
+    "realSourceKeyOnlyRecords": 115,
+    "realTypeOccurrences": {
+      "PAPER": 274,
+      "PROJECT": 115,
+      "PATENT": 30,
+      "AWARD": 95
+    },
+    "crossDatabaseIdDuplicates": [],
+    "crossDatabaseDoiDuplicates": [],
+    "identityCollisions": [],
+    "reusedAwardNumbersAcrossYears": [
+      {
+        "authority": "MOST",
+        "number": "Z-101-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-101-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-101-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-102-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-102-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-102-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-103-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-103-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-103-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-103-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-103-2-05",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-104-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-104-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-104-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-104-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-104-2-05",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-105-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-105-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-105-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-105-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-106-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-106-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-106-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-106-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-107-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-107-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-107-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-107-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-107-2-05",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-108-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-108-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-108-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-108-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-108-2-05",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-109-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-109-2-02",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-109-2-03",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-109-2-04",
+        "years": [
+          2020,
+          2023
+        ]
+      },
+      {
+        "authority": "MOST",
+        "number": "Z-110-2-01",
+        "years": [
+          2020,
+          2023
+        ]
+      }
+    ],
+    "sourceMembershipDenominator": "Each snapshot counts canonical work IDs once. A work may belong to multiple source groups; source-group sums are not automatically the catalog total."
+  },
+  "snapshots": {
+    "simulation": {
+      "dataset": "demo",
+      "revision": 50,
+      "expectedRecords": 10000,
+      "database": "artifacts\\verification\\catalog-10k\\catalog.mv.db",
+      "databaseBeforeSha256": "00bb0f99d39f8c17ee8dd3a85151cfdf641ff16ddd6ec12b0484f734e0fc5f11",
+      "databaseAfterSha256": "00bb0f99d39f8c17ee8dd3a85151cfdf641ff16ddd6ec12b0484f734e0fc5f11",
+      "exportSha256": "077579971dae0ce2db8b622d7fa5379e0fc80cc356feca334c04567ab50592b4",
+      "sources": {
+        "课程模拟数据 v1": {
+          "records": 10000,
+          "types": {
+            "PAPER": 6250,
+            "PATENT": 1250,
+            "AWARD": 1250,
+            "PROJECT": 1250
+          }
+        }
+      },
+      "sourceTraceability": {
+        "present": 10000,
+        "applicable": 10000,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "byType": {
+        "AWARD": {
+          "records": 1250,
+          "businessProfileFieldSlots": {
+            "present": 16118,
+            "applicable": 18750,
+            "missing": 2632,
+            "percent": 85.9627
+          },
+          "allProfileFieldsPresent": {
+            "present": 0,
+            "applicable": 1250,
+            "missing": 1250,
+            "percent": 0.0
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "completionUnits": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "personalAwardees": {
+              "present": 625,
+              "applicable": 625,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 625
+            },
+            "sourceEvidenceFields": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "businessDate": 66,
+            "datePrecision": 66,
+            "awardName": 1250,
+            "awardLevel": 1250
+          }
+        },
+        "PAPER": {
+          "records": 6250,
+          "businessProfileFieldSlots": {
+            "present": 74340,
+            "applicable": 75000,
+            "missing": 660,
+            "percent": 99.12
+          },
+          "allProfileFieldsPresent": {
+            "present": 5920,
+            "applicable": 6250,
+            "missing": 330,
+            "percent": 94.72
+          },
+          "additionalCoverage": {
+            "abstract": {
+              "present": 6250,
+              "applicable": 6250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "affiliationTextOrLink": {
+              "present": 6250,
+              "applicable": 6250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "authorOrcidAny": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 6250,
+              "applicable": 6250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "citationKnown": {
+              "present": 4166,
+              "applicable": 6250,
+              "missing": 2084,
+              "percent": 66.656,
+              "notApplicable": 0
+            },
+            "citationSourceWhenKnown": {
+              "present": 4166,
+              "applicable": 4166,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 2084
+            },
+            "issue": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "oaEvidenceWhenOpen": {
+              "present": 0,
+              "applicable": 2083,
+              "missing": 2083,
+              "percent": 0.0,
+              "notApplicable": 4167
+            },
+            "oaKnown": {
+              "present": 4166,
+              "applicable": 6250,
+              "missing": 2084,
+              "percent": 66.656,
+              "notApplicable": 0
+            },
+            "pages": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 6250,
+              "applicable": 6250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "volume": {
+              "present": 0,
+              "applicable": 6250,
+              "missing": 6250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 6250,
+              "applicable": 6250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "businessDate": 330,
+            "datePrecision": 330
+          }
+        },
+        "PATENT": {
+          "records": 1250,
+          "businessProfileFieldSlots": {
+            "present": 17370,
+            "applicable": 17500,
+            "missing": 130,
+            "percent": 99.2571
+          },
+          "allProfileFieldsPresent": {
+            "present": 1185,
+            "applicable": 1250,
+            "missing": 65,
+            "percent": 94.8
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "applicationDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "grantPublicationNumber": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "ipc": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "legalStatusCheckedAt": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "ownerInformation": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "publicationNumber": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "businessDate": 65,
+            "datePrecision": 65
+          }
+        },
+        "PROJECT": {
+          "records": 1250,
+          "businessProfileFieldSlots": {
+            "present": 17368,
+            "applicable": 18750,
+            "missing": 1382,
+            "percent": 92.6293
+          },
+          "allProfileFieldsPresent": {
+            "present": 0,
+            "applicable": 1250,
+            "missing": 1250,
+            "percent": 0.0
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "endDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "officialApprovalNumber": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "startDate": {
+              "present": 0,
+              "applicable": 1250,
+              "missing": 1250,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 1250,
+              "applicable": 1250,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "businessDate": 66,
+            "datePrecision": 66,
+            "projectCategory": 1250
+          }
+        }
+      }
+    },
+    "Crossref": {
+      "dataset": "real",
+      "revision": 6,
+      "expectedRecords": 270,
+      "database": "artifacts\\verification\\crossref-quality-0fc7a4c3fa\\catalog.mv.db",
+      "databaseBeforeSha256": "e7193c957b3ec292fe739d33b9b94cd7e4ea96564d82f7f1df36110897f19f15",
+      "databaseAfterSha256": "e7193c957b3ec292fe739d33b9b94cd7e4ea96564d82f7f1df36110897f19f15",
+      "exportSha256": "28df401bb95286aade25c8f57b7d4cc2f6ccb294fb3d4b5012e171b81febcb81",
+      "sources": {
+        "Crossref": {
+          "records": 270,
+          "types": {
+            "PAPER": 270
+          }
+        }
+      },
+      "sourceTraceability": {
+        "present": 270,
+        "applicable": 270,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "byType": {
+        "PAPER": {
+          "records": 270,
+          "businessProfileFieldSlots": {
+            "present": 3238,
+            "applicable": 3240,
+            "missing": 2,
+            "percent": 99.9383
+          },
+          "allProfileFieldsPresent": {
+            "present": 268,
+            "applicable": 270,
+            "missing": 2,
+            "percent": 99.2593
+          },
+          "additionalCoverage": {
+            "abstract": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "affiliationTextOrLink": {
+              "present": 29,
+              "applicable": 270,
+              "missing": 241,
+              "percent": 10.7407,
+              "notApplicable": 0
+            },
+            "authorOrcidAny": {
+              "present": 249,
+              "applicable": 270,
+              "missing": 21,
+              "percent": 92.2222,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "citationKnown": {
+              "present": 270,
+              "applicable": 270,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "citationSourceWhenKnown": {
+              "present": 270,
+              "applicable": 270,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "issue": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "oaEvidenceWhenOpen": {
+              "present": 0,
+              "applicable": 0,
+              "missing": 0,
+              "percent": null,
+              "notApplicable": 270
+            },
+            "oaKnown": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "pages": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 270,
+              "applicable": 270,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 270,
+              "applicable": 270,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "volume": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 0,
+              "applicable": 270,
+              "missing": 270,
+              "percent": 0.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "orderedAuthors": 2
+          }
+        }
+      }
+    },
+    "NSFC-CNIPA": {
+      "dataset": "real",
+      "revision": 8,
+      "expectedRecords": 145,
+      "database": "artifacts\\verification\\projects-patents-2643183347\\catalog.mv.db",
+      "databaseBeforeSha256": "f58e118eab1400d299568266a39ceca51b60dcf69ee593a1fbb8be5ceb8b3ebb",
+      "databaseAfterSha256": "f58e118eab1400d299568266a39ceca51b60dcf69ee593a1fbb8be5ceb8b3ebb",
+      "exportSha256": "94bd3ad0d66c84a8e0dba17d0b0c6f9f70b4479b52370fd90bbabd0354f71212",
+      "sources": {
+        "CNIPA Patent Gold Award List": {
+          "records": 30,
+          "types": {
+            "PATENT": 30
+          }
+        },
+        "NSFC Life Sciences Projects": {
+          "records": 115,
+          "types": {
+            "PROJECT": 115
+          }
+        }
+      },
+      "sourceTraceability": {
+        "present": 145,
+        "applicable": 145,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "byType": {
+        "PATENT": {
+          "records": 30,
+          "businessProfileFieldSlots": {
+            "present": 360,
+            "applicable": 420,
+            "missing": 60,
+            "percent": 85.7143
+          },
+          "allProfileFieldsPresent": {
+            "present": 0,
+            "applicable": 30,
+            "missing": 30,
+            "percent": 0.0
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "applicationDate": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "grantPublicationNumber": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "ipc": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "legalStatusCheckedAt": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "ownerInformation": {
+              "present": 30,
+              "applicable": 30,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "publicationNumber": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 30,
+              "applicable": 30,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 0,
+              "applicable": 30,
+              "missing": 30,
+              "percent": 0.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {
+            "businessDate": 30,
+            "datePrecision": 30
+          }
+        },
+        "PROJECT": {
+          "records": 115,
+          "businessProfileFieldSlots": {
+            "present": 1725,
+            "applicable": 1725,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "allProfileFieldsPresent": {
+            "present": 115,
+            "applicable": 115,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 115,
+              "applicable": 115,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "endDate": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "officialApprovalNumber": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 115,
+              "applicable": 115,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 115,
+              "applicable": 115,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "startDate": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 0,
+              "applicable": 115,
+              "missing": 115,
+              "percent": 0.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {}
+        }
+      }
+    },
+    "MOST": {
+      "dataset": "real",
+      "revision": 6,
+      "expectedRecords": 95,
+      "database": "artifacts\\verification\\most-batches-34d280486a\\catalog.mv.db",
+      "databaseBeforeSha256": "65c0583dfefce170eb7c128d310278e3b2c5dbb0cdf7b97c404e8a94a23f5df9",
+      "databaseAfterSha256": "65c0583dfefce170eb7c128d310278e3b2c5dbb0cdf7b97c404e8a94a23f5df9",
+      "exportSha256": "d8eab74d784f8196ff2785bb721f7f37ad4fc041109fc7ad4588cac90e49705c",
+      "sources": {
+        "MOST National Natural Science Awards": {
+          "records": 95,
+          "types": {
+            "AWARD": 95
+          }
+        }
+      },
+      "sourceTraceability": {
+        "present": 95,
+        "applicable": 95,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "byType": {
+        "AWARD": {
+          "records": 95,
+          "businessProfileFieldSlots": {
+            "present": 1425,
+            "applicable": 1425,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "allProfileFieldsPresent": {
+            "present": 95,
+            "applicable": 95,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "additionalCoverage": {
+            "affiliationTextOrLink": {
+              "present": 95,
+              "applicable": 95,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 0,
+              "applicable": 95,
+              "missing": 95,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "completionUnits": {
+              "present": 95,
+              "applicable": 95,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "personalAwardees": {
+              "present": 95,
+              "applicable": 95,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 95,
+              "applicable": 95,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 95,
+              "applicable": 95,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 0,
+              "applicable": 95,
+              "missing": 95,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 0,
+              "applicable": 95,
+              "missing": 95,
+              "percent": 0.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {}
+        }
+      }
+    },
+    "OpenAlex": {
+      "dataset": "real",
+      "revision": 2,
+      "expectedRecords": 4,
+      "database": "artifacts\\verification\\openalex-live-04cf269782f8\\catalog.mv.db",
+      "databaseBeforeSha256": "c18059669299361417f920cbf21b75449868f5e0ce1895c161ce012a75ef1a7c",
+      "databaseAfterSha256": "c18059669299361417f920cbf21b75449868f5e0ce1895c161ce012a75ef1a7c",
+      "exportSha256": "5ac4f7414510fd5cd7b7f0d3098cd75cf81643fd8807794903d14fb2dedffbd6",
+      "sources": {
+        "OpenAlex": {
+          "records": 4,
+          "types": {
+            "PAPER": 4
+          }
+        }
+      },
+      "sourceTraceability": {
+        "present": 4,
+        "applicable": 4,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "byType": {
+        "PAPER": {
+          "records": 4,
+          "businessProfileFieldSlots": {
+            "present": 48,
+            "applicable": 48,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "allProfileFieldsPresent": {
+            "present": 4,
+            "applicable": 4,
+            "missing": 0,
+            "percent": 100.0
+          },
+          "additionalCoverage": {
+            "abstract": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "affiliationTextOrLink": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "authorOrcidAny": {
+              "present": 2,
+              "applicable": 4,
+              "missing": 2,
+              "percent": 50.0,
+              "notApplicable": 0
+            },
+            "canonicalInstitutionLinks": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "citationKnown": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "citationSourceWhenKnown": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "issue": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "oaEvidenceWhenOpen": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "oaKnown": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "pages": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceEvidenceFields": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "sourcePublicationDate": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "sourceUpdatedAt": {
+              "present": 4,
+              "applicable": 4,
+              "missing": 0,
+              "percent": 100.0,
+              "notApplicable": 0
+            },
+            "volume": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            },
+            "workFieldLabels": {
+              "present": 0,
+              "applicable": 4,
+              "missing": 4,
+              "percent": 0.0,
+              "notApplicable": 0
+            }
+          },
+          "coreMissing": {}
+        }
+      }
+    }
+  }
+}

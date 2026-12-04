@@ -146,7 +146,9 @@ public partial class MainWindow
     }
     private async Task ShowIndexPublicResult(string id, Window owner, long? revision = null)
     {
-        var work = await api.Get("api/works/" + id + (revision == null ? "" : "?revision=" + revision));
+        JsonNode work;
+        try { work = await api.Get("api/works/" + id + (revision == null ? "" : "?revision=" + revision)); }
+        catch (Exception ex) { MarkCatalogUnavailable(ex); throw; }
         var viewer = new Window { Title = "公开成果详情", Owner = owner, Icon = Icon, Width = 700, Height = 650, MaxHeight = SystemParameters.WorkArea.Height - 40, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin = new Thickness(24) }; panel.Children.Add(Text(work.Text("title"), 20, true)); panel.Children.Add(Text(Labels.Type(work.Text("type")) + " · " + work.Text("venue") + " · " + work.Text("dateValue", "时间未知") + "\n" + work.Text("doi", work.Text("identifier", "无公开编号")), 13));
         if (work.Flag("merged")) panel.Children.Add(Text($"原ID {id} 已归并至 {work.Text("id")}。", 12, true));

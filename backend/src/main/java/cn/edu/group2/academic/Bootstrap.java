@@ -44,7 +44,19 @@ public class Bootstrap implements ApplicationRunner {
             for(int s:new int[]{i%names.length,(i+1)%names.length}) people.add(new ImportService.Contributor("S"+(s+1),names[s],role,"I"+(s%4+1)));
         }
         String identifierType=switch(type) {case "PATENT"->"application_number";case "PROJECT"->"approval_number";case "AWARD"->"award_project_number";default->null;};
-        Map<String,Object> details=type.equals("PATENT")?Map.of("grantEvidence","模拟授权公告，仅用于课程测试","jurisdiction","DEMO"):Map.of("notice","模拟记录，不作为真实科研评价依据");
+        String notice="模拟记录，不作为真实科研评价依据";
+        Map<String,Object> details=switch(type) {
+            case "PATENT" -> Map.of("grantEvidence","模拟授权公告，仅用于课程测试","jurisdiction","DEMO");
+            case "PROJECT" -> Map.of("notice",notice,"projectCategory",i/8%2==0?"课程模拟重点项目":"课程模拟青年项目");
+            case "AWARD" -> {
+                var award=new LinkedHashMap<String,Object>();award.put("notice",notice);
+                award.put("awardName",i/16%2==0?"课程模拟科技进步奖":"课程模拟协作奖");award.put("awardLevel",i/8%2==0?"模拟一等奖":"模拟二等奖");
+                award.put("recipientType",i%16==7?"ORGANIZATION":"PERSON");
+                if(i%16==7) award.put("completionUnitsRaw",List.of("示例大学 · 信息学院"));
+                yield award;
+            }
+            default -> Map.of("notice",notice);
+        };
         return new ImportService.WorkInput(type,titles[i%titles.length]+" · "+String.format("%05d",i+1),i%19==0?null:String.valueOf(2019+i%8),type.equals("PAPER")?"10.99999/demo."+(i+1):null,type.equals("PAPER")?null:"000"+(i+1),identifierType,type.equals("PAPER")?null:"DEMO",
             "本记录用于演示"+themes[i%8]+"领域的检索、统计和来源追踪。所有人物、题录、编号及评价数值均为人工构造；不是外部来源的真实科研成果。",
             type.equals("PAPER")?"示例计算研究学报":"课程模拟公告",type.equals("PAPER")&&i%3!=0?i%80:null,type.equals("PAPER")?"DemoCitation":null,i%3==0?"UNKNOWN":(i%3==1?"OPEN":"NOT_FOUND"),true,

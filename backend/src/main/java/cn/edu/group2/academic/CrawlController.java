@@ -7,11 +7,11 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/crawl")
 public class CrawlController {
-    private final AuthService auth;private final CrawlStore store;private final CrossrefClient client;
-    CrawlController(AuthService auth,CrawlStore store,CrossrefClient client) {this.auth=auth;this.store=store;this.client=client;}
+    private final AuthService auth;private final CrawlStore store;private final CrossrefClient client;private final OpenAlexClient openAlex;
+    CrawlController(AuthService auth,CrawlStore store,CrossrefClient client,OpenAlexClient openAlex) {this.auth=auth;this.store=store;this.client=client;this.openAlex=openAlex;}
     @GetMapping("/sources") Object sources(HttpServletRequest request) {
         auth.require(request).admin();var sources=store.sources();
-        sources.forEach(s->{s.put("contactConfigured",s.get("id").equals("crossref")&&client.contactConfigured());});return sources;
+        sources.forEach(s->{s.put("contactConfigured",s.get("id").equals("crossref")&&client.contactConfigured());s.put("apiKeyConfigured",s.get("id").equals("openalex")&&openAlex.keyConfigured());});return sources;
     }
     @PostMapping("/sources/{id}/settings") Object settings(HttpServletRequest request,@PathVariable String id,@Valid @RequestBody CrawlStore.Settings body) {return store.settings(id,body,auth.require(request));}
     @GetMapping("/checkpoints") Object checkpoints(HttpServletRequest request) {auth.require(request).admin();return store.checkpoints();}

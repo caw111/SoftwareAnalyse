@@ -14,7 +14,8 @@ public class SearchIndexService implements ApplicationRunner {
     private final Db db;
     private final TransactionTemplate tx;
     private final AdvancedSearchIndex advanced;
-    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;}
+    private final CatalogReleaseService releases;
+    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;}
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
     public void index(String workId,long revision) {
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision=?",workId,revision);
@@ -41,14 +42,16 @@ public class SearchIndexService implements ApplicationRunner {
         // Migrated installations get a bounded, restartable index rebuild before readiness.
         while(Boolean.TRUE.equals(tx.execute(status->{
             db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE NOT EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) ORDER BY w.revision,w.id LIMIT 100");
+            long floor=releases.firstAvailableRevision();
+            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) ORDER BY w.revision,w.id LIMIT 100",floor);
             for(var row:missing) index(row.get("id").toString(),((Number)row.get("revision")).longValue());
             return !missing.isEmpty();
         }))) { /* Each committed batch can be resumed by another replica. */ }
         // Filter projections have an independent version; existing text documents must not hide a missing projection.
         while(Boolean.TRUE.equals(tx.execute(status->{
             db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",AdvancedSearchIndex.RULE_VERSION);
+            long floor=releases.firstAvailableRevision();
+            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",floor,AdvancedSearchIndex.RULE_VERSION);
             for(var row:missing) advanced.index(row.get("id").toString(),((Number)row.get("revision")).longValue());
             return !missing.isEmpty();
         }))) { /* Each projection batch and completion marker commit together. */ }
@@ -56,25 +59,32 @@ public class SearchIndexService implements ApplicationRunner {
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
+        String visible="v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)";
+        var scope=List.<Object>of(revision,revision,simulated,revision);
+        var population=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE "+visible,scope.toArray());
+        var frequencyArgs=new ArrayList<Object>(terms);frequencyArgs.addAll(scope);
+        var frequency=new HashMap<String,Long>();
+        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM work_revision v WHERE v.id=t.work_id AND v.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
+            frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
+        }
+        // Compute full-corpus statistics once; H2 otherwise re-expands the grouped CTE per result row.
+        double n=((Number)population.get("n")).doubleValue();var cases=new ArrayList<String>();var args=new ArrayList<Object>();
+        for(String term:terms) {
+            double df=frequency.getOrDefault(term,0L);
+            cases.add("WHEN ? THEN CAST(? AS DOUBLE PRECISION)");
+            args.add(term);
+            args.add(Math.log(1.0+(n-df+0.5)/(df+0.5)));
+        }
         String sql="""
-            WITH corpus AS (
-              SELECT d.work_id,d.revision,d.token_count FROM search_document d
-              JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision
-              WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED'
-                AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)
-            ), population AS (SELECT COUNT(*) AS n,COALESCE(AVG(token_count),1) AS avgdl FROM corpus),
-            frequency AS (
-              SELECT t.term,COUNT(*) AS df FROM search_term t JOIN corpus c ON c.work_id=t.work_id AND c.revision=t.revision
-              WHERE t.term IN (%s) GROUP BY t.term
-            ), relevance AS (
-              SELECT t.work_id,t.revision,SUM(LN(1.0+(p.n-f.df+0.5)/(f.df+0.5)) *
-                (t.weighted_tf*2.2)/(t.weighted_tf+1.2*(0.25+0.75*d.token_count/p.avgdl))) AS score
-              FROM search_term t JOIN corpus d ON d.work_id=t.work_id AND d.revision=t.revision
-              JOIN frequency f ON f.term=t.term CROSS JOIN population p
-              GROUP BY t.work_id,t.revision HAVING COUNT(*)=?
-            )
-            """.formatted(marks);
-        var args=new ArrayList<Object>(List.of(revision,revision,simulated,revision));args.addAll(terms);args.add(terms.size());
+            SELECT SUM((CASE t.term %s END)*(t.weighted_tf*2.2)
+                /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST(? AS DOUBLE PRECISION))))
+            FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+            WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN (%s)
+            HAVING COUNT(*)=?
+            """.formatted(String.join(" ",cases),marks);
+        args.add(((Number)population.get("avgLength")).doubleValue());
+        args.addAll(terms);
+        args.add(terms.size());
         return new Ranking(sql,args);
     }
 }

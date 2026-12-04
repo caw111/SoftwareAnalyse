@@ -10,7 +10,8 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class InstitutionDirectoryService {
     private final Db db;private final ObjectMapper json;
-    InstitutionDirectoryService(Db db,ObjectMapper json) {this.db=db;this.json=json;}
+    private final CatalogReleaseService releases;
+    InstitutionDirectoryService(Db db,ObjectMapper json,CatalogReleaseService releases) {this.db=db;this.json=json;this.releases=releases;}
     public record Register(@NotBlank @Size(max=100) String requestKey,@Size(max=80) String id,@NotNull @Valid InstitutionService.Details details,@NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl,boolean duplicatesReviewed) {}
     public record Edit(@NotBlank @Size(max=100) String requestKey,@NotNull @Min(0) Integer version,@NotNull @Valid InstitutionService.Details details,@NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl,boolean duplicatesReviewed) {}
     public record State(@NotBlank @Size(max=100) String requestKey,@NotNull @Min(0) Integer version,@NotNull Boolean enabled,@NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl) {}
@@ -18,7 +19,7 @@ public class InstitutionDirectoryService {
     private static String text(Map<String,Object> row,String key) {return Objects.toString(row.get(key),"");}
     private static int version(Map<String,Object> row) {return ((Number)row.get("version")).intValue();}
     private long latest() {return db.count("SELECT revision FROM catalog_release WHERE id=1");}
-    private long release(Long requested) {long latest=latest(),value=requested==null?latest:requested;if(value<0||value>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定机构目录版本不存在");return value;}
+    private long release(Long requested) {return releases.resolve(requested);}
     public String canonical(String id,long release) {var rows=db.rows("SELECT canonical_id FROM institution_identity_revision WHERE institution_id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,release,release);return rows.isEmpty()?id:text(rows.getFirst(),"canonicalId");}
     public Map<String,Object> current(String id) {return profile(id,latest());}
     public String requireSelectable(String id) {var row=current(id);if(!text(row,"state").equals("ACTIVE")||!id.equals(row.get("canonicalId"))) throw ApiException.conflict("机构已停用或归并，请核对状态并明确选择可用规范机构");return id;}
@@ -111,17 +112,17 @@ public class InstitutionDirectoryService {
         long revision=lock();String hash=hash("REGISTER",Objects.toString(input.id(),""),input,actor);var prior=prior(input.requestKey(),hash);if(prior!=null) return detail(text(prior,"institutionId"),null);
         var data=InstitutionService.normalizeRegistry(input.details());checkStrongRor(data,null);var candidates=candidates(data,null);if(!input.duplicatesReviewed()&&!candidates.isEmpty()) throw ApiException.conflict("存在名称或域名候选，请核对后明确确认独立登记："+candidateNames(candidates));
         String id=input.id()==null||input.id().isBlank()?"INST-"+Db.id():input.id().strip();if(id.length()>80) throw ApiException.bad("机构ID最多80字");db.update("INSERT INTO institution VALUES(?,?)",id,data.name());writeProfile(id,data);long next=revision+1;db.update("INSERT INTO institution_state VALUES(?,'ACTIVE',0,?,?)",id,next,next);snapshot(details(id,data),next,"ACTIVE",0,false);identity(id,id,next);
-        change(input.requestKey(),hash,"REGISTER",id,null,null,next,Map.of(),currentAt(id,next),input.reason(),input.evidenceUrl(),actor);db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return detail(id,next);
+        change(input.requestKey(),hash,"REGISTER",id,null,null,next,Map.of(),currentAt(id,next),input.reason(),input.evidenceUrl(),actor);releases.publish(next);return detail(id,next);
     }
     private Map<String,Object> currentAt(String id,long revision) {return profile(id,revision);}
     @Transactional
     public Object edit(String id,Edit input,AuthService.Actor actor) {
         actor.admin();request(input.requestKey(),input.reason(),input.evidenceUrl());long revision=lock();String hash=hash("EDIT",id,input,actor);if(prior(input.requestKey(),hash)!=null) return detail(id,null);ensure(id);var before=current(id);rawCanonical(before);expected(before,input.version());var data=InstitutionService.normalizeRegistry(input.details());checkStrongRor(data,id);var candidates=candidates(data,id);if(!input.duplicatesReviewed()&&!candidates.isEmpty()) throw ApiException.conflict("存在名称或域名候选，请核对后明确确认独立机构："+candidateNames(candidates));
-        long next=revision+1;writeProfile(id,data);snapshot(details(id,data),next,text(before,"state"),version(before)+1,false);String event=change(input.requestKey(),hash,"EDIT",id,null,null,next,before,currentAt(id,next),input.reason(),input.evidenceUrl(),actor);alias(before,event,next,input.evidenceUrl());db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return detail(id,next);
+        long next=revision+1;writeProfile(id,data);snapshot(details(id,data),next,text(before,"state"),version(before)+1,false);String event=change(input.requestKey(),hash,"EDIT",id,null,null,next,before,currentAt(id,next),input.reason(),input.evidenceUrl(),actor);alias(before,event,next,input.evidenceUrl());releases.publish(next);return detail(id,next);
     }
     @Transactional
     public Object state(String id,State input,AuthService.Actor actor) {
-        actor.admin();request(input.requestKey(),input.reason(),input.evidenceUrl());long revision=lock();String hash=hash("STATE",id,input,actor);if(prior(input.requestKey(),hash)!=null) return detail(id,null);ensure(id);var before=current(id);rawCanonical(before);expected(before,input.version());if(input.enabled()==null) throw ApiException.bad("请明确启用或停用");String state=input.enabled()?"ACTIVE":"DISABLED";long next=revision+1;snapshot(before,next,state,version(before)+1,false);change(input.requestKey(),hash,input.enabled()?"ENABLE":"DISABLE",id,null,null,next,before,currentAt(id,next),input.reason(),input.evidenceUrl(),actor);db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return detail(id,next);
+        actor.admin();request(input.requestKey(),input.reason(),input.evidenceUrl());long revision=lock();String hash=hash("STATE",id,input,actor);if(prior(input.requestKey(),hash)!=null) return detail(id,null);ensure(id);var before=current(id);rawCanonical(before);expected(before,input.version());if(input.enabled()==null) throw ApiException.bad("请明确启用或停用");String state=input.enabled()?"ACTIVE":"DISABLED";long next=revision+1;snapshot(before,next,state,version(before)+1,false);change(input.requestKey(),hash,input.enabled()?"ENABLE":"DISABLE",id,null,null,next,before,currentAt(id,next),input.reason(),input.evidenceUrl(),actor);releases.publish(next);return detail(id,next);
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object preview(String source,String target,AuthService.Actor actor) {actor.admin();var a=current(source);var b=current(target);mergeable(a,b);long revision=latest();return Map.of("source",detail(source,revision),"target",detail(target,revision),"sourceVersion",a.get("version"),"targetVersion",b.get("version"),"revision",revision,"notes","仅归并重复登记的同一机构；原ID、原名、旧ROR、来源署名、历史目录及全部门户/成果授权保留。真实机构重组、拆分和上下级不得据此归并。");}
@@ -139,7 +140,7 @@ public class InstitutionDirectoryService {
         var members=profiles(revision,null).stream().filter(r->r.get("canonicalId").equals(input.sourceId())).toList();long next=revision+1;
         for(var member:members) {ensure(text(member,"id"));snapshot(member,next,"MERGED",version(member)+1,false);identity(text(member,"id"),input.targetId(),next);}
         snapshot(target,next,"ACTIVE",version(target)+1,false);String event=change(input.requestKey(),hash,"MERGE",input.targetId(),input.sourceId(),input.targetId(),next,Map.of("source",source,"target",target,"members",members),Map.of("target",currentAt(input.targetId(),next),"relatedIds",profiles(next,null).stream().filter(r->r.get("canonicalId").equals(input.targetId())).map(r->r.get("id")).toList()),input.reason(),input.evidenceUrl(),actor);
-        for(var member:members) {alias(member,event,next,input.evidenceUrl());if(!member.get("id").equals(input.sourceId())) db.update("INSERT INTO institution_change_subject VALUES(?,?)",event,member.get("id"));}db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return detail(input.targetId(),next);
+        for(var member:members) {alias(member,event,next,input.evidenceUrl());if(!member.get("id").equals(input.sourceId())) db.update("INSERT INTO institution_change_subject VALUES(?,?)",event,member.get("id"));}releases.publish(next);return detail(input.targetId(),next);
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object history(String id,AuthService.Actor actor) {actor.admin();db.one("SELECT id FROM institution WHERE id=?",id);var events=db.rows("SELECT c.* FROM institution_change c JOIN institution_change_subject s ON s.change_id=c.id WHERE s.institution_id=? ORDER BY c.revision,c.id",id);for(var row:events) {row.put("before",json.readTree(text(row,"beforeJson")));row.put("after",json.readTree(text(row,"afterJson")));row.remove("beforeJson");row.remove("afterJson");row.remove("requestHash");}return Map.of("id",id,"events",events,"profiles",db.rows("SELECT * FROM institution_revision WHERE id=? ORDER BY revision",id),"identities",db.rows("SELECT * FROM institution_identity_revision WHERE institution_id=? ORDER BY revision",id),"aliases",aliases(latest()).stream().filter(a->a.get("institutionId").equals(id)).toList());}

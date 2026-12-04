@@ -12,7 +12,8 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class GovernanceService {
     private final Db db;private final ImportService imports;private final ObjectMapper json;private final Validator validator;private final CatalogRevisionStore snapshots;private final SearchIndexService index;
-    GovernanceService(Db db,ImportService imports,ObjectMapper json,Validator validator,CatalogRevisionStore snapshots,SearchIndexService index) {this.db=db;this.imports=imports;this.json=json;this.validator=validator;this.snapshots=snapshots;this.index=index;}
+    private final CatalogReleaseService releases;
+    GovernanceService(Db db,ImportService imports,ObjectMapper json,Validator validator,CatalogRevisionStore snapshots,SearchIndexService index,CatalogReleaseService releases) {this.db=db;this.imports=imports;this.json=json;this.validator=validator;this.snapshots=snapshots;this.index=index;this.releases=releases;}
     public record Revision(@NotNull @Min(0) Long baseRevision,@NotNull @Valid ImportService.WorkInput work,
         @NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl,boolean locked) {}
     public record Decision(@NotNull @Min(0) Integer version,@NotNull @Min(0) Long baseRevision,@NotBlank String action,
@@ -82,7 +83,7 @@ public class GovernanceService {
             sourceId,id,change,evidence,checksum,raw,now,next,raw);
         db.update("INSERT INTO governance_change(id,work_id,base_revision,published_revision,before_json,after_json,actor_id,reason,evidence_url,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
             change,id,expected,next,json.writeValueAsString(before),raw,actor.id(),reason,evidence,now);
-        snapshots.publish(id,next);index.index(id,next);db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);
+        snapshots.publish(id,next);index.index(id,next);releases.publish(next);
         imports.audit(actor.id(),id,"METADATA_REVISED",Long.toString(expected),Long.toString(next),reason);return next;
     }
     @Transactional

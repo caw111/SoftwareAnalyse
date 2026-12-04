@@ -195,7 +195,8 @@ public class CrossrefClient {
             contributors.add(new ImportService.Contributor(null,limit(name,100),"AUTHOR",null,orcid,affiliations));
         }
         Integer cited=item.path("is-referenced-by-count").isIntegralNumber()?item.path("is-referenced-by-count").asInt():null;if(cited!=null&&cited<0) cited=null;
-        var details=new LinkedHashMap<String,Object>();details.put("sourceType",type);details.put("classificationStatus","UNCLASSIFIED");details.put("parserVersion","crossref-v2-references");
+        var details=new LinkedHashMap<String,Object>();details.put("sourceType",type);details.put("classificationStatus","UNCLASSIFIED");details.put("parserVersion","crossref-v3-bibliography");
+        details.putAll(bibliography(item));
         details.put("invalidOrcidCount",invalidOrcids);
         details.put("publisher",limit(item.path("publisher").asText(""),300));details.put("authorsTruncated",Math.max(0,item.path("author").size()-contributors.size()));
         var access=new LinkedHashMap<String,Object>();
@@ -221,6 +222,22 @@ public class CrossrefClient {
         return new ImportService.WorkInput("PAPER",title,date,doi,null,null,null,
             limit(cleanText(item.path("abstract").asText("")),16000),limit(firstText(item.path("container-title")),300),cited,cited==null?null:"Crossref","UNKNOWN",false,
             doi,"https://doi.org/"+encode(doi),contributors,List.of(),List.of(),details,json.convertValue(item,Map.class),updated);
+    }
+    static Map<String,String> bibliography(JsonNode item) {
+        var fields=new LinkedHashMap<String,String>();
+        fields.put("volume",bibliographicValue(item.path("volume")));
+        fields.put("issue",bibliographicValue(item.path("issue")));
+        fields.put("pages",bibliographicValue(item.path("page")));
+        fields.put("articleNumber",bibliographicValue(item.path("article-number")));
+        fields.values().removeIf(String::isEmpty);
+        return fields;
+    }
+    static String bibliographicValue(JsonNode field) {
+        if(!field.isString()&&!field.isIntegralNumber()) return "";
+        String value=field.asText().strip();
+        // Keep the full identifier or omit it from public details. Raw metadata retains the source value.
+        if(value.length()>256||value.codePoints().anyMatch(Character::isISOControl)) return "";
+        return value;
     }
     private static String cleanText(String value) {
         String plain=value.replaceAll("(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>"," ").replaceAll("<[^>]+>"," ");

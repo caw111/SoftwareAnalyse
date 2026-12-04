@@ -11,15 +11,15 @@ public class FieldTaxonomyService {
     public static final String UNCLASSIFIED="__UNCLASSIFIED__";
     public static final int MAX_NODES=500,MAX_DEPTH=20;
     private final Db db;private final ImportService audit;
-    FieldTaxonomyService(Db db,ImportService audit) {this.db=db;this.audit=audit;}
+    private final CatalogReleaseService releases;
+    FieldTaxonomyService(Db db,ImportService audit,CatalogReleaseService releases) {this.db=db;this.audit=audit;this.releases=releases;}
     public record Node(@NotBlank @Size(max=100) String name,@Size(max=100) String parent) {}
     public record Replace(@NotNull @Min(0) Long baseRevision,@NotBlank @Size(max=200) String sourceName,
         @NotBlank @Size(max=2048) String sourceUrl,@NotBlank @Size(max=2000) String reason,
         @NotNull @Size(max=MAX_NODES) List<@NotNull @Valid Node> nodes) {}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object tree(Long revision) {
-        long latest=db.count("SELECT revision FROM catalog_release WHERE id=1"),requested=revision==null?latest:revision;
-        if(requested<0||requested>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定分类目录版本不存在，请重新载入");
+        long requested=releases.resolve(revision);
         long taxonomy=db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",requested);
         var releases=db.rows("SELECT source_name,source_url,reason,created_at FROM field_taxonomy_release WHERE revision=?",taxonomy);
         var result=new LinkedHashMap<String,Object>();result.put("catalogRevision",requested);result.put("taxonomyRevision",taxonomy);
@@ -44,7 +44,7 @@ public class FieldTaxonomyService {
         for(String descendant:ordered) {String ancestor=descendant;int distance=0;while(ancestor!=null) {closure.add(new Object[]{next,ancestor,descendant,distance++});ancestor=nodes.get(ancestor);}}
         if(!closure.isEmpty()) db.jdbc.batchUpdate("INSERT INTO field_taxonomy_closure(revision,ancestor,descendant,depth) VALUES(?,?,?,?)",closure);
         audit.audit(actor.id(),"field-taxonomy","FIELD_TAXONOMY_REPLACED",Long.toString(previous),Long.toString(next),input.reason().strip());
-        db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return tree(next);
+        releases.publish(next);return tree(next);
     }
     private static Map<String,String> normalize(List<Node> input) {
         var nodes=new LinkedHashMap<String,String>();var normalized=new HashSet<String>();

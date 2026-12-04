@@ -80,12 +80,21 @@ class CrawlIntegrationTest {
     }
     @Test void boundedBudgetCompletesWithoutAdvancingWatermarkAndKeepsRawMetadata() {
         var task=start(task("BOUNDED",2,5,2));String first=doi(),second=doi();
-        page(List.of(item(first,"Real fixture one"),item(second,"Real fixture two")),"next-one",5);runPage();
+        var printed=item(first,"Real fixture one");printed.putAll(Map.of("volume"," 08 ","issue","S1","page","S1-S9","article-number","e002"));
+        var electronic=item(second,"Real fixture two");electronic.put("article-number","000031");electronic.put("page",null);
+        electronic.put("volume",Map.of("unrecognized",1));electronic.put("issue"," ");
+        page(List.of(printed,electronic),"next-one",5);runPage();
         var result=state(task);assertEquals("SUCCESS",result.get("state"));assertEquals("LIMIT_REACHED",result.get("completionReason"));
         assertEquals(2,((Number)result.get("received")).intValue());assertEquals(2,((Number)result.get("inserted")).intValue());
         assertEquals(0,db.count("SELECT COUNT(*) FROM crawl_checkpoint"));
         assertEquals(1,db.count("SELECT COUNT(*) FROM crawl_page WHERE task_id=?",task.get("id")));
         assertTrue(db.one("SELECT raw_json FROM crawl_page WHERE task_id=?",task.get("id")).get("rawJson").toString().contains(first));
+        var printDetails=json.readTree(db.one("SELECT details_json FROM work WHERE doi=?",first).get("detailsJson").toString());
+        assertEquals("08",printDetails.path("volume").asText());assertEquals("S1",printDetails.path("issue").asText());
+        assertEquals("S1-S9",printDetails.path("pages").asText());assertEquals("e002",printDetails.path("articleNumber").asText());
+        var electronicDetails=json.readTree(db.one("SELECT details_json FROM work WHERE doi=?",second).get("detailsJson").toString());
+        assertEquals("000031",electronicDetails.path("articleNumber").asText());
+        assertFalse(electronicDetails.has("pages"));assertFalse(electronicDetails.has("volume"));assertFalse(electronicDetails.has("issue"));
         assertEquals(0,db.count("SELECT COUNT(*) FROM work_field f JOIN work w ON w.id=f.work_id WHERE w.doi=?",first));
         assertTrue(URLDecoder.decode(requests.getFirst(),StandardCharsets.UTF_8).contains("from-index-date:2025-01-01,until-index-date:2025-01-02,issn:0098-5589"));
     }

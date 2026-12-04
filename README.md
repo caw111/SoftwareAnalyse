@@ -4,11 +4,11 @@
 
 ## 日常使用
 
-从 [GitHub Release](https://github.com/caw111/SoftwareAnalyse/releases/tag/v0.5.1-pipeline.1) 下载 `AcademicPlatform-local-windows-x64.zip`，完整解压到可写目录后双击 `Start.cmd`。包内包含桌面客户端、后端和 Java 运行时，可在 Windows x64 上本地运行。
+要运行本批核心业务，在 GitHub 下载完整 Windows 运行包。先解开 Actions 附件，再把其中的 `AcademicPlatform-local-windows-x64.zip` 完整解压到可写目录，双击 `Start.cmd`。包内包含桌面客户端、后端和 Java 运行时。[含新版论文题录的 Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47341359792/artifacts/15847470192) · [历史稳定版 v0.5.1](https://github.com/caw111/SoftwareAnalyse/releases/tag/v0.5.1-pipeline.1)
 
 启动器使用本机 API `http://127.0.0.1:18082` 和管理端口 18083。关闭桌面后运行 `Stop.cmd` 停止后端。数据保存在解压目录的 `backend/data`，后续启动会保留数据。初始包含 64 条明确标记的模拟成果，演示账号见下表。
 
-独立 EXE 默认连接本机8080；启动器会为此次运行设置18082地址。已有 `ACADEMIC_API_URL` 或登录页服务器设置仍可显式指定其他 API。2026-12-03 已配置新服务器；合入 main 并通过全部 CI 后自动发布和部署，配置与实际上线状态见 [新服务器记录](docs/server-setup.md)。当前新业务运行包以最新 GitHub Actions 制品为准，上述 v0.5.1 Release 为历史稳定包。
+独立 EXE 默认连接本机 8080。启动器为此次运行设置 18082 地址，也可通过 `ACADEMIC_API_URL` 或登录页设置指定 API。合入 main 且通过测试后，GitHub 自动发布镜像并部署到已配置的服务器。[服务器配置与上线记录](docs/server-setup.md) · [核心业务验收](docs/core-business-delivery.md)
 
 ## 本机开发
 

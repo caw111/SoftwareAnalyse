@@ -13,6 +13,7 @@ public sealed class ApiClient : IDisposable
     private readonly HttpClient http;
     public string? Token { get; set; }
     public long LastMilliseconds { get; private set; }
+    public Uri BaseAddress => http.BaseAddress!;
     public ApiClient(string address)
     {
         if (!Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var uri) ||
@@ -50,7 +51,7 @@ public sealed class ApiClient : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized) Token = null;
-                throw new ApiFailure((int)response.StatusCode, value?.Text("message") ?? "请求失败，请稍后重试");
+                throw new ApiFailure((int)response.StatusCode, value?.Text("message") ?? "请求失败，请稍后重试", value?.Text("code") ?? "");
             }
             return value ?? new JsonObject();
         }
@@ -62,7 +63,7 @@ public sealed class ApiClient : IDisposable
     }
     public void Dispose() => http.Dispose();
 }
-public sealed class ApiFailure(int status, string message) : Exception(message) { public int Status { get; } = status; }
+public sealed class ApiFailure(int status, string message, string code = "") : Exception(message) { public int Status { get; } = status; public string Code { get; } = code; }
 public static class JsonValues
 {
     public static string Text(this JsonNode node, string key, string fallback = "") => node[key]?.ToString() ?? fallback;
@@ -126,7 +127,7 @@ public static class Labels
     public static string DateKind(string kind) => kind switch { "publication_date" => "出版时间", "grant_date" => "授权时间", "funding_year" => "资助年度", "award_year" => "奖励年度", _ => kind };
     public static string Precision(string precision) => precision switch { "year" => "年精度", "month" => "月精度", "day" => "日精度", _ => "精度未知" };
     public static string Identifier(string type) => type switch { "application_number" => "申请号", "approval_number" => "批准号", "award_project_number" => "奖励项目编号", _ => type };
-    public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", _ => field };
+    public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", "projectCategory" => "项目类别", "awardName" => "奖项名称", "awardLevel" => "奖级", "recipientType" => "获奖对象类型", "completionUnitsRaw" => "公布完成单位（原文）", _ => field };
     public static string Type(string type) => type switch { "PAPER" => "论文", "PATENT" => "授权专利", "PROJECT" => "科研项目", "AWARD" => "获奖", _ => type };
     public static string Kind(string kind) => kind switch { "CORRECTION" => "公共题录纠错", "INDEX" => "论文补采申请", "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "科研身份核验", "PORTAL" => "门户认领", "OUTCOME" => "成果申领", "REVOKE" => "撤销成果关联", _ => kind };
     public static string State(string state) => state switch
@@ -146,6 +147,8 @@ public sealed class CrawlSourceVm(JsonNode data)
     public string ScopeKind => Data.Text("scopeKind", Id == "crossref" ? "CROSSREF_WINDOW" : "");
     public bool IsBatch => ScopeKind == "REGISTERED_BATCH";
     public bool IsCrossref => ScopeKind == "CROSSREF_WINDOW";
+    public bool IsOpenAlex => ScopeKind == "OPENALEX_SEARCH";
+    public bool IsApi => IsCrossref || IsOpenAlex;
     public bool Deprecated => Data.Flag("deprecated");
     public bool Available => !Deprecated && (Data["available"] == null || Data.Flag("available"));
     public string UnavailableReason => Data.Text("deprecationReason") is { Length: > 0 } reason ? reason
@@ -173,6 +176,7 @@ public sealed class CrawlTaskVm(JsonNode data, CrawlSourceVm? source = null)
     public string ModeLabel => Data.Text("mode") == "INCREMENTAL" ? "窗口增量" : Data.Text("batchId").Length > 0 ? "清单限量" : "限量采集";
     public string ScopeLabel => Data.Text("batchId") is { Length: > 0 } batchId
         ? source?.Batches.FirstOrDefault(batch => batch.Id == batchId)?.Label ?? batchId
+        : Data.Text("sourceId") == "openalex" ? Data.Text("queryText") + " · 发表年 " + Data.Text("fromPublicationYear", "不限") + "–" + Data.Text("toPublicationYear", "不限")
         : Data.Text("doi") is { Length: > 0 } doi ? "DOI " + doi
         : string.Join(" · ", new[] { Data.Text("issn"), Data.Text("queryText"), Data.Text("fromDate") + " → " + Data.Text("untilDate") }.Where(value => value.Length > 0));
     public long Received => Data.Number("received"); public long Inserted => Data.Number("inserted"); public long Updated => Data.Number("updated");

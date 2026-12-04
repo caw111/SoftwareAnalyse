@@ -75,11 +75,13 @@ sudo openssl x509 -in /opt/academic-platform/tls/edge/server.pem -noout -dates -
 
 ## GitHub Actions 与连续部署
 
+2026-12-04：PR #3已合入main，但首次部署尚未成功。详见[新服务器状态](server-setup.md#首次部署失败与脚本更新)。仓库中的部署脚本已为registry登录、固定摘要拉取、镜像标签读取分别设置60/600/30秒上限，TERM后10秒强制结束；这些命令不继承部署锁，临时凭据目录在退出时清理。15项无真实容器回归通过，包括忽略TERM的三类超时在初次部署/升级两种状态下的清理、锁释放和零数据库变更。该上限只覆盖registry阶段，Compose、备份及完整部署预算另需E08验收。服务器已安装的脚本需要管理员显式更新，合入应用镜像不会自动替换它。
+
 [CI工作流](../.github/workflows/ci.yml) 在push Group2/main、指向Group2/main的PR以及手动触发时执行。全部使用GitHub托管运行器，不允许不可信PR进入服务器runner。
 
 | 作业 | 检查或动作 |
 | --- | --- |
-| backend-h2 | Java21、Gradle wrapper、H2功能测试、bootJar、9项纯mock部署回归；保存JAR及SHA-256 |
+| backend-h2 | Java21、Gradle wrapper、H2功能测试、bootJar、15项纯mock部署回归；保存JAR及SHA-256 |
 | backend-postgres | 独立PostgreSQL17 service运行同套功能测试；不使用生产凭据/数据库 |
 | windows-desktop | Windows上WPF Release构建、自带运行时win-x64 EXE与SHA-256产物 |
 | publish | 前三项通过后，下载同次运行的测试JAR并核验哈希，用Dockerfile.runtime封装推送GHCR |
@@ -91,7 +93,7 @@ sudo openssl x509 -in /opt/academic-platform/tls/edge/server.pem -noout -dates -
 
 CI专用Ed25519密钥与用户登录密钥分开。服务器authorized_keys限制为 `restrict` + forced-command，唯一接受 `deploy <commitSHA> sha256:<digest>`；一般shell命令、端口转发被拒绝。SSH严格校验预登记主机指纹。短期 `GITHUB_TOKEN` 和本次actor通过标准输入两行传输，不放在命令参数或日志中；服务器使用临时0600 Docker配置拉取私有GHCR镜像，退出时清理。没有长期registry token留在服务器。
 
-部署同时受Actions串行组和服务器 `flock` 保护；main正在执行的发布不会因下一次推送被中断。服务器核验镜像标签，已有部署升级前执行 `pg_dump -Fc`，原子切换release配置，再等待Compose健康、readiness、18081后端接口及使用专用CA校验的TLS代理接口全部成功。成功写入 `releases/<SHA>.env` 和 `deployments.log`；失败恢复上一应用镜像并再次检查健康，**不自动回滚数据库**。迁移须保持旧应用兼容；不兼容迁移或回滚仍失败时需人工处理。9项mock验证覆盖失败路径（含TLS代理失败后的应用回滚），但不等于真实生产故障演练。
+部署同时受Actions串行组和服务器 `flock` 保护；main正在执行的发布不会因下一次推送被中断。服务器核验镜像标签，已有部署升级前执行 `pg_dump -Fc`，原子切换release配置，再等待Compose健康、readiness、18081后端接口及使用专用CA校验的TLS代理接口全部成功。成功写入 `releases/<SHA>.env` 和 `deployments.log`；失败恢复上一应用镜像并再次检查健康，**不自动回滚数据库**。迁移须保持旧应用兼容；不兼容迁移或回滚仍失败时需人工处理。15项mock验证覆盖失败路径（含TLS代理失败后的应用回滚），但不等于真实生产故障演练。
 
 ## 本机开发与备用模板
 

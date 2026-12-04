@@ -6,13 +6,19 @@ on:
   pull_request:
     branches: [Group2, main]
   workflow_dispatch:
+    inputs:
+      hosted_performance:
+        description: Run the isolated 10,000-work performance acceptance on a GitHub-hosted runner
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # PR updates may cancel obsolete checks. Main pushes never interrupt deployment.
 concurrency:
-  group: academic-ci-${{ github.event.pull_request.number || github.ref }}
+  group: academic-ci-${{ github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -23,6 +29,11 @@ env:
   IMAGE_NAME: ghcr.io/caw111/softwareanalyse-api
 
 jobs:
+  hosted-performance:
+    if: github.event_name == 'workflow_dispatch' && inputs.hosted_performance
+    needs: [backend-h2, backend-postgres]
+    uses: ./.github/workflows/hosted-performance.yml
+
   backend-h2:
     name: Backend / Java 21 / H2
     runs-on: ubuntu-24.04
@@ -43,10 +54,14 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || github.repository != 'caw111/SoftwareAnalyse' }}
+      - name: Verify bounded dependency retry behavior without network access
+        run: python3 ../scripts/test-ci-gradle.py --output build/reports/ci-gradle-mock.json
       - name: Run functional tests and build the deployable JAR
         run: |
-          bash ./gradlew --no-daemon --console=plain test bootJar
+          bash ../scripts/ci-gradle.sh --no-daemon --console=plain -Pcoverage test jacocoTestReport bootJar
           sha256sum build/libs/academic-platform-api.jar > build/libs/academic-platform-api.jar.sha256
+      - name: Check line coverage for each of the three core modules
+        run: python3 ../scripts/core-coverage.py build/reports/jacoco/test/jacocoTestReport.xml build/reports/jacoco/test/core-modules.json
       - name: Verify deployment failure and rollback behavior without real containers
         run: sudo python3 ../scripts/test-deployment.py --script ../deploy/server/deploy.sh
       - name: Preserve H2 test reports
@@ -58,6 +73,8 @@ jobs:
             backend/build/test-results/test/
             backend/build/reports/tests/test/
             backend/build/reports/advanced-search-evaluation.json
+            backend/build/reports/jacoco/test/
+            backend/build/reports/ci-gradle-mock.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve the tested JAR
@@ -111,7 +128,7 @@ jobs:
           TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/academic_test
           TEST_DB_USER: academic_test
           TEST_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci-only
-        run: bash ./gradlew --no-daemon --console=plain test
+        run: bash ../scripts/ci-gradle.sh --no-daemon --console=plain test
       - name: Preserve PostgreSQL test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -127,6 +144,7 @@ jobs:
   windows-desktop:
     name: Windows / WPF build and self-contained EXE
     needs: backend-h2
+    if: github.event_name != 'workflow_dispatch' || !inputs.hosted_performance
     runs-on: windows-2025
     timeout-minutes: 25
     defaults:
@@ -175,7 +193,7 @@ jobs:
             if (!$report.ok -or $report.api -ne $env:ACADEMIC_API_URL) { throw 'Desktop/API connection report failed.' }
             $env:ACADEMIC_SMOKE_OUTPUT = Join-Path $PWD 'artifacts/core-business/core-smoke.json'
             $business = Start-Process -FilePath './artifacts/windows-x64/AcademicDesktop.exe' -ArgumentList '--core-smoke' -WindowStyle Hidden -PassThru
-            if (!$business.WaitForExit(240000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
+            if (!$business.WaitForExit(420000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
             if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
             $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
             if (!$acceptance.ok) { throw "Native business acceptance failed: $($acceptance.error)" }
@@ -199,6 +217,11 @@ jobs:
             }
             if ('advanced-search-native-multi-fields-taxonomy-return-and-recovery' -notin $acceptance.checks) { throw 'Missing advanced search business evidence.' }
             if ('institution-native-governance-history-and-scholar-fields' -notin $acceptance.checks) { throw 'Missing institution governance business evidence.' }
+            if ('graph-native-complete-pan-paths-evidence-version-return-limit-origin' -notin $acceptance.checks) { throw 'Missing graph network native business evidence.' }
+            if ('openalex-native-bounded-form-reset-budget-and-unstarted-task' -notin $acceptance.checks) { throw 'Missing OpenAlex native bounded form evidence.' }
+            if ('statistics-native-rebuild-repeat-old-snapshot-and-versioned-drilldown' -notin $acceptance.checks) { throw 'Missing statistics rebuild native business evidence.' }
+            if ('catalog-retention-policy-and-audited-reclaim' -notin $acceptance.checks) { throw 'Missing catalog retention and reclaim evidence.' }
+            if ('catalog-native-unavailable-version-explicit-latest-search-statistics-network-and-return' -notin $acceptance.checks) { throw 'Missing explicit latest-version recovery native evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

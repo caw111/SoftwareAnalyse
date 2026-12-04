@@ -8,8 +8,22 @@ namespace AcademicDesktop;
 public partial class MainWindow
 {
     private static string ObservationTime(JsonNode data, string key) => data[key] == null ? "未提供观测时间" : DateTimeOffset.FromUnixTimeMilliseconds(data.Number(key)).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+    private static bool IsPaperBibliographicField(string field) => field is "volume" or "issue" or "pages" or "articleNumber" or "firstPage" or "lastPage" or "pageOrArticleNumber";
     private void AddPaperAccess(Panel panel, JsonNode work, Window owner)
     {
+        if (work.Text("type") == "PAPER" && work["details"] is JsonObject bibliography)
+        {
+            var parts = new List<string>();
+            void Part(string label, string key) { string value = bibliography.Text(key); if (!string.IsNullOrWhiteSpace(value)) parts.Add(label + "：" + value); }
+            Part("卷", "volume"); Part("期", "issue"); Part("页码", "pages");
+            if (string.IsNullOrWhiteSpace(bibliography.Text("pages"))) { Part("起始页", "firstPage"); Part("末页", "lastPage"); }
+            Part("文章编号", "articleNumber"); Part("页码或文章编号", "pageOrArticleNumber");
+            if (parts.Count > 0)
+            {
+                panel.Children.Add(Text("出版题录", 14, true)); var summary = Text(string.Join(" · ", parts), 12);
+                AutomationProperties.SetAutomationId(summary, "PaperBibliography"); panel.Children.Add(summary);
+            }
+        }
         if (work["paperAccess"] is not JsonObject data) return;
         panel.Children.Add(Text("论文访问与参考文献", 14, true));
         void Link(string label, string key)

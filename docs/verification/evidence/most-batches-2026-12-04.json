@@ -1,0 +1,62 @@
+{
+  "source": "MOST",
+  "jarSha256": "eef387e62624409cbe073fac4a2f427bcbddaef2c4a31ece6048e1c7a4edc7f6",
+  "runs": [
+    {
+      "id": "400ffcef-837e-4e2a-b44c-c8901c1eefce",
+      "batchId": "most-natural-science-2020",
+      "state": "SUCCESS",
+      "completionReason": "SOURCE_EXHAUSTED",
+      "received": 46,
+      "inserted": 46,
+      "unchanged": 0,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 3,
+      "errorCode": "",
+      "errorMessage": "",
+      "publicationRevision": 3,
+      "sourceSha256": "e013a29d37ccdec328e2e93cf5f52e3b505f7367e551c9a4c2587d06e08f15ea"
+    },
+    {
+      "id": "42b108fe-b579-43e4-8474-0b5c2fbb59c3",
+      "batchId": "most-natural-science-2023",
+      "state": "SUCCESS",
+      "completionReason": "SOURCE_EXHAUSTED",
+      "received": 49,
+      "inserted": 49,
+      "unchanged": 0,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 3,
+      "errorCode": "",
+      "errorMessage": "",
+      "publicationRevision": 6,
+      "sourceSha256": "5128b28e562aead5908abdec418faa8be7d9b969beb9731d567dcb6b54ee114c"
+    },
+    {
+      "id": "99e89c2e-1eb5-46dc-b2c8-d29b85f76e31",
+      "batchId": "most-natural-science-2020",
+      "state": "SUCCESS",
+      "completionReason": "SOURCE_EXHAUSTED",
+      "received": 46,
+      "inserted": 0,
+      "unchanged": 46,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 3,
+      "errorCode": "",
+      "errorMessage": "",
+      "publicationRevision": 6,
+      "sourceSha256": "e013a29d37ccdec328e2e93cf5f52e3b505f7367e551c9a4c2587d06e08f15ea"
+    }
+  ],
+  "ok": true,
+  "canonicalAwards": 95,
+  "revision": 6,
+  "statisticsTotal": 95,
+  "reusedIdentifierHasDistinctWorks": true
+}

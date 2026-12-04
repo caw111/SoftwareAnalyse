@@ -141,7 +141,7 @@ GET /api/works/{id}?revision=1
 
 ## 服务器采集任务与质量查看（v0.5）
 
-以下接口全部要求 ADMIN；列表和详情返回的数据库字段以 camelCase 命名。当前可用来源为 `crossref`（论文）和 `cnipa-patents`、`nsfc-projects`、`most-awards` 三个固定公告适配器。`lynu-patents` 只保留历史解释，已弃用。管理员选择范围或已登记批次，不输入任意抓取 URL；固定批次与字段边界见 [来源说明](design/sources-v0.5.md)，当前实测范围与未完成项见 [v0.5 验证记录](verification/server-v0.5.md)。
+以下接口全部要求 ADMIN；列表和详情返回的数据库字段以 camelCase 命名。当前可用来源为 `crossref` 和 `openalex`（论文）和 `cnipa-patents`、`nsfc-projects`、`most-awards` 三个固定公告适配器。`lynu-patents` 只保留历史解释，已弃用。管理员选择范围或已登记批次，不输入任意抓取 URL；固定批次与字段边界见 [来源说明](design/sources-v0.5.md)，当前实测范围与未完成项见 [v0.5 验证记录](verification/server-v0.5.md)。
 
 | 方法与路径 | 说明 |
 | --- | --- |
@@ -167,6 +167,7 @@ GET /api/works/{id}?revision=1
 {"sourceId":"crossref","issn":"1476-4687","query":"quantum","fromDate":"2026-11-01","untilDate":"2026-11-02","fromPublicationYear":2020,"toPublicationYear":2026,"mode":"BOUNDED","maxRecords":40,"pageSize":20,"maxPages":2}
 ```
 
+- OpenAlex 使用 `sourceId=openalex`、`mode=BOUNDED`、关键词 `query` 和可选出版年。固定页大小，条数预算为页大小的正整数倍。配置状态通过 `apiKeyConfigured` 返回。[实际请求与字段规则](verification/openalex-2026-12-04.md)
 - Crossref 的 DOI 与 ISSN/关键词互斥。非 DOI 请求须至少给出 ISSN 或关键词，固定索引时间窗口为 1–31 天，不能晚于当前 UTC 日期。出版年可选，索引日期与出版日期含义不同。
 - pageSize、maxPages 均 1–100；maxRecords 为来源返回的原始记录总预算（1–10,000），包含重复、更新和排除记录，**不承诺等量新增**。返回分别统计 received、inserted、updated、unchanged、excluded、conflicts。
 - BOUNDED 达预算可以 SUCCESS/LIMIT_REACHED，但从不推进完整同步水位。INCREMENTAL 仅在窗口扫尽时 SUCCESS 并推进水位；预算先耗尽则 FAILED/LIMIT_REACHED，已提交页仍可查，可创建 parentTaskId 关联的新任务扩大预算。DOI 定向任务不推进水位。
@@ -179,15 +180,15 @@ GET /api/works/{id}?revision=1
 
 统计 `/api/statistics` 在原类型/年份/机构计数外增加热点 `hotspots`、分母 `hotspotDenominator`、逐年 `hotspotTrend`/`hotspotBuckets`、规则 `hotspotRule` 和覆盖率 `coverage`。热点频次按每篇成果去重，只使用题名/摘要；未知年份单独成桶，不推测未来趋势。完整算法和 ER 见 [构件设计](design/component-design.md)、[数据库设计](design/database-er.md)。
 
-## 固定公告批次 API（v0.5）
+## 固定公告批次 API
 
 来源对象增加 sourceName、outcomeType、scopeKind、endpoint、batches、supportsIncremental、supportsSchedule。batches 每项包含 id、label、year、url、contentType；year 表示注册批次年度，不保证等于每条成果业务年（CNIPA 专利授权年份仍未知）。客户端应按能力切换参数，不能把公告视为 Crossref 期刊窗口。
 
-| sourceId | 已登记 batchId | v0.5 状态 |
+| sourceId | 已登记 batchId | 状态 |
 | --- | --- | --- |
 | cnipa-patents | cnipa-25-gold-2025 | 可用 |
 | nsfc-projects | nsfc-life-key-2019 | 可用 |
-| most-awards | most-natural-science-2023 | 可用 |
+| most-awards | most-natural-science-2023、most-natural-science-2020 | 可用，按所选批次核对公告年度 |
 | lynu-patents | lynu-grants-2025 | 已弃用，仅解释历史任务 |
 
 来源状态新增 `available`、`deprecated`、`deprecationReason`。`available=false` 是应用弃用策略，与管理员临时配置的 `enabled=false` 不同，不能用来源设置重新启用。创建 LYNU 任务、修改其设置、START 或 RETRY 返回409；历史任务、原始页和已发布成果继续可读。内部执行/迁移终止原因是 `SOURCE_DEPRECATED`，不是新增HTTP状态码。客户端隐藏弃用来源的新建/设置入口，历史页显示弃用说明并禁止重启。
@@ -258,3 +259,7 @@ GET `/api/admin/lifecycle?q=&state=&page=0&size=20`，管理员按标题/ID与AC
 GET `/api/papers/resolve?doi=DOI或doi.org链接&dataset=real|demo&revision=可选版本`，公共接口。返回规范doi、publisherUrl、同数据集同目录版本的local（未收录为null）、revision及dataset；不请求外站。格式/长度/数据集错误400，不存在的目录版本410。
 
 论文GET works/{id}响应增加paperAccess：publisherUrl、OA状态/来源/核验/页面/PDF、references及每条local/publisherUrl、referenceTotal、referencesState（UNKNOWN/KNOWN_EMPTY/AVAILABLE/PARTIAL）、citationCheckedAt/oaCheckedAt/referencesCheckedAt及notes。所有时间为已接受匹配元数据的最近入库观测，不等于实时核查；没有证据则null。结构化输入和限制见[论文访问设计](design/paper-access.md)。参考内链固定同版，不按题名模糊匹配，私有原始响应不公开。
+
+## 完整共著网络（E05）
+
+GET /api/graph与/api/graph/path复用公开检索的完整筛选条件，固定dataset/revision，返回完整节点/边和口径指标；路径start/end为独立人物。无六跳截止，等长路径稳定选择并提示；2000节点或10000边超限返回422 GRAPH_LIMIT而非无路径。GET /api/graph/evidence接收source/target及同版完整条件，page从0开始、size为1–100；返回total/items，可分页查看全部共同论文并打开同版详情。规则见[设计](design/coauthor-network.md)。

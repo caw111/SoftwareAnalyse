@@ -22,10 +22,12 @@ public partial class MainWindow
     {
         Pages.IsEnabled = !value; Navigation.IsEnabled = !value; Dataset.IsEnabled = !value;
         SessionButton.IsEnabled = !value; CertificationForm.IsEnabled = !value;
+        RefreshCatalogButton.IsEnabled = !value;
     }
     private void ConfigureWorkspace()
     {
         configuringNavigation = true;
+        if (IsAdmin) ClearCatalogUnavailable();
         for (int i = 0; i < Pages.Items.Count; i++) ((TabItem)Pages.Items[i]).IsEnabled = CanAccessPage(i);
         Navigation.Children.Clear();
         void Heading(string text) => Navigation.Children.Add(new TextBlock { Text = text, FontSize = 10, Foreground = Brush("#81A3AE"), Margin = new Thickness(28, 16, 0, 12) });

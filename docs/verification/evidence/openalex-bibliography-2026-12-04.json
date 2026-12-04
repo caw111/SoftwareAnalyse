@@ -1,0 +1,86 @@
+{
+  "sourceCommit": "eaa29e9928a8eb8631eadba52d2f4608e6853dc1",
+  "sameOpenAlexIdsAsOriginalFour": true,
+  "ok": true,
+  "jarSha256": "933bbd83b727fd2892920df30027a5125dd2fd98b67e88e674cf85bab659b2f1",
+  "revision": 2,
+  "publicCanonicalCount": 4,
+  "statisticsTotal": 4,
+  "verifiedBibliography": [
+    {
+      "openAlexId": "https://openalex.org/W7117668421",
+      "rawBiblio": {
+        "volume": "1",
+        "issue": "1",
+        "first_page": "31",
+        "last_page": null
+      },
+      "published": {
+        "volume": "1",
+        "issue": "1",
+        "pageOrArticleNumber": "31"
+      }
+    },
+    {
+      "openAlexId": "https://openalex.org/W7114995883",
+      "rawBiblio": {
+        "volume": "13",
+        "issue": "12",
+        "first_page": "1066",
+        "last_page": "1076"
+      },
+      "published": {
+        "volume": "13",
+        "issue": "12",
+        "firstPage": "1066",
+        "lastPage": "1076",
+        "pages": "1066–1076"
+      }
+    },
+    {
+      "openAlexId": "https://openalex.org/W7117928018",
+      "rawBiblio": {
+        "volume": "2",
+        "issue": "1",
+        "first_page": null,
+        "last_page": null
+      },
+      "published": {
+        "volume": "2",
+        "issue": "1"
+      }
+    },
+    {
+      "openAlexId": "https://openalex.org/W7125591495",
+      "rawBiblio": {
+        "volume": "7",
+        "issue": "2",
+        "first_page": "321",
+        "last_page": "331"
+      },
+      "published": {
+        "volume": "7",
+        "issue": "2",
+        "firstPage": "321",
+        "lastPage": "331",
+        "pages": "321–331"
+      }
+    }
+  ],
+  "rawPages": [
+    {
+      "page": 1,
+      "httpStatus": 200,
+      "received": 2,
+      "checksum": "486908841755a234214fd2df4b4b9315ae9ba7e0895b5e8a2e53517d8fc84005"
+    },
+    {
+      "page": 2,
+      "httpStatus": 200,
+      "received": 2,
+      "checksum": "62c665006183963ce62f899327cd6d7bb2cb5edef13fe915d9d61542b9e98b16"
+    }
+  ],
+  "externalIdsNotBoundToLocalPeople": true,
+  "credentialLogsClean": true
+}

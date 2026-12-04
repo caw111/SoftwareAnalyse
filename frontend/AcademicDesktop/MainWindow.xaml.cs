@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     private long? release;
     private string? activeQuery;
     private JsonNode? account;
-    private readonly string[] titles = ["成果发现", "学者门户", "数据观察", "共著路径", "个人主页", "个人成果", "我的申请", "成果数据库管理", "申请管理", "数据统计"];
+    private readonly string[] titles = ["成果发现", "学者门户", "数据观察", "共著网络", "个人主页", "个人成果", "我的申请", "成果数据库管理", "申请管理", "数据统计"];
     private readonly string[] subtitles = ["从一项成果出发，发现知识与人的连接。", "让每一位学者，都有准确而独立的位置。", "用清晰的口径，理解成果的分布。", "沿着论文证据，看见协作的距离。", "记录你的研究，连接你的学术身份。", "经过审核的贡献，汇成你的成果集。", "每一份申请，都有清晰的进度与反馈。", "规范入库、追溯来源，让成果有据可查。", "查看申请材料，记录每一次审核的依据。", "掌握成果规模、认证进度与平台运行概况。"];
     public MainWindow(ApiClient client, JsonNode? user, string address)
     {
@@ -39,12 +39,12 @@ public partial class MainWindow : Window
     {
         if (busy) return;
         busy = true; SetBusyState(true);
-        Banner.Visibility = Visibility.Collapsed; StatusText.Text = "正在处理…";
+        if (expiredCatalogQuery == null) Banner.Visibility = Visibility.Collapsed; StatusText.Text = "正在处理…";
         try { await work(); StatusText.Text = $"就绪 · 最近一次 API 请求 {api.LastMilliseconds} ms"; }
         catch (Exception ex)
         {
             if (api.Token == null && account != null) { account = null; ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); CertificationOverlay.Visibility = Visibility.Collapsed; }
-            ShowMessage(ex.Message); if (CertificationOverlay.Visibility == Visibility.Visible) CertificationError.Text = ex.Message; StatusText.Text = "操作未完成 · 条件已保留";
+            if (!MarkCatalogUnavailable(ex)) ShowMessage(ex.Message); if (CertificationOverlay.Visibility == Visibility.Visible) CertificationError.Text = ex.Message; StatusText.Text = "操作未完成 · 条件已保留";
         }
         finally { busy = false; SetBusyState(false); }
     }
@@ -79,7 +79,6 @@ public partial class MainWindow : Window
         var previousInstitution = InstitutionFilter.SelectedItem as ReferenceItem;
         var previousField = FieldFilter.SelectedItem as ReferenceItem;
         var previousScholar = ScholarFilter.SelectedItem as ScholarVm;
-        string graphStart = (GraphStart.SelectedItem as ScholarVm)?.Id ?? "", graphEnd = (GraphEnd.SelectedItem as ScholarVm)?.Id ?? "";
         var referenceTask = api.Get("api/reference");
         var scholarTask = api.Get("api/scholars?dataset=" + DataScope);
         await Task.WhenAll(referenceTask, scholarTask);
@@ -96,9 +95,6 @@ public partial class MainWindow : Window
         var scholars = (await scholarTask).Items().Select(s => new ScholarVm(s)).ToList();
         if (previousScholar?.Id is { Length: > 0 } && previousScholar.Data.Flag("simulated") == (DataScope == "demo") && !scholars.Any(s => s.Id == previousScholar.Id)) scholars.Add(previousScholar);
         ScholarFilter.ItemsSource = new[] { new ScholarVm(new JsonObject { ["id"] = "", ["name"] = "全部学者", ["institutionName"] = "" }) }.Concat(scholars).ToList(); ScholarFilter.SelectedValue = scholars.Any(s => s.Id == scholar) ? scholar : "";
-        GraphStart.ItemsSource = scholars; GraphEnd.ItemsSource = scholars;
-        if (scholars.Count > 0) GraphStart.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphStart) ?? scholars[0];
-        if (scholars.Count > 1) GraphEnd.SelectedItem = scholars.FirstOrDefault(s => s.Id == graphEnd) ?? scholars[1];
         HighlightNavigation(Pages.SelectedIndex);
         }
         finally { updatingBasicSearch = previousUpdatingBasicSearch; }
@@ -128,7 +124,7 @@ public partial class MainWindow : Window
             button.Foreground = Brush(selected ? "#FFFFFF" : "#BDD0D7");
         }
     }
-    private Task LoadPage() => Pages.SelectedIndex switch { 0 => ResumeSearch(), 1 => LoadScholars(), 2 => LoadStats(), 4 => LoadProfile(), 5 or 6 => LoadMine(), 7 => LoadAdminCatalog(), 8 => LoadAdmin(), 9 => LoadAdminStats(), _ => Task.CompletedTask };
+    private Task LoadPage() => Pages.SelectedIndex switch { 0 => ResumeSearch(), 1 => LoadScholars(), 2 => LoadStats(), 3 => LoadGraphNetwork(), 4 => LoadProfile(), 5 or 6 => LoadMine(), 7 => LoadAdminCatalog(), 8 => LoadAdmin(), 9 => LoadAdminStats(), _ => Task.CompletedTask };
     private static string ContributorAffiliation(JsonNode contributor)
     {
         string matched = contributor.Text("institutionName");
@@ -180,7 +176,7 @@ public partial class MainWindow : Window
         AddDetail("领域", string.Join("、", work["fields"]!.Items().Select(f => f.Text("fieldName"))));
         AddDetail("摘要 / 说明", work.Text("abstractText", "未提供"));
         if (work["details"] is JsonObject details)
-            foreach (var item in details.Where(item => item.Key != "paperAccess")) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
+            foreach (var item in details.Where(item => item.Key != "paperAccess" && (work.Text("type") != "PAPER" || !IsPaperBibliographicField(item.Key)))) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
         DetailPanel.Children.Add(Text("来源与证据", 14, true));
         foreach (var source in work["sources"]!.Items())
         {
@@ -249,33 +245,7 @@ public partial class MainWindow : Window
             track.Children.Add(new Border { Background = Brush("#4EA99D"), CornerRadius = new CornerRadius(3) }); panel.Children.Add(track);
         }
     }
-    private async void FindPath(object sender, RoutedEventArgs e) => await Run(async () =>
-    {
-        string start = SelectedId(GraphStart), end = SelectedId(GraphEnd);
-        if (start == "" || end == "") throw new InvalidOperationException("请选择两位学者。");
-        var path = await api.Get("api/graph/path?start=" + Uri.EscapeDataString(start) + "&end=" + Uri.EscapeDataString(end) + "&" + StatisticsQuery());
-        GraphPath.Children.Clear(); GraphEvidence.Children.Clear();
-        GraphMessage.Text = $"版本 {path.Number("revision")} · {path.Text("message")} · 沿用最近成功检索的全部条件，仅计算论文共著";
-        foreach (var node in path["nodes"]!.Items())
-        {
-            if (GraphPath.Children.Count > 0) GraphPath.Children.Add(Text("  →  ", 23, false, "#63A497"));
-            var stack = new StackPanel(); stack.Children.Add(Text(node.Text("name"), 18, true)); stack.Children.Add(Text(node.Text("id") + " · " + node.Text("institutionName"), 11));
-            GraphPath.Children.Add(new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 10), Child = stack });
-        }
-        foreach (var edge in path["edges"]!.Items())
-        {
-            var stack = new StackPanel(); stack.Children.Add(Text($"{edge.Text("source")} ↔ {edge.Text("target")}  ·  {edge.Number("weight")} 篇共同论文", 16, true));
-            foreach (var paper in edge["evidence"]!.Items())
-            {
-                var button = SecondaryButton(paper.Text("title") + "  ↗"); button.HorizontalContentAlignment = HorizontalAlignment.Left;
-                string id = paper.Text("id"); long revision = path.Number("revision");
-                button.Click += async (_, _) => { Pages.SelectedIndex = 0; HighlightNavigation(0); await Run(() => ShowDetail(id, revision)); };
-                stack.Children.Add(button);
-            }
-            if (edge.Flag("evidenceTruncated")) stack.Children.Add(Text("仅展示前 20 篇证据。", 11));
-            GraphEvidence.Children.Add(new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 12), Child = stack });
-        }
-    });
+    private async void FindPath(object sender, RoutedEventArgs e) => await Run(FindGraphPath);
     private void RequireAccount(string? role = null)
     {
         if (account == null || api.Token == null) throw new InvalidOperationException("请先通过左下角的“登录 / 注册”进入账号。");

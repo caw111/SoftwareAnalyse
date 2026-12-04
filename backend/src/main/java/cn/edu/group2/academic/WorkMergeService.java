@@ -10,7 +10,8 @@ import tools.jackson.databind.ObjectMapper;
 public class WorkMergeService {
     private final Db db;private final WorkIdentity identities;private final GovernanceService governance;private final ImportService imports;
     private final CatalogRevisionStore snapshots;private final SearchIndexService index;private final ObjectMapper json;
-    WorkMergeService(Db db,WorkIdentity identities,GovernanceService governance,ImportService imports,CatalogRevisionStore snapshots,SearchIndexService index,ObjectMapper json) {this.db=db;this.identities=identities;this.governance=governance;this.imports=imports;this.snapshots=snapshots;this.index=index;this.json=json;}
+    private final CatalogReleaseService releases;
+    WorkMergeService(Db db,WorkIdentity identities,GovernanceService governance,ImportService imports,CatalogRevisionStore snapshots,SearchIndexService index,ObjectMapper json,CatalogReleaseService releases) {this.db=db;this.identities=identities;this.governance=governance;this.imports=imports;this.snapshots=snapshots;this.index=index;this.json=json;this.releases=releases;}
     public record Merge(@NotBlank @Size(max=100) String requestKey,@NotBlank @Size(max=36) String sourceId,@NotBlank @Size(max=36) String targetId,
         @NotNull @Min(0) Long sourceRevision,@NotNull @Min(0) Long targetRevision,@NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl) {}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -78,7 +79,7 @@ public class WorkMergeService {
         db.update("INSERT INTO work_identifier_alias SELECT a.identifier_value,?,? FROM work_identifier_alias a WHERE a.work_id=? AND NOT EXISTS(SELECT 1 FROM work_identifier_alias x WHERE x.identifier_value=a.identifier_value AND x.work_id=?)",dst,next,src,dst);
         snapshots.publish(src,next);snapshots.publish(dst,next);index.index(src,next);index.index(dst,next);
         db.update("UPDATE work_merge SET after_json=? WHERE id=?",json.writeValueAsString(Map.of("target",governance.document(dst),"sourceId",src,"targetId",dst,"revision",next)),id);
-        imports.audit(actor.id(),src,"WORK_MERGED","SEPARATE","MERGED",input.reason().strip());db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);
+        imports.audit(actor.id(),src,"WORK_MERGED","SEPARATE","MERGED",input.reason().strip());releases.publish(next);
         return db.one("SELECT * FROM work_merge WHERE id=?",id);
     }
     private static ImportService.Contributor combineContributor(ImportService.Contributor target,ImportService.Contributor source) {

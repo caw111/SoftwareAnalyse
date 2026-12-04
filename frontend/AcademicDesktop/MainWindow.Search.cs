@@ -15,6 +15,8 @@ public partial class MainWindow
 
     private string Query(bool includePage = true) => SearchQuery(includePage, page, release);
     private string StatisticsQuery() => activeQuery != null && displayedDataset == DataScope ? activeQuery : Query(false);
+    private bool SearchCriteriaChanged() => activeQuery == null || displayedPageSize != SearchPageSize ||
+        LatestCatalogQuery(activeQuery) != LatestCatalogQuery(Query(false));
     private string SearchQuery(bool includePage, int requestedPage, long? requestedRelease)
     {
         var values = new List<KeyValuePair<string, string>>
@@ -40,7 +42,7 @@ public partial class MainWindow
         if (requestedRelease != null) values.Add(new("revision", requestedRelease.ToString()!));
         return string.Join("&", values.Select(v => Uri.EscapeDataString(v.Key) + "=" + Uri.EscapeDataString(v.Value)));
     }
-    private async Task Search(bool reset, int? requestedPage = null)
+    private async Task Search(bool reset, int? requestedPage = null, string? fixedQuery = null)
     {
         CaptureSearchPosition();
         int nextPage = reset ? 0 : requestedPage ?? page;
@@ -48,13 +50,14 @@ public partial class MainWindow
         int nextSize = SearchPageSize;
         string? previousSelection = reset ? null : (WorkList.SelectedItem as WorkVm)?.Id;
         // A failed page/detail request must not replace the last usable result set or its revision.
-        var response = await api.Get("api/works?" + SearchQuery(true, nextPage, nextRelease));
+        string? fixedCriteria = fixedQuery == null ? null : LatestCatalogQuery(fixedQuery) + "&size=" + nextSize;
+        var response = await api.Get("api/works?" + (fixedCriteria == null ? SearchQuery(true, nextPage, nextRelease) : fixedCriteria + "&page=0"));
         var works = response["items"]!.Items().Select(w => new WorkVm(w)).ToList();
         var selected = works.FirstOrDefault(w => w.Id == previousSelection) ?? works.FirstOrDefault();
         long nextVersion = response.Number("revision");
         if (selected != null) await ShowDetail(selected.Id, nextVersion);
         page = nextPage; total = response.Number("total"); release = nextVersion; displayedPageSize = nextSize; displayedDataset = DataScope;
-        activeQuery = SearchQuery(false, page, release);
+        activeQuery = fixedCriteria == null ? SearchQuery(false, page, release) : fixedCriteria + "&revision=" + release;
         WorkList.ItemsSource = works; WorkList.SelectedItem = selected;
         ResultSummary.Text = total == 0 ? "没有符合条件的成果 · 可调整筛选条件" : $"找到 {total:N0} 项成果";
         AppliedFilterSummary.ToolTip = response["effectiveFilters"]?.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) ?? activeQuery;
@@ -71,6 +74,7 @@ public partial class MainWindow
         WorkList.UpdateLayout();
         if (!reset && requestedPage == null) RestoreSearchPosition();
         else { SearchListScroll()?.ScrollToTop(); WorkDetailScroll.ScrollToTop(); CaptureSearchPosition(); }
+        if (!recoveringCatalog) ClearCatalogUnavailable();
     }
     private async Task ResumeSearch()
     {
@@ -79,7 +83,7 @@ public partial class MainWindow
     }
     private async Task SearchChangedCriteria()
     {
-        if (activeQuery == null || activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else RestoreSearchPosition();
     }
     private static ScrollViewer? FindSearchScroll(DependencyObject element)
@@ -104,12 +108,12 @@ public partial class MainWindow
     private async void SearchKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) await Run(() => Search(true)); }
     private async void Previous(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else if (page > 0) await Search(false, page - 1);
     });
     private async void Next(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else if ((page + 1L) * displayedPageSize < total && (page + 1L) * displayedPageSize <= 10000) await Search(false, page + 1);
     });
     private async void SearchPageSizeChanged(object sender, SelectionChangedEventArgs e)
