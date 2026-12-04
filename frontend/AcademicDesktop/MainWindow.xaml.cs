@@ -176,7 +176,7 @@ public partial class MainWindow : Window
         AddDetail("领域", string.Join("、", work["fields"]!.Items().Select(f => f.Text("fieldName"))));
         AddDetail("摘要 / 说明", work.Text("abstractText", "未提供"));
         if (work["details"] is JsonObject details)
-            foreach (var item in details.Where(item => item.Key != "paperAccess")) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
+            foreach (var item in details.Where(item => item.Key != "paperAccess" && (work.Text("type") != "PAPER" || !IsPaperBibliographicField(item.Key)))) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
         DetailPanel.Children.Add(Text("来源与证据", 14, true));
         foreach (var source in work["sources"]!.Items())
         {

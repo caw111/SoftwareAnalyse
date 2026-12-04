@@ -63,6 +63,7 @@ class OpenAlexClientTest {
         URI a=client.requestUri(first),b=client.requestUri(second);
         assertEquals("api.openalex.org",a.getHost());assertTrue(a.getRawQuery().contains("page=1&per_page=2"));assertTrue(b.getRawQuery().contains("page=2&per_page=2"));
         String decoded=URLDecoder.decode(a.getRawQuery(),StandardCharsets.UTF_8);
+        assertTrue(decoded.contains(",biblio,"));
         assertTrue(decoded.contains("search=图谱 graph + &"));assertTrue(decoded.contains("from_publication_date:2020-01-01"));assertTrue(decoded.contains("to_publication_date:2025-12-31"));
         assertFalse(a.toString().contains(TOKEN));assertFalse(a.toString().contains("api_key"));
         second.put("received",1L);assertEquals("INVALID_RESPONSE",assertThrows(CrawlFailure.class,()->client.requestUri(second)).code);
@@ -124,6 +125,21 @@ class OpenAlexClientTest {
         assertEquals(true,work.details().get("upstreamAuthorsTruncated"));assertEquals("UNCLASSIFIED",work.details().get("classificationStatus"));assertEquals("Fixture Publisher",work.details().get("publisher"));
         assertEquals(Instant.parse("2025-04-01T12:34:56.123Z").toEpochMilli(),work.sourceUpdatedAt());
         assertFalse(json.writeValueAsString(work.details()).contains("referencesSource"));assertTrue(validation.getValidator().validate(work).isEmpty());assertDoesNotThrow(()->ImportService.normalize(work,"OpenAlex"));
+    }
+    @Test void bibliographyPreservesPaginationAndDoesNotGuessWhatAnIsolatedLocatorMeans() {
+        var raw=item("1001","10.5555/oa-unit-1","Bibliography");
+        raw.put("biblio",Map.of("volume","07","issue","S1","first_page","S10","last_page","S16"));
+        var details=client.map(json.valueToTree(raw)).details();
+        assertEquals("07",details.get("volume"));assertEquals("S1",details.get("issue"));
+        assertEquals("S10",details.get("firstPage"));assertEquals("S16",details.get("lastPage"));assertEquals("S10–S16",details.get("pages"));
+        assertFalse(details.containsKey("articleNumber"));
+        assertEquals(Map.of("firstPage","19","lastPage","19","pages","19"),
+            OpenAlexClient.bibliography(json.valueToTree(Map.of("biblio",Map.of("first_page","19","last_page","19")))));
+        assertEquals(Map.of("pageOrArticleNumber","094517"),
+            OpenAlexClient.bibliography(json.valueToTree(Map.of("biblio",Map.of("first_page","094517")))));
+        assertEquals(Map.of("lastPage","12"),
+            OpenAlexClient.bibliography(json.valueToTree(Map.of("biblio",Map.of("last_page","12")))));
+        assertTrue(OpenAlexClient.bibliography(json.readTree("{\"biblio\":null}")).isEmpty());
     }
     @Test void unknownDatePrecisionDoesNotInventAnExactJanuaryFirst() {
         for(var pair:Map.of("day","2025-03-04","month","2025-03","year","2025").entrySet()) {var raw=item("1001","10.5555/oa-unit-1","Date");raw.put("publication_date_precision",pair.getKey());assertEquals(pair.getValue(),OpenAlexClient.publicationDate(json.valueToTree(raw)));}

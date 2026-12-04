@@ -84,6 +84,38 @@ class AdvancedSearchIntegrationTest {
     JsonNode search(Map<String,List<String>> parameters) throws Exception {return ok("GET","/api/works?"+query(parameters),null,null);}
     List<String> resultIds(JsonNode response) {var found=new ArrayList<String>();for(var item:response.get("items")) found.add(item.get("id").asText());return found;}
     List<String> names(JsonNode response) {var reverse=new HashMap<String,String>();ids.forEach((key,id)->reverse.put(id,key));return resultIds(response).stream().map(id->reverse.getOrDefault(id,"UNEXPECTED:"+id)).toList();}
+    @Test void bootstrapDemoDetailsSurviveNormalImportAndPublicAdvancedFilters() throws Exception {
+        String[] people={"林知远","林知远","陈思宁","周予安","李文澜","王清和","赵亦舟","刘星遥","孙嘉禾","吴明川","郑时雨","许予墨"};
+        var samples=List.of(150,158,167,159,190,247).stream().map(i->Bootstrap.sample(i,people)).toList();
+        var imported=ok("POST","/api/admin/imports",new ImportService.Batch(Db.id(),"Bootstrap advanced demo regression",samples),adminToken);
+        assertEquals(samples.size(),imported.get("inserted").asInt());assertEquals(0,imported.get("conflicts").asInt());
+        var categories=new HashSet<String>();var awardNames=new HashSet<String>();var levels=new HashSet<String>();
+        for(var sample:samples) {
+            String id=db.one("SELECT id FROM work WHERE primary_source_key=?",sample.sourceKey()).get("id").toString();
+            var detail=ok("GET","/api/works/"+id,null,null);assertTrue(detail.get("simulated").asBoolean());
+            assertEquals(sample.details().get("notice"),detail.at("/details/notice").asText());
+            assertEquals(sample.contributors().size(),detail.get("contributors").size());
+            if(sample.date()==null) {assertTrue(detail.path("dateValue").isNull());assertTrue(detail.path("datePrecision").isNull());}
+            var parameters=new LinkedHashMap<String,List<String>>();parameters.put("dataset",List.of("demo"));parameters.put("type",List.of(sample.type()));
+            if(sample.type().equals("PROJECT")) {
+                categories.add(detail.at("/details/projectCategory").asText());
+                assertEquals(sample.details().get("projectCategory"),detail.at("/details/projectCategory").asText());
+                parameters.put("funder",List.of("DEMO"));parameters.put("projectNumber",List.of(sample.identifier()));parameters.put("projectLead",List.of(sample.contributors().getFirst().name()));
+            } else {
+                awardNames.add(detail.at("/details/awardName").asText());levels.add(detail.at("/details/awardLevel").asText());
+                assertEquals(sample.details().get("awardName"),detail.at("/details/awardName").asText());assertEquals(sample.details().get("awardLevel"),detail.at("/details/awardLevel").asText());
+                parameters.put("q",List.of(sample.identifier()));parameters.put("awardName",List.of(sample.details().get("awardName").toString()));
+                if(sample.contributors().isEmpty()) {
+                    assertEquals("ORGANIZATION",detail.at("/details/recipientType").asText());assertEquals("示例大学 · 信息学院",detail.at("/details/completionUnitsRaw/0").asText());
+                    parameters.put("awardObject",List.of("示例大学 · 信息学院"));
+                } else {assertEquals("PERSON",detail.at("/details/recipientType").asText());parameters.put("awardObject",List.of(sample.contributors().getFirst().name()));}
+            }
+            assertEquals(List.of(id),resultIds(search(parameters)),sample.sourceKey());
+            parameters.put(sample.type().equals("PROJECT")?"projectLead":"awardName",List.of("不存在的模拟筛选值"));assertEquals(0,search(parameters).get("total").asInt());
+        }
+        assertEquals(Set.of("课程模拟重点项目","课程模拟青年项目"),categories);
+        assertEquals(Set.of("课程模拟科技进步奖","课程模拟协作奖"),awardNames);assertEquals(Set.of("模拟一等奖","模拟二等奖"),levels);
+    }
     @TestFactory Stream<DynamicTest> fixedQueryAcceptance() {
         var tests=new ArrayList<DynamicTest>();for(var test:fixedCases.get("cases")) tests.add(DynamicTest.dynamicTest(test.get("id").asText()+" · "+test.get("requirement").asText(),()->{
             var parameters=fixedParameters();if(!test.path("scoped").asBoolean(true))parameters.remove("q");
