@@ -274,7 +274,8 @@ class PlatformIntegrationTest {
         assertEquals(1,db.count("SELECT annotation_version FROM outcome_binding WHERE user_id=? AND work_id=?",owner.id(),workId));
     }
     @Test void graphReturnsEvidenceAndDistinguishesSameNamePeople() {
-        var q=catalog.query("","PAPER","","","",null,null,"demo","year",0,20,null);
+        // Scope the seeded pair: PostgreSQL also retains independent capacity fixtures from other test classes.
+        var q=catalog.query("","PAPER","S1","","",null,null,"demo","year",0,20,null);
         @SuppressWarnings("unchecked") var result=(Map<String,Object>)graph.path("S1","S2",q);
         assertEquals(true,result.get("found"));assertEquals(1,result.get("hops"));assertFalse(((List<?>)result.get("edges")).isEmpty());
     }
