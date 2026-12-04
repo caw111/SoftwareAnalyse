@@ -7,6 +7,7 @@ const base = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const dataset = __ENV.DATASET || 'demo';
 const concurrency = Number(__ENV.CONCURRENCY || 20);
 const seconds = Number(__ENV.DURATION_SECONDS || 300);
+const warmupSeconds = 300;
 if (__ENV.CONFIRM_SERVER_TEST !== 'yes' || !/^https?:\/\//.test(base)) {
   throw new Error('Only run intentionally on the server: set BASE_URL and CONFIRM_SERVER_TEST=yes. No local load test is authorized.');
 }
@@ -33,8 +34,8 @@ function query(values) {
 }
 export const options = {
   scenarios: {
-    warmup: { executor: 'constant-vus', vus: concurrency, duration: '30s', gracefulStop: '5s', exec: 'warmup' },
-    measured: { executor: 'constant-vus', vus: concurrency, duration: `${seconds}s`, startTime: '35s', gracefulStop: '10s', exec: 'measured' },
+    warmup: { executor: 'constant-vus', vus: concurrency, duration: `${warmupSeconds}s`, gracefulStop: '5s', exec: 'warmup' },
+    measured: { executor: 'constant-vus', vus: concurrency, duration: `${seconds}s`, startTime: `${warmupSeconds + 5}s`, gracefulStop: '10s', exec: 'measured' },
   },
   thresholds: {
     search_latency_ms: ['p(95)<2000'],
@@ -84,7 +85,7 @@ export function measured(data) { execute(data, true); }
 export function handleSummary(data) {
   const report = {
     generatedAt: new Date().toISOString(), baseUrl: base, dataset, concurrency, measuredSeconds: seconds,
-    warmupSeconds: 30, requestMix: '60% search / 25% detail / 15% statistics',
+    warmupSeconds, requestMix: '60% search / 25% detail / 15% statistics',
     environment: __ENV.ENVIRONMENT || 'NOT RECORDED: supply CPU/RAM/OS/DB/JVM/revision/replicas/client location',
     revision: data.metrics.catalog_revision?.values.value,
     canonicalWorks: data.metrics.catalog_canonical_works?.values.value,
