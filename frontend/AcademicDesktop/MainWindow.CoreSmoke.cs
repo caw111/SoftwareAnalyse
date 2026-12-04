@@ -330,7 +330,19 @@ public partial class MainWindow
             await CoreVerifyAdvancedSearch(reviewer, suffix, output, screenshots); checks.Add("advanced-search-native-multi-fields-taxonomy-return-and-recovery");
             await CoreVerifyInstitutionDirectory(reviewer, suffix, output, screenshots); checks.Add("institution-native-governance-history-and-scholar-fields");
             await CoreVerifyGraphNetwork(reviewer, suffix, output, screenshots); checks.Add("graph-native-complete-pan-paths-evidence-version-return-limit-origin");
+            await CoreVerifyCatalogRecovery(output, screenshots); checks.Add("catalog-native-unavailable-version-explicit-latest-search-statistics-network-and-return");
+            api = reviewer; account = await reviewer.Get("api/auth/me"); ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); SwitchPage(9); await LoadAdminStats();
+            var retention = await reviewer.Get("api/admin/catalog-retention");
+            await CoreFillRequest("目录版本保留与回收", dialog =>
+            {
+                AssertSmoke(CoreControls<TextBlock>(dialog).Any(label => label.Text.Contains($"旧版本保留 {retention.Number("retentionHours")} 小时") && label.Text.Contains($"当前版本 {retention.Number("currentRevision")}")), "原生保留策略与服务端版本不一致。");
+                CoreControls<TextBox>(dialog).Single(field => AutomationProperties.GetName(field) == "回收理由").Text = "隔离原生验收库，核对过期索引回收及审计";
+            }, output, "core-catalog-retention", screenshots);
+            var reclaimed = await reviewer.Get("api/admin/catalog-retention");
+            AssertSmoke(reclaimed.Number("lastReclaimedAt") > 0 && retention.Number("currentRevision") == reclaimed.Number("currentRevision") && BannerText.Text.Contains("回收已记录"), "回收没有显示处理结果，或错误推进了公开版本。");
+            checks.Add("catalog-retention-policy-and-audited-reclaim");
             await CoreVerifyOpenAlexForm(reviewer, suffix, output, screenshots); checks.Add("openalex-native-bounded-form-reset-budget-and-unstarted-task");
+            await CoreVerifyStatisticsTasks(reviewer, suffix, output, screenshots); checks.Add("statistics-native-rebuild-repeat-old-snapshot-and-versioned-drilldown");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }

@@ -17,6 +17,7 @@ import tools.jackson.databind.*;
 class PersonalStatisticsTest {
     @Autowired Db db;@Autowired AuthService auth;@Autowired ImportService imports;@Autowired ClaimService claims;
     @Autowired CatalogService catalog;@Autowired PersonalStatisticsService statistics;@Autowired ObjectMapper json;@Autowired GovernanceService governance;
+    @Autowired StatisticsTaskService tasks;@Autowired StatisticsTaskRunner runner;
     @LocalServerPort int port;
     final HttpClient http=HttpClient.newHttpClient();AuthService.Actor owner,admin;String scholar;
     @BeforeEach void setup() {
@@ -93,7 +94,21 @@ class PersonalStatisticsTest {
         db.update("INSERT INTO scholar VALUES(?,?,'I1','',TRUE)",otherScholar,"同名学者");db.update("INSERT INTO portal_binding(user_id,scholar_id) VALUES(?,?)",otherId,otherScholar);
         var other=new AuthService.Actor(otherId,"other","同名学者","RESEARCHER");var claim=claims.create(new ClaimService.Create("OUTCOME",work,"另一位合著者单独确认的私有依据","AUTHOR"),other);action(action(action(claim,"SUBMIT",other),"TAKE",admin),"APPROVE",admin);
         assertEquals(1,portal("confirmed").at("/statistics/metrics/total").asInt());assertEquals(1,json.valueToTree(statistics.portal(otherScholar,"confirmed",0,20,null)).at("/statistics/metrics/total").asInt());
-        assertEquals(1L,catalog.search(catalog.query(db.one("SELECT doi FROM work WHERE id=?",work).get("doi").toString(),"","","","",null,null,"demo","year",0,20,null)).get("total"));
+        var parameters=new org.springframework.util.LinkedMultiValueMap<String,String>();
+        parameters.add("q",db.one("SELECT doi FROM work WHERE id=?",work).get("doi").toString());parameters.add("dataset","demo");
+        var scope=catalog.requestQuery(parameters);
+        assertEquals(1L,catalog.search(scope).get("total"));
+        String snapshot=tasks.create(admin,parameters).get("id").toString();
+        assertTrue(runner.executeOne());
+        var before=json.valueToTree(catalog.stats(scope));
+        assertEquals(1,before.at("/metrics/total").asInt());
+        var revoke=claims.create(new ClaimService.Create("REVOKE",work,"撤销本人对共享成果的确认","AUTHOR"),owner);
+        action(action(action(revoke,"SUBMIT",owner),"TAKE",admin),"APPROVE",admin);
+        assertEquals(0,portal("confirmed").at("/statistics/metrics/total").asInt());
+        assertEquals(0,json.valueToTree(statistics.mine(owner,"demo")).at("/outcomes/metrics/total").asInt());
+        assertEquals(1,json.valueToTree(statistics.portal(otherScholar,"confirmed",0,20,null)).at("/statistics/metrics/total").asInt());
+        assertEquals(before,json.valueToTree(catalog.stats(scope)));
+        assertEquals(false,tasks.detail(admin,snapshot).get("stale"));
     }
     @Test void fourBusinessTypesAndUnknownYearRemainSeparateAndUnknownCitationIsNotZero() {
         confirm(publish(paper(Db.id(),scholar,null,true)));

@@ -45,8 +45,10 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || github.repository != 'caw111/SoftwareAnalyse' }}
       - name: Run functional tests and build the deployable JAR
         run: |
-          bash ./gradlew --no-daemon --console=plain test bootJar
+          bash ./gradlew --no-daemon --console=plain -Pcoverage test jacocoTestReport bootJar
           sha256sum build/libs/academic-platform-api.jar > build/libs/academic-platform-api.jar.sha256
+      - name: Check line coverage for each of the three core modules
+        run: python3 ../scripts/core-coverage.py build/reports/jacoco/test/jacocoTestReport.xml build/reports/jacoco/test/core-modules.json
       - name: Verify deployment failure and rollback behavior without real containers
         run: sudo python3 ../scripts/test-deployment.py --script ../deploy/server/deploy.sh
       - name: Preserve H2 test reports
@@ -58,6 +60,7 @@ jobs:
             backend/build/test-results/test/
             backend/build/reports/tests/test/
             backend/build/reports/advanced-search-evaluation.json
+            backend/build/reports/jacoco/test/
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve the tested JAR
@@ -201,6 +204,9 @@ jobs:
             if ('institution-native-governance-history-and-scholar-fields' -notin $acceptance.checks) { throw 'Missing institution governance business evidence.' }
             if ('graph-native-complete-pan-paths-evidence-version-return-limit-origin' -notin $acceptance.checks) { throw 'Missing graph network native business evidence.' }
             if ('openalex-native-bounded-form-reset-budget-and-unstarted-task' -notin $acceptance.checks) { throw 'Missing OpenAlex native bounded form evidence.' }
+            if ('statistics-native-rebuild-repeat-old-snapshot-and-versioned-drilldown' -notin $acceptance.checks) { throw 'Missing statistics rebuild native business evidence.' }
+            if ('catalog-retention-policy-and-audited-reclaim' -notin $acceptance.checks) { throw 'Missing catalog retention and reclaim evidence.' }
+            if ('catalog-native-unavailable-version-explicit-latest-search-statistics-network-and-return' -notin $acceptance.checks) { throw 'Missing explicit latest-version recovery native evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

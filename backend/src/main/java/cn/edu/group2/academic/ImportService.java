@@ -15,8 +15,9 @@ import tools.jackson.databind.ObjectMapper;
 public class ImportService {
     final Db db; final ObjectMapper json;
     final CatalogRevisionStore snapshots; final SearchIndexService searchIndex;private final WorkIdentity identities;private final InstitutionDirectoryService institutionDirectory;
-    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities,InstitutionDirectoryService institutionDirectory) {
-        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;this.institutionDirectory=institutionDirectory;
+    private final CatalogReleaseService releases;
+    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases) {
+        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;this.institutionDirectory=institutionDirectory;this.releases=releases;
     }
     public record AffiliationMatch(@NotBlank @Size(max=2000) String sourceText,@NotBlank @Size(max=80) String institutionId) {}
     public record Contributor(@Size(max=80) String scholarId,@NotBlank @Size(max=100) String name,
@@ -211,7 +212,7 @@ public class ImportService {
         long published=publicChanged?next:revision;
         db.update("UPDATE import_task SET state='SUCCESS',inserted=?,duplicates=?,updated=?,unchanged=?,conflicts=?,revision=? WHERE id=?",
             inserted,batch.works().size()-inserted,updated,unchanged,conflicts,published,taskId);
-        if(publicChanged) db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);
+        if(publicChanged) releases.publish(next);
         audit(actor.id(),taskId,"IMPORT_PUBLISHED","RUNNING","SUCCESS","公开版本 "+published+"；新增 "+inserted+"，更新 "+updated+"，未变 "+unchanged+"，待复核 "+conflicts);
         return db.one("SELECT * FROM import_task WHERE id=?",taskId);
     }

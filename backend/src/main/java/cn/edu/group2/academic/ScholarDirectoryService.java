@@ -9,11 +9,12 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ScholarDirectoryService {
     private final Db db;private final InstitutionDirectoryService institutions;private final ObjectMapper json;
-    ScholarDirectoryService(Db db,InstitutionDirectoryService institutions,ObjectMapper json) {this.db=db;this.institutions=institutions;this.json=json;}
+    private final CatalogReleaseService releases;
+    ScholarDirectoryService(Db db,InstitutionDirectoryService institutions,ObjectMapper json,CatalogReleaseService releases) {this.db=db;this.institutions=institutions;this.json=json;this.releases=releases;}
     public record Fields(@NotBlank @Size(max=100) String requestKey,@NotNull @Min(0) Long baseRevision,
         @NotNull @Size(max=20) List<@NotBlank @Size(max=100) String> fields,
         @NotBlank @Size(max=200) String sourceName,@NotBlank @Size(max=2048) String sourceUrl,@NotBlank @Size(max=2000) String reason) {}
-    private long version(Long requested) {long latest=db.count("SELECT revision FROM catalog_release WHERE id=1"),value=requested==null?latest:requested;if(value<0||value>latest) throw new ApiException(410,"RELEASE_UNAVAILABLE","指定目录版本不存在");return value;}
+    private long version(Long requested) {return releases.resolve(requested);}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object search(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long requested) {
         if(q.length()>80||institution.length()>80||field.length()>100||!Set.of("real","demo").contains(dataset)||!Set.of("profile","outcomes").contains(fieldScope)||size<1||size>100||page!=null&&(page<0||(long)page*size>=10000)) throw ApiException.bad("人员筛选或分页参数无效");
@@ -57,10 +58,10 @@ public class ScholarDirectoryService {
         var names=new TreeSet<String>();for(String name:input.fields()) {String value=name.strip();if(value.isBlank()||value.length()>100||value.codePoints().anyMatch(Character::isISOControl)||InstitutionService.key(value).equals(InstitutionService.key(FieldTaxonomyService.UNCLASSIFIED))) throw ApiException.bad("领域须为1至100字的单行名称，不能使用未分类保留键");names.add(value);}
         var before=fields(id,release);long next=release+1,now=Db.now();db.update("INSERT INTO scholar_field_set(scholar_id,revision,source_name,source_url,created_at) VALUES(?,?,?,?,?)",id,next,input.sourceName(),input.sourceUrl(),now);
         for(String name:names) db.update("INSERT INTO scholar_field_revision(scholar_id,revision,field_name) VALUES(?,?,?)",id,next,name);
-        db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);var after=fields(id,next);
+        releases.publish(next);var after=fields(id,next);
         db.update("INSERT INTO scholar_field_change(id,scholar_id,request_key,request_hash,base_revision,revision,actor_id,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",Db.id(),id,input.requestKey(),hash,release,next,actor.id(),input.reason(),json.writeValueAsString(before),json.writeValueAsString(after),now);
         db.update("INSERT INTO audit_event(id,actor_id,object_id,action,before_state,after_state,reason,created_at) VALUES(?,?,?,'SCHOLAR_FIELDS_PUBLISHED',?,?,?,?)",Db.id(),actor.id(),id,Long.toString(release),Long.toString(next),input.reason(),now);return after;
     }
     @Transactional
-    public Object create(String id,String name,String institution,String bio,boolean simulated,AuthService.Actor actor) {actor.admin();long next=db.count("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE")+1;institutions.requireSelectable(institution);db.update("INSERT INTO scholar VALUES(?,?,?,?,?)",id,name,institution,bio,simulated);db.update("INSERT INTO scholar_directory_state VALUES(?,?)",id,next);db.update("INSERT INTO audit_event(id,actor_id,object_id,action,before_state,after_state,reason,created_at) VALUES(?,?,?,'SCHOLAR_REGISTERED',NULL,?,?,?)",Db.id(),actor.id(),id,Long.toString(next),"管理员登记独立人物资料，不代表账号认证或成果确认",Db.now());db.update("UPDATE catalog_release SET revision=? WHERE id=1",next);return Map.of("id",id);}
+    public Object create(String id,String name,String institution,String bio,boolean simulated,AuthService.Actor actor) {actor.admin();long next=db.count("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE")+1;institutions.requireSelectable(institution);db.update("INSERT INTO scholar VALUES(?,?,?,?,?)",id,name,institution,bio,simulated);db.update("INSERT INTO scholar_directory_state VALUES(?,?)",id,next);db.update("INSERT INTO audit_event(id,actor_id,object_id,action,before_state,after_state,reason,created_at) VALUES(?,?,?,'SCHOLAR_REGISTERED',NULL,?,?,?)",Db.id(),actor.id(),id,Long.toString(next),"管理员登记独立人物资料，不代表账号认证或成果确认",Db.now());releases.publish(next);return Map.of("id",id);}
 }

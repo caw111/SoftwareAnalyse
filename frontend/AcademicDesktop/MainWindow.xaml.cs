@@ -39,12 +39,12 @@ public partial class MainWindow : Window
     {
         if (busy) return;
         busy = true; SetBusyState(true);
-        Banner.Visibility = Visibility.Collapsed; StatusText.Text = "正在处理…";
+        if (expiredCatalogQuery == null) Banner.Visibility = Visibility.Collapsed; StatusText.Text = "正在处理…";
         try { await work(); StatusText.Text = $"就绪 · 最近一次 API 请求 {api.LastMilliseconds} ms"; }
         catch (Exception ex)
         {
             if (api.Token == null && account != null) { account = null; ClearPrivateViews(); ConfigureWorkspace(); UpdateAccount(); CertificationOverlay.Visibility = Visibility.Collapsed; }
-            ShowMessage(ex.Message); if (CertificationOverlay.Visibility == Visibility.Visible) CertificationError.Text = ex.Message; StatusText.Text = "操作未完成 · 条件已保留";
+            if (!MarkCatalogUnavailable(ex)) ShowMessage(ex.Message); if (CertificationOverlay.Visibility == Visibility.Visible) CertificationError.Text = ex.Message; StatusText.Text = "操作未完成 · 条件已保留";
         }
         finally { busy = false; SetBusyState(false); }
     }

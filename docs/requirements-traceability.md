@@ -1,5 +1,7 @@
 # 需求 设计 实现追踪表
 
+2026-12-04 已实现历史版本保留、到期索引回收和管理员统计重建。完整 H2 回归 339 项通过。清洗去重与消歧、检索排序、统计计算的实测行覆盖率分别为 95.76%、98.94%、94.55%。同版本 10,000 条模拟目录与统计均已验证。PostgreSQL 和 Windows 原生验证另行跟踪。[版本设计](design/catalog-retention.md) · [统计任务](design/statistics-rebuild.md) · [覆盖率口径](verification/core-coverage.md) · [数据规模](verification/catalog-10000-2026-12-04.md)
+
 2026-12-04 已接入 OpenAlex 关键词与出版年采集。真实空库运行两页共 4 条，目录与统计均为 4 条；本地 H2 共 323 项通过。H2、PostgreSQL 和 Windows 验收均已通过。科技部年度批次已扩展到 2020 和 2023 年。真实采集共 95 项，重采 46 项全部命中原记录。[年度批次验收](verification/award-batches-2026-12-04.md) 人工质量抽样和最终验收分别跟踪。[接口、字段映射与运行记录](verification/openalex-2026-12-04.md)
 
 2026-12-04 E05功能自动验收通过：完整网络、无六跳截止的BFS、等长提示、全部证据分页及交互。最终H2/PostgreSQL各302项、28项原生/122张PNG及完整运行包检查通过；长ID和完整视口已复核，见[本批验收](verification/coauthor-network-2026-12-04.md)。E06/E08和最终数据/人工质量/相关度/覆盖率/性能门槛仍待完成；下方历史基线按日期保留。
