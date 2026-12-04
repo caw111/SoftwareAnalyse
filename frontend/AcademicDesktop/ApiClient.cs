@@ -13,6 +13,7 @@ public sealed class ApiClient : IDisposable
     private readonly HttpClient http;
     public string? Token { get; set; }
     public long LastMilliseconds { get; private set; }
+    public Uri BaseAddress => http.BaseAddress!;
     public ApiClient(string address)
     {
         if (!Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var uri) ||

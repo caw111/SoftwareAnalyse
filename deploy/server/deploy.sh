@@ -9,18 +9,35 @@ cd "$root"
 exec 9>deploy.lock
 flock -w 300 9 || { echo 'Another deployment is active.' >&2; exit 75; }
 
+auth_dir=
+cleanup() {
+  unset registry_token
+  if [[ -n $auth_dir ]]; then
+    [[ $auth_dir == /* && ${auth_dir%/*} == "$root" && ${auth_dir##*/} =~ ^\.registry-auth\.[A-Za-z0-9]{6}$ ]] || {
+      echo 'Refusing to clean an invalid registry directory.' >&2
+      return 1
+    }
+    rm -rf -- "$auth_dir" 9>&-
+  fi
+  exec 9>&-
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # The workflow sends two bounded lines; neither credential is a command-line argument.
 IFS= read -r -t 15 -n 128 registry_user
 IFS= read -r -t 15 -n 8192 registry_token
 [[ $registry_user =~ ^[A-Za-z0-9-]{1,39}$ && ${#registry_token} -ge 20 && ${#registry_token} -lt 8192 ]] || exit 65
 auth_dir=$(mktemp -d "$root/.registry-auth.XXXXXX")
 export DOCKER_CONFIG=$auth_dir
-cleanup() { unset registry_token; rm -f -- "$auth_dir/config.json"; rmdir -- "$auth_dir"; }
-trap cleanup EXIT
-printf '%s' "$registry_token" | docker login ghcr.io --username "$registry_user" --password-stdin >/dev/null
+printf '%s' "$registry_token" | timeout --signal=TERM --kill-after=10s 60s docker login ghcr.io --username "$registry_user" --password-stdin >/dev/null 9>&-
 unset registry_token
-docker pull "$image"
-[[ $(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$revision" ]] || {
+
+timeout --signal=TERM --kill-after=10s 600s docker pull "$image" 9>&-
+actual_revision=$(timeout --signal=TERM --kill-after=10s 30s docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 9>&-)
+[[ $actual_revision == "$revision" ]] || {
   echo 'Image revision does not match the tested commit.' >&2; exit 65;
 }
 

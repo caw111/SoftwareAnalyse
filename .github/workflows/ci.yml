@@ -175,7 +175,7 @@ jobs:
             if (!$report.ok -or $report.api -ne $env:ACADEMIC_API_URL) { throw 'Desktop/API connection report failed.' }
             $env:ACADEMIC_SMOKE_OUTPUT = Join-Path $PWD 'artifacts/core-business/core-smoke.json'
             $business = Start-Process -FilePath './artifacts/windows-x64/AcademicDesktop.exe' -ArgumentList '--core-smoke' -WindowStyle Hidden -PassThru
-            if (!$business.WaitForExit(240000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
+            if (!$business.WaitForExit(420000)) { Stop-Process -Id $business.Id; throw 'Native business acceptance timed out.' }
             if ($business.ExitCode -ne 0) { throw 'Native business acceptance process failed.' }
             $acceptance = Get-Content -LiteralPath $env:ACADEMIC_SMOKE_OUTPUT -Raw | ConvertFrom-Json
             if (!$acceptance.ok) { throw "Native business acceptance failed: $($acceptance.error)" }
@@ -199,6 +199,7 @@ jobs:
             }
             if ('advanced-search-native-multi-fields-taxonomy-return-and-recovery' -notin $acceptance.checks) { throw 'Missing advanced search business evidence.' }
             if ('institution-native-governance-history-and-scholar-fields' -notin $acceptance.checks) { throw 'Missing institution governance business evidence.' }
+            if ('graph-native-complete-pan-paths-evidence-version-return-limit-origin' -notin $acceptance.checks) { throw 'Missing graph network native business evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

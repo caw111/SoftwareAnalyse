@@ -329,6 +329,7 @@ public partial class MainWindow
             await CoreVerifyAdminDashboard(reviewer, admin, output, screenshots); checks.Add("admin-native-todos-filter-imports-and-audit-pagination");
             await CoreVerifyAdvancedSearch(reviewer, suffix, output, screenshots); checks.Add("advanced-search-native-multi-fields-taxonomy-return-and-recovery");
             await CoreVerifyInstitutionDirectory(reviewer, suffix, output, screenshots); checks.Add("institution-native-governance-history-and-scholar-fields");
+            await CoreVerifyGraphNetwork(reviewer, suffix, output, screenshots); checks.Add("graph-native-complete-pan-paths-evidence-version-return-limit-origin");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
