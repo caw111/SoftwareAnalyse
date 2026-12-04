@@ -18,7 +18,7 @@
 
 首轮[PR #3运行47273782852](https://github.com/caw111/SoftwareAnalyse/actions/runs/47273782852)也全部成功，源8444cae、head9811776、合成SHA bde0e2ae07d427c6ced46375eb18549562289a29；其295项H2/PG、27项原生/111张截图与包校验保留在institution-directory-pr。首轮包SHA-256为745dd73f514940f0bf427ab92c8d6c173f7d65a8959f840ec48ab014a66234cb。
 
-用户已将PR #3实际合入main，合并提交5c587c3a65eb081a4d89fa6d15093e6741d1e134。[main运行47276062043](https://github.com/caw111/SoftwareAnalyse/actions/runs/47276062043)全部测试和镜像发布成功，服务器部署仍在执行，尚未取得最终公网API成功证据。PR #4仅包含长ID显示修订、原生断言/截图及验收记录，尚待合并；PR运行本身不发布镜像或部署。
+用户已将PR #3实际合入main，合并提交5c587c3a65eb081a4d89fa6d15093e6741d1e134。[main运行47276062043](https://github.com/caw111/SoftwareAnalyse/actions/runs/47276062043)全部测试和镜像发布成功。部署作业144852792072在镜像下载期间约25分钟后取消；仅重试部署作业144864255018，因旧远端进程仍持有锁而以75退出。未取得最终公网API成功证据，也未通过删除锁文件绕过串行保护。受限CI账户不能执行运维shell，root免密SSH被拒绝；服务器进程核查和新版部署脚本安装仍需可用的管理员SSH访问。PR #4仅包含长ID显示修订、原生断言/截图及验收记录，尚待合并；PR运行本身不发布镜像或部署。
 
 集成分支codex/core-business-main保留main课程归档，运行目录与Group2源逐字节一致；main←Group2比较页仍有历史分歧，实际以对应集成PR状态为准。最终证据补记在Group2及PR说明，保持已验证PR运行代码不变。
 

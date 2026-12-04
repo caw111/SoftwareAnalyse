@@ -4,7 +4,7 @@
 Run as root so deploy.sh's actual privilege check remains in force:
     sudo python3 scripts/test-deployment.py
 The production script is read, never edited. No real container, database, registry
-or network command is used. Only the copy's readonly deployment root is replaced.
+or network command is used. Only the copy's deployment root and registry time budgets are replaced.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ DB_PASSWORD = "fixture-only-database-password"
 ADMIN_PASSWORD = "fixture-only-administrator-password"
 
 FAKE_COMMAND = r'''#!/usr/bin/python3
-import json, os, pathlib, sys
+import json, os, pathlib, signal, sys, time
 args = sys.argv[1:]
 command = pathlib.Path(sys.argv[0]).name
 root = pathlib.Path(os.environ['FAKE_ROOT'])
@@ -58,6 +58,18 @@ if command == 'curl':
         sys.exit(22)
     print('{"status":"UP"}')
     sys.exit(0)
+if args[:1] in (['login'], ['pull']) or args[:2] == ['image', 'inspect']:
+    try:
+        os.fstat(9)
+    except OSError:
+        pass
+    else:
+        raise SystemExit('Registry subprocess inherited the deployment lock')
+    operation = 'inspect' if args[:2] == ['image', 'inspect'] else args[0]
+    if mode == operation + '_timeout':
+        (pathlib.Path(os.environ['DOCKER_CONFIG']) / 'config.json.pending').write_text(os.environ['FAKE_TOKEN'])
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(60)
 if args[:1] == ['login']:
     credential = sys.stdin.read()
     if credential != os.environ['FAKE_TOKEN']:
@@ -109,7 +121,12 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
         script = temporary / "deploy.sh"
         marker = "readonly root=/opt/academic-platform"
         require(source.count(marker) == 1, "Production root declaration changed; review harness before running")
-        script.write_text(source.replace(marker, "readonly root=" + shlex.quote(str(root))), encoding="utf-8")
+        copied = source.replace(marker, "readonly root=" + shlex.quote(str(root)))
+        for duration in ("60s", "600s", "30s"):
+            budget = "timeout --signal=TERM --kill-after=10s " + duration + " docker"
+            require(copied.count(budget) == 1, "Production registry budget changed; review harness")
+            copied = copied.replace(budget, "timeout --signal=TERM --kill-after=0.2s 1s docker")
+        script.write_text(copied, encoding="utf-8")
         for executable in ("docker", "curl"):
             target = fakebin / executable
             target.write_text(FAKE_COMMAND, encoding="utf-8")
@@ -138,6 +155,9 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
         for secret in (TOKEN, DB_PASSWORD, ADMIN_PASSWORD):
             require(secret not in transcript, f"{mode}: credential leaked to output or audit/call logs")
         require(not list(root.glob(".registry-auth.*")), f"{mode}: registry credential directory was not removed")
+        lock = subprocess.run(["/usr/bin/flock", "-n", str(root / "deploy.lock"), "/usr/bin/true"],
+                              capture_output=True, timeout=2, check=False)
+        require(lock.returncode == 0, f"{mode}: a child retained the deployment lock")
         events = [json.loads(line) for line in eventlog.read_text().splitlines()] if eventlog.exists() else []
         main_updates = [event for event in events if event["command"] == "docker"
                         and event["args"][0] == "compose" and "up" in event["args"]
@@ -155,6 +175,14 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
             require((root / "releases" / f"{NEW_REVISION}.env").is_file(), "success: verified release was not recorded")
             require(" success\n" in log.read_text(), "success: missing successful audit entry")
             require(len(complete_backups) == int(existing), "success: pre-upgrade backup count does not match deployment type")
+        elif mode in ("login_timeout", "pull_timeout", "inspect_timeout"):
+            require(result.returncode == 137, f"{mode}: ignored TERM must be forcibly bounded, got {result.returncode}")
+            require((root / "release.env").read_text() == previous if existing else not (root / "release.env").exists(),
+                    f"{mode}: release changed before registry prerequisites passed")
+            for absent in ("release.next.env", "release.previous.env", "backups", "releases", "deployments.log"):
+                require(not (root / absent).exists(), f"{mode}: deployment state changed: {absent}")
+            require(not main_updates and not health_urls and not any(event["command"] == "docker" and event["args"][0] == "compose" for event in events),
+                    f"{mode}: registry timeout must precede all database and application changes")
         elif mode in ("health_failure", "readiness_failure", "api_failure", "proxy_failure"):
             require(result.returncode == 1, f"{mode}: failed deployment must report failure even after rollback")
             require((root / "release.env").read_text() == previous, f"{mode}: old release pointer was not restored")
@@ -170,7 +198,7 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
             require((root / "release.env").read_text() == previous, f"{mode}: release changed before prerequisites passed")
             require(not main_updates, f"{mode}: application activation must not begin")
             require(not complete_backups, f"{mode}: failed/absent dump recorded as complete")
-        return {"case": "initial_success" if not existing else "upgrade_" + mode,
+        return {"case": ("upgrade_" if existing else "initial_") + mode,
                 "exitCode": result.returncode, "passed": True,
                 "credentialCleanup": True, "credentialLogsClean": True}
 
@@ -185,6 +213,9 @@ def main() -> None:
     results = [run_case(source, "success", False)]
     for scenario in ("success", "health_failure", "readiness_failure", "api_failure", "proxy_failure", "backup_failure", "label_mismatch", "db_health_failure"):
         results.append(run_case(source, scenario, True))
+    for scenario in ("login_timeout", "pull_timeout", "inspect_timeout"):
+        for existing in (False, True):
+            results.append(run_case(source, scenario, existing))
     print(json.dumps({"mockOnly": True, "realDockerInvoked": False, "cases": results}, indent=2))
 
 
