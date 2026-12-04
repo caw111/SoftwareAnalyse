@@ -37,6 +37,11 @@ public partial class MainWindow
             AssertSmoke(page == 0 && release >= goodRevision && ReferenceEquals(rows, WorkList.ItemsSource) == false && LatestCatalogQuery(activeQuery!) == fixedScope && SearchText.Text == "版本恢复时仍保留的未提交输入", "显式重查没有沿用完整生效条件、首页或保留当前输入。");
             AssertSmoke(RefreshCatalogButton.Visibility == Visibility.Collapsed && Banner.Visibility == Visibility.Collapsed, "成功重查后仍显示过期状态。");
             CoreGraphCapture(this, "core-catalog-latest-search", output, screenshots);
+            long? recoveredRevision = release;
+            string draft = SearchText.Text; SearchText.Clear();
+            await CoreClick(NextPage);
+            AssertSmoke(page == 1 && release == recoveredRevision, "恢复后的相同条件翻页没有沿用固定版本。");
+            await CoreClick(PreviousPage); SearchText.Text = draft;
             await CoreClick(Navigation.Children.OfType<Button>().Single(button => button.Tag?.ToString() == "2"));
             var metrics = MetricCards.Children.Cast<UIElement>().ToArray(); release = -1; activeQuery = fixedScope + "&size=10&revision=-1";
             await CoreClick(CoreControls<Button>(this).Single(button => button.IsVisible && Equals(button.Content, "刷新统计")));

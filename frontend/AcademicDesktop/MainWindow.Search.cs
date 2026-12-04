@@ -15,6 +15,8 @@ public partial class MainWindow
 
     private string Query(bool includePage = true) => SearchQuery(includePage, page, release);
     private string StatisticsQuery() => activeQuery != null && displayedDataset == DataScope ? activeQuery : Query(false);
+    private bool SearchCriteriaChanged() => activeQuery == null || displayedPageSize != SearchPageSize ||
+        LatestCatalogQuery(activeQuery) != LatestCatalogQuery(Query(false));
     private string SearchQuery(bool includePage, int requestedPage, long? requestedRelease)
     {
         var values = new List<KeyValuePair<string, string>>
@@ -81,7 +83,7 @@ public partial class MainWindow
     }
     private async Task SearchChangedCriteria()
     {
-        if (activeQuery == null || activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else RestoreSearchPosition();
     }
     private static ScrollViewer? FindSearchScroll(DependencyObject element)
@@ -106,12 +108,12 @@ public partial class MainWindow
     private async void SearchKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) await Run(() => Search(true)); }
     private async void Previous(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else if (page > 0) await Search(false, page - 1);
     });
     private async void Next(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (activeQuery != Query(false)) await Search(true);
+        if (SearchCriteriaChanged()) await Search(true);
         else if ((page + 1L) * displayedPageSize < total && (page + 1L) * displayedPageSize <= 10000) await Search(false, page + 1);
     });
     private async void SearchPageSizeChanged(object sender, SelectionChangedEventArgs e)
