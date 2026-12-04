@@ -258,3 +258,7 @@ GET `/api/admin/lifecycle?q=&state=&page=0&size=20`，管理员按标题/ID与AC
 GET `/api/papers/resolve?doi=DOI或doi.org链接&dataset=real|demo&revision=可选版本`，公共接口。返回规范doi、publisherUrl、同数据集同目录版本的local（未收录为null）、revision及dataset；不请求外站。格式/长度/数据集错误400，不存在的目录版本410。
 
 论文GET works/{id}响应增加paperAccess：publisherUrl、OA状态/来源/核验/页面/PDF、references及每条local/publisherUrl、referenceTotal、referencesState（UNKNOWN/KNOWN_EMPTY/AVAILABLE/PARTIAL）、citationCheckedAt/oaCheckedAt/referencesCheckedAt及notes。所有时间为已接受匹配元数据的最近入库观测，不等于实时核查；没有证据则null。结构化输入和限制见[论文访问设计](design/paper-access.md)。参考内链固定同版，不按题名模糊匹配，私有原始响应不公开。
+
+## 完整共著网络（E05）
+
+GET /api/graph与/api/graph/path复用公开检索的完整筛选条件，固定dataset/revision，返回完整节点/边和口径指标；路径start/end为独立人物。无六跳截止，等长路径稳定选择并提示；2000节点或10000边超限返回422 GRAPH_LIMIT而非无路径。GET /api/graph/evidence接收source/target及同版完整条件，page从0开始、size为1–100；返回total/items，可分页查看全部共同论文并打开同版详情。规则见[设计](design/coauthor-network.md)。
