@@ -12,9 +12,13 @@ Group2 功能提交 `eaa29e9` 把两个正式来源提供的出版信息写入�
 
 ## 真实资料核对
 
+Group2 `121840b` 的 Windows 复测通过全部 32 项原生检查，保存 149 张截图。主详情截图能看到完整的卷、期、页码范围与独立文章号，参考论文子窗口保留了含义未区分的“页码或文章编号”。两处均已复核实际图像。H2、PostgreSQL 各通过 344 项。[复测运行](https://github.com/caw111/SoftwareAnalyse/actions/runs/47341359792) · [原生证据与截图](https://github.com/caw111/SoftwareAnalyse/actions/runs/47341359792/artifacts/15846471604)
+
 Crossref 将六份原始响应重新送入正式解析器，按 DOI 与版本 6 的 270 篇逐条对齐。逐项比较卷、期、页、文章号的值及缺失状态，共 1,080 项，差异为 0。原文和解析结果均为 260 篇有卷、260 篇有期、270 篇有页、0 篇有独立文章号。冻结数据库复核前后的 SHA-256 一致。[Crossref 重放证据](evidence/crossref-bibliography-2026-12-04.json)
 
 OpenAlex 的旧请求没有选择 `biblio`。本次用正式采集任务在独立空库重新请求同样的四个 OpenAlex ID，两页均返回 HTTP 200。公开版本 2 下，四篇都有卷、期，两篇给出完整页码范围，一篇只有定位值 `31`，一篇未提供页码。逐条比对原始响应与公开详情，四篇一致，统计总数也是四篇。[公开详情与原始字段对照](evidence/openalex-bibliography-2026-12-04.json) · [OpenAlex 论文属性说明](https://help.openalex.org/data/works/attributes/)
+
+复测运行包内层 ZIP 共 227 项，SHA-256 为 `5563ea881a419211f096c30fb1814b95caa7d4d8db56854b626cdd2eed737f7e`。包内 JAR 和 EXE 与同一运行的独立测试产物逐字节匹配，包内 Java 启动后的桌面连通检查通过。[完整 Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47341359792/artifacts/15847470192)
 
 ## 已发布记录
 

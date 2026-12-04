@@ -1,0 +1,214 @@
+{
+  "run": 47339874615,
+  "commit": "eaa29e9928a8eb8631eadba52d2f4608e6853dc1",
+  "artifact": 15846062046,
+  "zipSha256": "3bd6a504fec9b36f6c92e65c4e596ac76a10e6bc9326f90234e9f9e22e6eeb65",
+  "cpuCount": 4,
+  "memory": "MemTotal:       16078392 kB",
+  "java": "openjdk version \"21.0.13.1\" 2026-11-17 LTS",
+  "postgres": "PostgreSQL 17.12 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+  "kernel": "7.0.0-1018-aws",
+  "placement": "GitHub-hosted Ubuntu runner; load generator, JVM and PostgreSQL share CPU and RAM; loopback client",
+  "k6": "k6 v1.4.2 (commit/5b725e8a6a, go1.25.4, linux/amd64)",
+  "jarSha256": "5588461ee81f687483752b7dc592ad2be0c47684f555bb2e1474935b44721df7",
+  "dataset": {
+    "simulated": 10000,
+    "real": 0,
+    "revision": 50,
+    "seedReadinessMs": 86471
+  },
+  "concurrency": 20,
+  "warmupSeconds": 300,
+  "measuredSeconds": 300,
+  "cold": {
+    "readinessMs": 4112,
+    "cacheState": "Restarted API JVM; PostgreSQL and operating-system caches retained from initialization",
+    "revision": 50,
+    "requests": {
+      "search": {
+        "status": 200,
+        "milliseconds": 172.35,
+        "valid": true
+      },
+      "detail": {
+        "status": 200,
+        "milliseconds": 42.73,
+        "valid": true
+      },
+      "statistics": {
+        "status": 200,
+        "milliseconds": 541.77,
+        "valid": true
+      }
+    }
+  },
+  "requests": 243483,
+  "counts": {
+    "search_latency_ms": 146083,
+    "detail_latency_ms": 60879,
+    "statistics_latency_ms": 36521
+  },
+  "measuredRequestsPerSecond": 811.61,
+  "errors": 0,
+  "errorRate": 0,
+  "latencyMilliseconds": {
+    "search_latency_ms": {
+      "p(95)": 40.1404043,
+      "p(99)": 54.57858695999997,
+      "max": 118.882095,
+      "count": 146083,
+      "min": 0.870235,
+      "med": 17.222384
+    },
+    "detail_latency_ms": {
+      "max": 148.202496,
+      "count": 60879,
+      "min": 10.166524,
+      "med": 35.952923,
+      "p(95)": 54.9312635,
+      "p(99)": 67.05425264000003
+    },
+    "statistics_latency_ms": {
+      "count": 36521,
+      "min": 0.880844,
+      "med": 17.104029,
+      "p(95)": 39.993805,
+      "p(99)": 54.06999980000011,
+      "max": 93.505579
+    }
+  },
+  "thresholds": {
+    "measured_requests": {
+      "count>0": {
+        "ok": true
+      }
+    },
+    "statistics_latency_ms": {
+      "p(95)<3000": {
+        "ok": true
+      }
+    },
+    "search_latency_ms": {
+      "p(95)<2000": {
+        "ok": true
+      }
+    },
+    "detail_latency_ms": {
+      "p(95)<1000": {
+        "ok": true
+      }
+    },
+    "measured_error_rate": {
+      "rate<0.01": {
+        "ok": true
+      }
+    }
+  },
+  "telemetrySamples": 60,
+  "restore": {
+    "source": "academic_benchmark",
+    "destination": "academic_restored",
+    "passed": true,
+    "before": {
+      "revision": 50,
+      "tables": {
+        "work": {
+          "rows": 10000,
+          "sha256": "02e39ba3f9a75bb8c14d916f5b11f91bd821c09f9e6df6342c18cffcf8e02e70"
+        },
+        "source_record": {
+          "rows": 10000,
+          "sha256": "62de0bccae06d5a52c5e7a93622339414e4d6272fdd5ca7c8760a53c528f839d"
+        },
+        "source_head": {
+          "rows": 10000,
+          "sha256": "22174970abc2c3060a5ceb1af2f2a7e64a6f6b6822ae1f79a792c3b5a80252b8"
+        },
+        "work_source_link": {
+          "rows": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "audit_event": {
+          "rows": 50,
+          "sha256": "dd180c4e2ff2cd06700d6bcb7ec35834f12d39407f059e939542e4a954160fbf"
+        },
+        "catalog_release": {
+          "rows": 1,
+          "sha256": "f3db78525a87eaa1eaf9f4f3e7e832b9fa984b8748ee66125d8953b39172a6bb"
+        }
+      }
+    },
+    "archiveBytes": 13370984,
+    "after": {
+      "revision": 50,
+      "tables": {
+        "work": {
+          "rows": 10000,
+          "sha256": "02e39ba3f9a75bb8c14d916f5b11f91bd821c09f9e6df6342c18cffcf8e02e70"
+        },
+        "source_record": {
+          "rows": 10000,
+          "sha256": "62de0bccae06d5a52c5e7a93622339414e4d6272fdd5ca7c8760a53c528f839d"
+        },
+        "source_head": {
+          "rows": 10000,
+          "sha256": "22174970abc2c3060a5ceb1af2f2a7e64a6f6b6822ae1f79a792c3b5a80252b8"
+        },
+        "work_source_link": {
+          "rows": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "audit_event": {
+          "rows": 50,
+          "sha256": "dd180c4e2ff2cd06700d6bcb7ec35834f12d39407f059e939542e4a954160fbf"
+        },
+        "catalog_release": {
+          "rows": 1,
+          "sha256": "f3db78525a87eaa1eaf9f4f3e7e832b9fa984b8748ee66125d8953b39172a6bb"
+        }
+      }
+    }
+  },
+  "occurredUtc": "2026-12-04T13:19:42.075Z",
+  "repository": "caw111/SoftwareAnalyse",
+  "runAttempt": 2,
+  "runUrl": "https://github.com/caw111/SoftwareAnalyse/actions/runs/47339874615/attempts/2",
+  "artifactUrl": "https://github.com/caw111/SoftwareAnalyse/actions/runs/47339874615/artifacts/15846062046",
+  "artifactIntegrity": {
+    "bytes": 12590,
+    "githubDigest": "sha256:3bd6a504fec9b36f6c92e65c4e596ac76a10e6bc9326f90234e9f9e22e6eeb65",
+    "zipCrcValidated": true
+  },
+  "hostConfiguration": {
+    "operatingSystem": "Ubuntu 24.04.5 LTS",
+    "runnerImage": "20261129.29.1",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "jvmHeap": "-Xms512m -Xmx2g",
+    "replicas": 1,
+    "hikariPool": 8,
+    "querySetSize": 50,
+    "requestMix": "60% search / 25% detail / 15% statistics",
+    "client": "loopback"
+  },
+  "sampledResources": {
+    "maxJavaRssKiB": 663536,
+    "maxK6RssKiB": 137620,
+    "minDatabaseConnections": 3,
+    "maxDatabaseConnections": 10
+  },
+  "attempt1": {
+    "h2": "failure before test execution",
+    "reason": "Maven Central returned HTTP 429 fetching org.jacoco:org.jacoco.agent:0.8.15 POM",
+    "jobUrl": "https://github.com/caw111/SoftwareAnalyse/actions/runs/47339874615/job/145064661558",
+    "postgres": "success",
+    "measurement": "skipped"
+  },
+  "attempt2": {
+    "h2": "success",
+    "postgres": "success",
+    "measurement": "success",
+    "windows": "skipped",
+    "imagePublication": "skipped",
+    "productionDeployment": "skipped"
+  }
+}
