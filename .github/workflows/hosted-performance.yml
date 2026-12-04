@@ -1,0 +1,70 @@
+name: Hosted PostgreSQL performance acceptance
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: academic_benchmark
+          POSTGRES_USER: academic_test
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U academic_test -d academic_benchmark"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DB_URL: jdbc:postgresql://127.0.0.1:5432/academic_benchmark
+      DB_USER: academic_test
+      DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci-only
+      APP_DEMO: 'true'
+      DEMO_COUNT: '10000'
+      CRAWL_WORKER_ENABLED: 'false'
+      CRAWL_PRECHECK_ENABLED: 'false'
+      DB_POOL_SIZE: '8'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: api-jar-${{ github.sha }}
+          path: backend/build/libs/
+      - name: Verify the tested JAR and install the pinned k6 binary
+        run: |
+          (cd backend && sha256sum --check build/libs/academic-platform-api.jar.sha256)
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --max-time 120 -o k6.tar.gz https://github.com/grafana/k6/releases/download/v1.4.2/k6-v1.4.2-linux-amd64.tar.gz
+          echo 'c827501f510265db9c3313e4164d2585a97c7a3485ed440b93f7b1cfe6facd28  k6.tar.gz' | sha256sum --check
+          tar -xzf k6.tar.gz
+          echo "$RUNNER_TEMP/k6-v1.4.2-linux-amd64" >> "$GITHUB_PATH"
+      - name: Initialize the fixture and measure cold and warm requests
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 scripts/performance/hosted.py measure
+      - name: Restore a custom-format backup into a second isolated database
+        if: always() && hashFiles('artifacts/hosted-performance/fixture.json') != ''
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 scripts/performance/hosted.py restore
+      - name: Preserve environment, measurements, errors and restore comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hosted-performance-${{ github.sha }}
+          path: artifacts/hosted-performance/
+          if-no-files-found: warn
+          retention-days: 14

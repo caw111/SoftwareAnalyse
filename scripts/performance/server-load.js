@@ -1,4 +1,4 @@
-// Server-only acceptance script. Never invoked by build, test, Docker or CI.
+// Explicit server acceptance only. The hosted workflow uses its dedicated loopback API.
 import http from 'k6/http';
 import { check, fail } from 'k6';
 import { Trend, Rate, Counter, Gauge } from 'k6/metrics';
@@ -19,6 +19,10 @@ const details = new Trend('detail_latency_ms', true);
 const stats = new Trend('statistics_latency_ms', true);
 const errors = new Rate('measured_error_rate');
 const requests = new Counter('measured_requests');
+const transportFailures = new Counter('measured_transport_errors');
+const clientFailures = new Counter('measured_http_4xx');
+const serverFailures = new Counter('measured_http_5xx');
+const responseFailures = new Counter('measured_unexpected_responses');
 const catalogRevision = new Gauge('catalog_revision');
 const catalogCount = new Gauge('catalog_canonical_works');
 const initialProbe = new Trend('initial_probe_ms', true);
@@ -42,6 +46,7 @@ export const options = {
     detail_latency_ms: ['p(95)<1000'],
     statistics_latency_ms: ['p(95)<3000'],
     measured_error_rate: ['rate<0.01'],
+    measured_requests: ['count>0'],
   },
   summaryTrendStats: ['count', 'min', 'med', 'p(95)', 'p(99)', 'max'],
   userAgent: 'AcademicPlatform-ServerAcceptance/0.3',
@@ -78,6 +83,11 @@ function execute(data, measuredPhase) {
   if (measuredPhase) {
     // Record failures as well; never improve p95 by discarding slow errors.
     metric.add(response.timings.duration); errors.add(!valid); requests.add(1);
+    if (!valid) {
+      const category = response.status === 0 ? transportFailures : response.status >= 500 ? serverFailures
+        : response.status >= 400 ? clientFailures : responseFailures;
+      category.add(1);
+    }
   }
 }
 export function warmup(data) { execute(data, false); }

@@ -6,13 +6,19 @@ on:
   pull_request:
     branches: [Group2, main]
   workflow_dispatch:
+    inputs:
+      hosted_performance:
+        description: Run the isolated 10,000-work performance acceptance on a GitHub-hosted runner
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # PR updates may cancel obsolete checks. Main pushes never interrupt deployment.
 concurrency:
-  group: academic-ci-${{ github.event.pull_request.number || github.ref }}
+  group: academic-ci-${{ github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -23,6 +29,11 @@ env:
   IMAGE_NAME: ghcr.io/caw111/softwareanalyse-api
 
 jobs:
+  hosted-performance:
+    if: github.event_name == 'workflow_dispatch' && inputs.hosted_performance
+    needs: [backend-h2, backend-postgres]
+    uses: ./.github/workflows/hosted-performance.yml
+
   backend-h2:
     name: Backend / Java 21 / H2
     runs-on: ubuntu-24.04
@@ -130,6 +141,7 @@ jobs:
   windows-desktop:
     name: Windows / WPF build and self-contained EXE
     needs: backend-h2
+    if: github.event_name != 'workflow_dispatch' || !inputs.hosted_performance
     runs-on: windows-2025
     timeout-minutes: 25
     defaults:
