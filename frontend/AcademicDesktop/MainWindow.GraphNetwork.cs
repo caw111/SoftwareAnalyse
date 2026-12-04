@@ -22,13 +22,13 @@ public partial class MainWindow
     private readonly List<GraphEdge> graphEdges = [];
     private readonly HashSet<string> graphPathNodes = new(StringComparer.Ordinal);
     private readonly HashSet<string> graphPathEdges = new(StringComparer.Ordinal);
-    private readonly Canvas graphCanvas = new() { Background = Brushes.Transparent, Width = 300, Height = 250 };
-    private readonly Grid graphViewport = new() { Background = Brushes.White, ClipToBounds = true, MinHeight = 300, Focusable = true };
+    private readonly Canvas graphCanvas = new() { Background = Brushes.Transparent, Width = 300, Height = 250, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Grid graphViewport = new() { Background = Brushes.White, ClipToBounds = true, Focusable = true };
     private readonly MatrixTransform graphTransform = new();
     private readonly System.Windows.Shapes.Path graphHighlight = new() { Stroke = Brushes.DarkOrange, StrokeThickness = 3, IsHitTestVisible = false };
     private readonly Ellipse graphSelection = new() { Width = 24, Height = 24, Stroke = Brushes.DarkOrange, StrokeThickness = 2, Fill = Brushes.Transparent, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly ListBox graphNodeList = new() { DisplayMemberPath = "Label" };
-    private readonly ListBox graphEdgeList = new() { DisplayMemberPath = "Label" };
+    private readonly ListBox graphNodeList = new();
+    private readonly ListBox graphEdgeList = new();
     private readonly TextBox graphNodeSearch = new() { MaxLength = 100 };
     private readonly TextBlock graphSelectionText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock graphFilterText = new() { TextWrapping = TextWrapping.Wrap };
@@ -55,7 +55,11 @@ public partial class MainWindow
     private void EnsureGraphUi()
     {
         if (graphUiReady) return; graphUiReady = true;
-        GraphHost.Height = 520;
+        void ResizeGraphHost() => GraphHost.Height = Math.Max(0, Math.Min(520, GraphScroll.ActualHeight - GraphHost.Margin.Top - GraphHost.Margin.Bottom));
+        GraphScroll.SizeChanged += (_, _) => ResizeGraphHost(); ResizeGraphHost();
+        graphNodeList.ItemTemplate = (DataTemplate)FindResource("GraphPersonTemplate");
+        graphEdgeList.ItemTemplate = (DataTemplate)FindResource("GraphEdgeTemplate");
+        foreach (var list in new[] { graphNodeList, graphEdgeList }) { list.ItemContainerStyle = (Style)FindResource("GraphListItem"); ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled); }
         GraphHost.RowDefinitions.Add(new() { Height = GridLength.Auto });
         GraphHost.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         GraphHost.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -113,7 +117,8 @@ public partial class MainWindow
         graphEdgeList.MouseDoubleClick += async (_, _) => { if (graphEdgeList.SelectedItem is GraphEdge edge) await Run(() => LoadGraphEvidence(edge, 0)); };
         var footer = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
         footer.Children.Add(Text("滚轮缩放、拖动平移；点击人物查看身份，点击连接打开证据。右侧列表支持键盘选择与 Enter。", 11));
-        footer.Children.Add(graphSelectionText); var scope = new Expander { Header = "查看本图固定筛选条件", Content = new ScrollViewer { Content = graphFilterText, MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } }; footer.Children.Add(scope);
+        var scopeDetails = new StackPanel(); scopeDetails.Children.Add(graphSelectionText); scopeDetails.Children.Add(graphFilterText);
+        var scope = new Expander { Header = "查看当前选择与本图固定筛选条件", Content = new ScrollViewer { Content = scopeDetails, MaxHeight = 100, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } }; footer.Children.Add(scope);
         Grid.SetRow(footer, 2); GraphHost.Children.Add(footer);
         graphViewport.SizeChanged += (_, _) => { if (!graphUserMoved) FitGraph(); };
         graphViewport.MouseWheel += (_, e) => { ZoomGraph(e.Delta > 0 ? 1.2 : 1 / 1.2, e.GetPosition(graphViewport)); e.Handled = true; };
@@ -203,7 +208,7 @@ public partial class MainWindow
         var find = GraphButton("查找人物", "Graph-picker-find"); header.Children.Add(find); var message = Text("", 12); header.Children.Add(message); DockPanel.SetDock(header, Dock.Top); panel.Children.Add(header);
         var navigation = new WrapPanel(); var previous = GraphButton("上一页", "Graph-picker-previous"); var next = GraphButton("下一页", "Graph-picker-next"); var choose = GraphButton("使用选中人物", "Graph-picker-use");
         foreach (var button in new[] { previous, next, choose }) navigation.Children.Add(button); DockPanel.SetDock(navigation, Dock.Bottom); panel.Children.Add(navigation);
-        var candidates = new ListBox { DisplayMemberPath = "Label" }; AutomationProperties.SetName(candidates, "学者分页候选列表，包含姓名独立ID机构"); AutomationProperties.SetAutomationId(candidates, "Graph-picker-people"); panel.Children.Add(candidates); viewer.Content = panel;
+        var candidates = new ListBox { ItemTemplate = (DataTemplate)FindResource("GraphPersonTemplate"), ItemContainerStyle = (Style)FindResource("GraphListItem") }; ScrollViewer.SetHorizontalScrollBarVisibility(candidates, ScrollBarVisibility.Disabled); AutomationProperties.SetName(candidates, "学者分页候选列表，包含姓名独立ID机构"); AutomationProperties.SetAutomationId(candidates, "Graph-picker-people"); panel.Children.Add(candidates); viewer.Content = panel;
         int current = 0; long total = 0; bool running = false; string active = "";
         async Task Search(int requested, bool reset)
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -23,6 +24,33 @@ public partial class MainWindow
     {
         var source = PresentationSource.FromVisual(target) ?? throw new InvalidOperationException("共著键盘目标未连接到原生窗口。");
         target.Focus(); target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = Keyboard.KeyDownEvent });
+    }
+    private static void CoreGraphInside(FrameworkElement child, FrameworkElement clip, string message)
+    {
+        child.UpdateLayout(); clip.UpdateLayout();
+        Rect bounds = child.TransformToAncestor(clip).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
+        AssertSmoke(bounds.Left >= -1 && bounds.Top >= -1 && bounds.Right <= clip.ActualWidth + 1 && bounds.Bottom <= clip.ActualHeight + 1, message);
+    }
+    private static void CoreGraphIdentityLayout(FrameworkElement container, string id)
+    {
+        container.UpdateLayout();
+        var text = CoreControls<TextBlock>(container).Single(item => Equals(item.Tag, "GraphIdentityId") && item.Text == id);
+        AssertSmoke(text.TextWrapping == TextWrapping.Wrap && text.TextTrimming == TextTrimming.None && text.ActualWidth > 0, "人物ID未完整换行显示。");
+        var formatted = new FormattedText(id, CultureInfo.CurrentUICulture, text.FlowDirection,
+            new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize, text.Foreground, VisualTreeHelper.GetDpi(text).PixelsPerDip)
+            { MaxTextWidth = Math.Max(1, text.ActualWidth) };
+        AssertSmoke(text.ActualHeight + 2 >= formatted.Height, "人物独立ID的换行高度被裁切。");
+        CoreGraphInside(text, container, "人物独立ID超出行或选中框边界。");
+    }
+    private void CoreGraphListIdentity(string id)
+    {
+        graphNodeList.ScrollIntoView(graphNodeList.SelectedItem); UpdateLayout();
+        var row = (ListBoxItem)graphNodeList.ItemContainerGenerator.ContainerFromItem(graphNodeList.SelectedItem);
+        CoreGraphIdentityLayout(row, id);
+        var text = CoreControls<TextBlock>(row).Single(item => Equals(item.Tag, "GraphIdentityId") && item.Text == id);
+        var scroll = CoreControls<ScrollViewer>(graphNodeList).First();
+        var clip = CoreControls<ScrollContentPresenter>(scroll).First(presenter => ReferenceEquals(presenter.TemplatedParent, scroll));
+        CoreGraphInside(text, clip, "人物独立ID仍被列表可见视口裁切。");
     }
     private async Task CoreVerifyGraphNetwork(ApiClient reviewer, string suffix, string output, JsonObject screenshots)
     {
@@ -62,14 +90,29 @@ public partial class MainWindow
             AssertSmoke(metrics.Number("totalPapers") == 36 && metrics.Number("isolatedNodes") == 2 && metrics.Number("unidentifiedContributions") == 1 && graphCanvas.ActualWidth > 0,
                 "孤点、未识别署名或可见画布缺失。");
             graphNodeSearch.Text = people[142]; AssertSmoke(graphNodeList.Items.OfType<ScholarVm>().Single().Id == people[142], "完整节点没有独立ID查找入口。");
-            graphNodeList.SelectedIndex = 0; await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-set-start")); AssertSmoke(SelectedId(GraphStart) == people[142], "人物列表没有经原生按钮设置起点。"); graphNodeSearch.Clear();
+            graphNodeList.SelectedIndex = 0; CoreGraphListIdentity(people[142]);
+            await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-set-start")); AssertSmoke(SelectedId(GraphStart) == people[142], "人物列表没有经原生按钮设置起点。"); graphNodeSearch.Clear();
             await CoreGraphPicker(personName, people, output, screenshots); AssertSmoke(SelectedId(GraphStart) == people[142], "超过100人的分页选择没有保存明确独立人物。");
-            GraphHost.BringIntoView(); UpdateLayout(); await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-fit")); Matrix fitted = graphTransform.Matrix;
+            CoreGraphIdentityLayout(GraphStart, people[142]); CoreGraphIdentityLayout(GraphEnd, SelectedId(GraphEnd));
+            graphNodeSearch.Text = people[142]; graphNodeList.SelectedIndex = 0; CoreGraphListIdentity(people[142]); graphNodeSearch.Clear();
+            GraphScroll.ScrollToTop(); UpdateLayout(); await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-fit")); Matrix fitted = graphTransform.Matrix;
             await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-zoom-in")); AssertSmoke(graphTransform.Matrix.M11 > fitted.M11, "原生放大按钮无效。");
             await CoreClick(CoreGraphControl<Button>(GraphHost, "Graph-zoom-out")); AssertSmoke(Math.Abs(graphTransform.Matrix.M11 - fitted.M11) < .00001, "原生缩小按钮无效。");
             var viewport = CoreGraphControl<Grid>(GraphHost, "Graph-viewport"); Matrix beforePan = graphTransform.Matrix; CoreGraphKey(viewport, Key.Right);
             AssertSmoke(Math.Abs(graphTransform.Matrix.OffsetX - beforePan.OffsetX - 32) < .00001 && graphUserMoved, "方向键没有平移可见网络。");
             CoreGraphKey(viewport, Key.Home); AssertSmoke(graphTransform.Matrix == fitted && !graphUserMoved, "Home没有适配完整网络。");
+            GraphScroll.ScrollToTop(); UpdateLayout();
+            var graphClip = CoreControls<ScrollContentPresenter>(GraphScroll).Single(presenter => ReferenceEquals(presenter.TemplatedParent, GraphScroll));
+            AssertSmoke(graphViewport.ActualHeight >= 80 && graphViewport.ActualWidth >= 100, "共著画布的实际可见视口过小。");
+            CoreGraphInside(CoreGraphControl<Button>(GraphHost, "Graph-refresh"), graphClip, "网络刷新工具条滚出了可见区域。");
+            CoreGraphInside(CoreGraphControl<Button>(GraphHost, "Graph-pick-end"), graphClip, "人物分页工具条滚出了可见区域。");
+            CoreGraphInside(graphViewport, graphClip, "完整图视口被外层滚动区裁切。");
+            var toViewport = graphCanvas.TransformToAncestor(graphViewport);
+            foreach (var point in graphPoints.Values)
+            {
+                Rect visible = toViewport.TransformBounds(new Rect(point.X - 6.5, point.Y - 6.5, 13, 13));
+                AssertSmoke(visible.Left >= -1 && visible.Top >= -1 && visible.Right <= graphViewport.ActualWidth + 1 && visible.Bottom <= graphViewport.ActualHeight + 1, "适配全图仍有实际节点超出可见视口。");
+            }
             CoreGraphCapture(this, "core-graph-complete-network", output, screenshots);
             var pathButton = CoreControls<Button>(this).Single(button => Equals(button.Content, "寻找最短路径"));
             async Task Path(int hops)
