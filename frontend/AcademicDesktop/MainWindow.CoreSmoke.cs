@@ -299,9 +299,11 @@ public partial class MainWindow
             SwitchPage(5); await LoadMine(); await CoreInspectMyStatistics(output, screenshots); checks.Add("personal-native-private-statistics");
             string targetDoi = "10.5555/core-target-" + suffix, citingDoi = "10.5555/core-citing-" + suffix;
             object PaperFixture(string doi, object details, string oaStatus) => new { type = "PAPER", title = doi == targetDoi ? "库内参考论文" : "论文访问合成验收", date = "2026", doi, abstractText = "公开合成说明", venue = "模拟期刊", citationCount = 0, citationSource = "NativeFixture", oaStatus, simulated = true, sourceKey = doi, sourceUrl = "https://example.org/native-paper/" + suffix, contributors = Array.Empty<object>(), institutionIds = Array.Empty<string>(), fields = Array.Empty<string>(), details };
-            await reviewer.Post("api/admin/imports", new { requestKey = "core-paper-" + suffix, sourceName = "NativePaperAccess", works = new[] { PaperFixture(targetDoi, new { }, "UNKNOWN"), PaperFixture(citingDoi, new { paperAccess = new { oaSource = "模拟开放仓储", oaEvidenceUrl = "https://example.org/oa-evidence", oaLandingPage = "https://example.org/open-version", oaPdfUrl = "https://example.org/open.pdf", referencesSource = "模拟参考清单", referencesEvidenceUrl = "https://example.org/references", referenceTotal = 1, references = new[] { new { doi = targetDoi, title = "库内参考论文", citation = "有来源的引文方向，不能作为共著证据。" } } } }, "OPEN") } });
+            await reviewer.Post("api/admin/imports", new { requestKey = "core-paper-" + suffix, sourceName = "NativePaperAccess", works = new[] { PaperFixture(targetDoi, new { pageOrArticleNumber = "eOpenAlex-0007" }, "UNKNOWN"), PaperFixture(citingDoi, new { volume = "42", issue = "7", pages = "101–119", firstPage = "101", lastPage = "119", articleNumber = "e2026-007", paperAccess = new { oaSource = "模拟开放仓储", oaEvidenceUrl = "https://example.org/oa-evidence", oaLandingPage = "https://example.org/open-version", oaPdfUrl = "https://example.org/open.pdf", referencesSource = "模拟参考清单", referencesEvidenceUrl = "https://example.org/references", referenceTotal = 1, references = new[] { new { doi = targetDoi, title = "库内参考论文", citation = "有来源的引文方向，不能作为共著证据。" } } } }, "OPEN") } });
             string citingId = (await owner.Get("api/works?dataset=demo&q=" + Uri.EscapeDataString(citingDoi)))["items"]!.Items().Single().Text("id"); string targetId = (await owner.Get("api/works?dataset=demo&q=" + Uri.EscapeDataString(targetDoi)))["items"]!.Items().Single().Text("id");
             SwitchPage(0); await ShowDetail(citingId, null);
+            var bibliography = CoreControls<TextBlock>(DetailPanel).Single(text => AutomationProperties.GetAutomationId(text) == "PaperBibliography");
+            AssertSmoke(bibliography.Text == "卷：42 · 期：7 · 页码：101–119 · 文章编号：e2026-007" && CoreControls<TextBlock>(DetailPanel).Count(text => text.Text.Contains("e2026-007")) == 1 && !CoreControls<TextBlock>(DetailPanel).Any(text => IsPaperBibliographicField(text.Text)), "主详情卷期页或文章编号缺失、重复，或将起止页重复展示。");
             AssertSmoke(CoreControls<Button>(DetailPanel).Count(item => item.ToolTip?.ToString() is "https://example.org/oa-evidence" or "https://example.org/open-version" or "https://example.org/open.pdf") == 3, "OA来源或访问地址未呈现。");
             CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-access-detail.png")); screenshots["paperAccessDetail"] = "core-paper-access-detail.png";
             await CoreInspectReferences(targetId, output, screenshots); checks.Add("paper-native-access-references-and-local-link");
@@ -500,7 +502,14 @@ public partial class MainWindow
             {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("参考论文导航超时。");
                 if (stage == 0) { AssertSmoke(CoreControls<TextBlock>(viewer).Any(t => t.Text.Contains("模拟参考清单")), "参考来源未显示。"); CoreCapture(viewer, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-references.png")); screenshots["paperReferences"] = "core-paper-references.png"; stage = 1; CoreControls<Button>(viewer).Single(b => AutomationProperties.GetAutomationId(b) == "LocalReference:" + targetId).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return; }
-                if (stage == 1) { var child = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "公开成果详情" && w.IsVisible); if (child == null) return; AssertSmoke(CoreControls<TextBlock>(child).Any(t => t.Text == "库内参考论文"), "库内跳转目标不正确。"); child.Close(); stage = 2; return; }
+                if (stage == 1)
+                {
+                    var child = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "公开成果详情" && w.IsVisible); if (child == null) return;
+                    AssertSmoke(CoreControls<TextBlock>(child).Any(t => t.Text == "库内参考论文"), "库内跳转目标不正确。");
+                    AssertSmoke(CoreControls<TextBlock>(child).Single(text => AutomationProperties.GetAutomationId(text) == "PaperBibliography").Text == "页码或文章编号：eOpenAlex-0007", "参考链接详情未中性展示OpenAlex原始页码或文章编号。");
+                    CoreCapture(child, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-reference-bibliography.png")); screenshots["paperReferenceBibliography"] = "core-paper-reference-bibliography.png";
+                    child.Close(); stage = 2; return;
+                }
                 if (stage == 2) { stage = 3; viewer.Close(); timer.Stop(); }
             } catch (Exception ex) { failure = ex; foreach (var child in Application.Current.Windows.OfType<Window>().Where(w => w != this).Reverse().ToList()) child.Close(); timer.Stop(); }
         };

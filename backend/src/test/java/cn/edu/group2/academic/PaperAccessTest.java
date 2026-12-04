@@ -9,11 +9,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.*;
+import tools.jackson.databind.node.ObjectNode;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:paperaccess;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=YEAR;DB_CLOSE_DELAY=-1}",
     "spring.datasource.username=${TEST_DB_USER:sa}","spring.datasource.password=${TEST_DB_PASSWORD:}","app.demo=true","app.demo-count=64","management.server.port=0","app.crawl.worker-enabled=false"})
 class PaperAccessTest {
+    @Autowired GovernanceService governance;
     @Autowired Db db;@Autowired AuthService auth;@Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired PaperAccessService papers;@Autowired CrossrefClient crossref;@Autowired ObjectMapper json;
     @LocalServerPort int port;AuthService.Actor admin;
     @BeforeEach void setup() {admin=new AuthService.Actor(db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString(),"admin","Admin","ADMIN");}
@@ -58,6 +60,41 @@ class PaperAccessTest {
         String outside=doi();assertTrue(json.valueToTree(papers.resolve(outside,query)).get("local").isNull());
         var http=HttpClient.newHttpClient();for(String path:List.of("doi=not-doi","doi=10.5555/a&dataset=all")) assertEquals(400,http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/papers/resolve?"+path)).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(200,http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/papers/resolve?doi="+doi+"&dataset=demo")).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+    @Test void reprocessingCrossrefBibliographyPublishesOnlyAfterReviewAndPreservesTheOldVersion() {
+        String doi=doi();
+        var source=Map.of("DOI",doi,"type","journal-article","title",List.of("Bibliography upgrade"),
+            "volume","007","issue","S1","page","e1-e9","article-number","e77");
+        String body=json.writeValueAsString(Map.of("status","ok","message-type","work","message",source));
+        var parsed=crossref.parse(Map.of("doi",doi),"https://api.crossref.org/works/"+doi,body,
+            new CrossrefTransport.Response(200,Map.of(),body)).works().getFirst();
+        ObjectNode legacy=json.valueToTree(parsed);
+        var oldDetails=(ObjectNode)legacy.get("details");
+        for(String field:List.of("volume","issue","pages","articleNumber")) oldDetails.remove(field);
+        oldDetails.put("parserVersion","crossref-v2-references");
+        var oldInput=json.treeToValue(legacy,ImportService.WorkInput.class);
+        var initial=imports.ingestTrustedCrossref(new ImportService.Batch(Db.id(),"Crossref",List.of(oldInput)),admin);
+        long oldRevision=((Number)initial.get("revision")).longValue();
+        String id=db.one("SELECT id FROM work WHERE doi=? AND simulated=FALSE",doi).get("id").toString();
+
+        var resubmitted=imports.ingestTrustedCrossref(new ImportService.Batch(Db.id(),"Crossref",List.of(parsed)),admin);
+        assertEquals(1,((Number)resubmitted.get("conflicts")).intValue());
+        assertEquals(oldRevision,((Number)resubmitted.get("revision")).longValue());
+        assertFalse(json.valueToTree(catalog.detail(id,null)).get("details").has("pages"));
+        assertEquals(1,db.count("SELECT COUNT(*) FROM source_record WHERE work_id=? AND source_name='Crossref'",id));
+        var conflict=db.one("SELECT id,reason FROM metadata_conflict WHERE work_id=? AND state='OPEN'",id);
+        assertEquals("REPROCESS_REVIEW_REQUIRED",conflict.get("reason"));
+        governance.decide(conflict.get("id").toString(),new GovernanceService.Decision(0,oldRevision,"ADOPT","原始来源已核对卷、期、页和文章号",true),admin);
+
+        var details=json.valueToTree(catalog.detail(id,null)).get("details");
+        var old=json.valueToTree(catalog.detail(id,oldRevision)).get("details");
+        for(var field:Map.of("volume","007","issue","S1","pages","e1-e9","articleNumber","e77").entrySet()) {
+            assertEquals(field.getValue(),details.get(field.getKey()).asText());
+            assertFalse(old.has(field.getKey()));
+        }
+        var repeated=imports.ingestTrustedCrossref(new ImportService.Batch(Db.id(),"Crossref",List.of(parsed)),admin);
+        assertEquals(1,((Number)repeated.get("unchanged")).intValue());
+        assertEquals(Boolean.TRUE,db.one("SELECT metadata_locked FROM work WHERE id=?",id).get("metadataLocked"));
     }
     @Test void crossrefReferencesAreBoundedStableAndFullTextLinksDoNotImplyOa() {
         String doi=doi(),target=doi();var refs=new ArrayList<Map<String,Object>>();refs.add(Map.of("DOI",target,"article-title","Target title"));for(int i=0;i<150;i++) refs.add(Map.of("unstructured","Reference "+i+" "+"x".repeat(800)));

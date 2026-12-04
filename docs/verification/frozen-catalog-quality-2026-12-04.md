@@ -66,6 +66,6 @@ python scripts/audit-frozen-catalog-quality.py --self-test
 python scripts/audit-frozen-catalog-quality.py --java D:/tool/java21/bin/java.exe
 ```
 
-若本地无缓存驱动，用 `--h2-jar` 指定现有 H2 2.3.232 JAR。输出限定在新的 `artifacts/verification/frozen-catalog-quality-*` 目录；默认目录中的 `index.html` 为可展开报告，`report.json` 为逐字段及来源分组结果，`public-summary.json` 为本页配套紧凑摘要，`exports/` 为逐行公开投影。数据库、导出、脚本和驱动的 SHA-256 可交叉核对；公开投影只输出贡献者姓名是否存在，不输出个人姓名或账户材料。
+若本地无缓存驱动，用 `--h2-jar` 指定与快照匹配的 H2 JAR。本次使用 H2 2.4.240。输出写入新的 `artifacts/verification/frozen-catalog-quality-*` 目录。`index.html` 为可展开报告，`report.json` 为逐字段及来源分组结果，`public-summary.json` 为紧凑摘要，`exports/` 为逐行公开投影。数据库、导出、脚本和驱动的 SHA-256 可交叉核对。公开投影记录贡献者姓名是否存在。
 
 本轮脚本断言自检与五库全量读取均成功，固定 10,000＋514 条分母未变。只新增独立脚本、新摘要与本报告，未改写已有评阅材料。

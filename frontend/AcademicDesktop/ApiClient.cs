@@ -127,7 +127,7 @@ public static class Labels
     public static string DateKind(string kind) => kind switch { "publication_date" => "出版时间", "grant_date" => "授权时间", "funding_year" => "资助年度", "award_year" => "奖励年度", _ => kind };
     public static string Precision(string precision) => precision switch { "year" => "年精度", "month" => "月精度", "day" => "日精度", _ => "精度未知" };
     public static string Identifier(string type) => type switch { "application_number" => "申请号", "approval_number" => "批准号", "award_project_number" => "奖励项目编号", _ => type };
-    public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", _ => field };
+    public static string Field(string field) => field switch { "grantEvidence" => "授权依据", "jurisdiction" => "司法辖区", "notice" => "资料说明", "projectCategory" => "项目类别", "awardName" => "奖项名称", "awardLevel" => "奖级", "recipientType" => "获奖对象类型", "completionUnitsRaw" => "公布完成单位（原文）", _ => field };
     public static string Type(string type) => type switch { "PAPER" => "论文", "PATENT" => "授权专利", "PROJECT" => "科研项目", "AWARD" => "获奖", _ => type };
     public static string Kind(string kind) => kind switch { "CORRECTION" => "公共题录纠错", "INDEX" => "论文补采申请", "SUPPLEMENT" => "非论文补录", "PORTAL_NEW" => "新建门户申请", "INSTITUTION" => "机构注册", "IDENTITY" => "科研身份核验", "PORTAL" => "门户认领", "OUTCOME" => "成果申领", "REVOKE" => "撤销成果关联", _ => kind };
     public static string State(string state) => state switch

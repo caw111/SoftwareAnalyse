@@ -13,7 +13,7 @@ import tools.jackson.databind.*;
 @Service
 public class OpenAlexClient {
     static final String ENDPOINT="https://api.openalex.org";
-    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,updated_date,is_retracted,is_pulled";
+    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,updated_date,is_retracted,is_pulled";
     private final OpenAlexTransport transport;private final CrawlStore store;private final ObjectMapper json;private final Validator validator;private final String apiKey;
     OpenAlexClient(OpenAlexTransport transport,CrawlStore store,ObjectMapper json,Validator validator,
         @Value("${app.crawl.openalex-api-key:}") String apiKey) {
@@ -132,7 +132,8 @@ public class OpenAlexClient {
         String doi=ImportService.normalizeDoi(item.path("doi").asText(""));
         if(doi!=null&&doi.length()>300) throw new IllegalArgumentException("INVALID_DOI_LENGTH");
         var details=new LinkedHashMap<String,Object>();
-        details.put("parserVersion","openalex-v1");details.put("ruleVersion","openalex-bounded-papers-v1");details.put("sourceType",type);
+        details.put("parserVersion","openalex-v2-bibliography");details.put("ruleVersion","openalex-bounded-papers-v1");details.put("sourceType",type);
+        details.putAll(bibliography(item));
         details.put("sourceWorkId",sourceId);details.put("classificationStatus","UNCLASSIFIED");
         details.put("sourceDatePrecision",item.path("publication_date_precision").asText(""));
         details.put("upstreamAuthorsTruncated",item.path("is_authors_truncated").asBoolean(false));
@@ -184,6 +185,24 @@ public class OpenAlexClient {
         return new ImportService.WorkInput("PAPER",title,publicationDate(item),doi,null,null,null,
             abstractText(item.path("abstract_inverted_index")),venue,cited,cited==null?null:"OpenAlex",oa,false,
             key,sourceId,contributors,List.of(),List.of(),details,json.convertValue(item,Map.class),updated(item.path("updated_date").asText("")));
+    }
+    static Map<String,String> bibliography(JsonNode item) {
+        var biblio=item.path("biblio");
+        var fields=new LinkedHashMap<String,String>();
+        fields.put("volume",CrossrefClient.bibliographicValue(biblio.path("volume")));
+        fields.put("issue",CrossrefClient.bibliographicValue(biblio.path("issue")));
+        String first=CrossrefClient.bibliographicValue(biblio.path("first_page"));
+        String last=CrossrefClient.bibliographicValue(biblio.path("last_page"));
+        fields.put("lastPage",last);
+        if(last.isEmpty()) {
+            // OpenAlex also uses first_page alone for electronic article numbers.
+            fields.put("pageOrArticleNumber",first);
+        } else if(!first.isEmpty()) {
+            fields.put("firstPage",first);
+            fields.put("pages",first.equals(last)?first:first+"–"+last);
+        }
+        fields.values().removeIf(String::isEmpty);
+        return fields;
     }
     static String publicationDate(JsonNode item) {
         int year=item.path("publication_year").isIntegralNumber()?item.path("publication_year").asInt():0;
