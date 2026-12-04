@@ -56,6 +56,8 @@ curl --fail http://127.0.0.1:8081/actuator/health/readiness
 
 ## 首次部署失败与脚本更新
 
+2026 年 12 月 4 日 21:04（北京时间），从工作站使用项目 CA 直连 `https://1.94.41.142:8080/api/reference`，TCP 连接失败，未取得 HTTP 响应。PR #4 仍在等待合入 main。此探针只记录公网入口状态，服务器内的旧任务和锁状态需要在主机上核实。
+
 2026-12-04，PR #3合入main的提交为5c587c3a65eb081a4d89fa6d15093e6741d1e134。[运行47276062043](https://github.com/caw111/SoftwareAnalyse/actions/runs/47276062043)完成全部检查并发布固定摘要镜像sha256:fa54ffa12c97029398a05bc87a8f775ccf9cbef0c3bad1e3492b2853fd305bb5。初次部署在GHCR大层下载阶段被CI超时取消；一次仅部署重试因旧远端进程仍持有deploy.lock而退出75。业务首次上线仍未通过，前文初始化结果不构成API上线证据。
 
 仓库修订为登录60秒、拉取600秒、标签检查30秒，TERM后10秒强制结束；registry子进程关闭锁描述符，退出清理包含部分写入文件的临时认证目录。本机WSL的15项纯mock回归通过；没有连接真实Docker或数据库。尚未安装到服务器，旧进程也尚未核查。普通CI发布只能执行受限部署命令，不能执行管理员shell。
@@ -69,3 +71,5 @@ sudo mv -T /usr/local/sbin/academic-deploy.next /usr/local/sbin/academic-deploy
 ```
 
 此安装保留secrets.env、release.env和数据卷；不会自动终止旧进程。安装后再从GitHub重试目标main运行的部署作业，并取得readiness和专用CA校验的公共API成功结果，才能记为上线。
+
+本批 OpenAlex 实采通过的是工作站的服务端配置。正式主机启用该来源时，需确认已安装的 Compose 将 `OPENALEX_API_KEY` 传给后端，并由主机管理员在受限的服务端环境中配置凭据。管理员登录业务系统后可在采集来源页核对“已配置”状态。工作流产物和桌面分发包中均不应携带服务端密钥。

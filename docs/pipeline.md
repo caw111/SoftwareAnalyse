@@ -1,5 +1,7 @@
 # 系统运行流水线
 
+2026-12-04 的 PR 已配置 H2、PostgreSQL 17 和 Windows 桌面三项回归，完整安装包使用内置 Java 验证连通。Gradle 构建遇到官方 Maven Central 下载依赖返回 HTTP 429 时，流水线分别等待 30 秒、60 秒再次运行，连续失败后保留原退出码。测试断言失败直接使作业失败。H2 作业同时保存离线重试用例报告。[本批功能及运行包](../README.md) · [部署状态](server-setup.md)
+
 当前基线为 Group2 的 v0.5.1，服务端使用 Java 21、PostgreSQL 17 和 Docker Compose，客户端为 .NET 9 WPF。Group2 用于开发协作，main 用于生产发布。GitHub Release 提供包含 Java 运行时的一键启动包；2026-12-03 已配置用户新服务器，首次自动部署需将当前工作流和新服务器配置合入 main，见[新服务器环境](server-setup.md)。
 
 ## 下载后的本地运行

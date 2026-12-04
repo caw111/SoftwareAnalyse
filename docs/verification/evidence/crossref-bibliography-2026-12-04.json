@@ -1,0 +1,26 @@
+{
+  "frozenRevision" : 6,
+  "captureSha256" : {
+    "crossref-page-1.json" : "95b23c964337b1ce3d18b2e4ce1f4eaa84a05a7def03acd8007e233f93562f88",
+    "crossref-page-2.json" : "7cac96bd4f96e1abe26e3dccdb9e9c6c76180454bef4bf4c06fb2eb2d1ee4aee",
+    "crossref-page-3.json" : "76706a0e62808e6921523741177635fd6739d34f1d406e279a282e5daae055fc",
+    "crossref-page-4.json" : "e8b06adfd33e67bcf0955bfb7f9b7f8f50ead0cd4fad1de9440ef8f43f776878",
+    "crossref-page-5.json" : "3ac40477a2108229245c83fb6797e83bc56e62e6c16b5280edc4cb541d3ba09c",
+    "crossref-page-6.json" : "c603fd4935f315a0b6a9aae312940661bdab1ab1f6cee8b56af184b0ada4de56"
+  },
+  "publicDoiListSha256" : "93f64233af36c3e8ee155155215d62a09cc6ef5b893aee3b99ae3a28e1873128",
+  "sameDoiSetAsFrozenPublication" : true,
+  "parserVersion" : "crossref-v3-bibliography",
+  "uniqueDoi" : 270,
+  "verifiedRecordFieldPairs" : 1080,
+  "matchedNonempty" : {
+    "articleNumber" : 0,
+    "issue" : 260,
+    "pages" : 270,
+    "volume" : 260
+  },
+  "excluded" : 0,
+  "mismatches" : 0,
+  "databaseBeforeSha256" : "e7193c957b3ec292fe739d33b9b94cd7e4ea96564d82f7f1df36110897f19f15",
+  "databaseAfterSha256" : "e7193c957b3ec292fe739d33b9b94cd7e4ea96564d82f7f1df36110897f19f15"
+}

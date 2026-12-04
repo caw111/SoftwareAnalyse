@@ -1,0 +1,1131 @@
+{
+  "basis": "Two independently initialized catalogs, all simulated; sequential public API functionality and immutable closed-database projection, not performance or human correctness",
+  "jar": "artifacts/verification/bootstrap-demo-filters/academic-platform-api-1129d4853bd0.jar",
+  "jarSha256": "1129d4853bd0225524e2b954251798d6dd108e8a848fefe7a30e1b6415ec7957",
+  "java": "21.0.13",
+  "h2": "2.4.240",
+  "maxHeapMiB": 512,
+  "verifier": "scripts/verify-demo-fields.py",
+  "verifierSha256": "e0ddce5ef73787c9a9fc829c6d48428b6fe2e7e6a5318c0e6cd9a687fb7399af",
+  "exporter": "scripts/FrozenCatalogQualityExport.java",
+  "exporterSha256": "29dd1ed2440e4a8c7410e6bb3bb018bacd231ef52e99170f6cd57feabacd79af",
+  "runs": {
+    "64": {
+      "revision": 1,
+      "catalog": {
+        "records": 64,
+        "real": 0,
+        "types": {
+          "PAPER": 40,
+          "PATENT": 8,
+          "PROJECT": 8,
+          "AWARD": 8
+        },
+        "unknownBusinessDate": 4,
+        "sortedIdsSha256": "fed966a48a978044dd9b058ad69b716ca0ce6bce566af5dff12e094e17a21393"
+      },
+      "projectAwardSummary": {
+        "records": 16,
+        "types": {
+          "AWARD": 8,
+          "PROJECT": 8
+        },
+        "sourceTraceability": {
+          "present": 16,
+          "applicable": 16,
+          "missing": 0,
+          "percent": 100.0
+        },
+        "byType": {
+          "AWARD": {
+            "records": 8,
+            "businessProfileFieldSlots": {
+              "present": 120,
+              "applicable": 120,
+              "missing": 0,
+              "percent": 100.0
+            },
+            "allProfileFieldsPresent": {
+              "present": 8,
+              "applicable": 8,
+              "missing": 0,
+              "percent": 100.0
+            },
+            "fields": {
+              "id": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "type": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "title": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "simulated": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "lifecycleState": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "sourceLocator": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "businessDate": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "dateKind": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "datePrecision": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "identifier": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "identifierType": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "authority": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardName": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardLevel": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardContributionObject": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              }
+            },
+            "additionalCoverage": {
+              "affiliationTextOrLink": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "canonicalInstitutionLinks": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "completionUnits": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "personalAwardees": {
+                "present": 4,
+                "applicable": 4,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 4
+              },
+              "sourcePublicationDate": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "sourceUpdatedAt": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "workFieldLabels": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              }
+            }
+          },
+          "PROJECT": {
+            "records": 8,
+            "businessProfileFieldSlots": {
+              "present": 118,
+              "applicable": 120,
+              "missing": 2,
+              "percent": 98.3333
+            },
+            "allProfileFieldsPresent": {
+              "present": 7,
+              "applicable": 8,
+              "missing": 1,
+              "percent": 87.5
+            },
+            "fields": {
+              "id": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "type": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "title": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "simulated": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "lifecycleState": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "sourceLocator": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "businessDate": {
+                "present": 7,
+                "applicable": 8,
+                "missing": 1,
+                "percent": 87.5
+              },
+              "dateKind": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "datePrecision": {
+                "present": 7,
+                "applicable": 8,
+                "missing": 1,
+                "percent": 87.5
+              },
+              "identifier": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "identifierType": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "authority": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "projectLead": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "hostInstitution": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "projectCategory": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0
+              }
+            },
+            "additionalCoverage": {
+              "affiliationTextOrLink": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "canonicalInstitutionLinks": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "endDate": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "officialApprovalNumber": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "sourcePublicationDate": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "sourceUpdatedAt": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "startDate": {
+                "present": 0,
+                "applicable": 8,
+                "missing": 8,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "workFieldLabels": {
+                "present": 8,
+                "applicable": 8,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              }
+            }
+          }
+        }
+      },
+      "profileFields": {
+        "PROJECT": [
+          "id",
+          "type",
+          "title",
+          "simulated",
+          "lifecycleState",
+          "sourceLocator",
+          "businessDate",
+          "dateKind",
+          "datePrecision",
+          "identifier",
+          "identifierType",
+          "authority",
+          "projectLead",
+          "hostInstitution",
+          "projectCategory"
+        ],
+        "AWARD": [
+          "id",
+          "type",
+          "title",
+          "simulated",
+          "lifecycleState",
+          "sourceLocator",
+          "businessDate",
+          "dateKind",
+          "datePrecision",
+          "identifier",
+          "identifierType",
+          "authority",
+          "awardName",
+          "awardLevel",
+          "awardContributionObject"
+        ]
+      },
+      "institutionOnlyAwards": 4,
+      "namedPersonAwards": 4,
+      "demonstrationValues": {
+        "projectCategory": {
+          "课程模拟青年项目": 4,
+          "课程模拟重点项目": 4
+        },
+        "awardName": {
+          "课程模拟科技进步奖": 4,
+          "课程模拟协作奖": 4
+        },
+        "awardLevel": {
+          "模拟二等奖": 4,
+          "模拟一等奖": 4
+        },
+        "awardRecipientType": {
+          "PERSON": 4,
+          "ORGANIZATION": 4
+        }
+      },
+      "requests": {
+        "total": 40,
+        "statuses": {
+          "200": 39,
+          "400": 1
+        },
+        "execution": "serial"
+      },
+      "qualityScriptSha256": "8857a0f235de77b3a4828a166aad470df2855de294f92491af648531e024f409",
+      "evidenceDirectory": "artifacts\\verification\\demo-field-regression-64-1129d4853bd0",
+      "database": "artifacts\\verification\\demo-field-regression-64-1129d4853bd0\\catalog.mv.db",
+      "databaseSha256": "21798973fa4383eaa212de5b91de5c48b703f5ca52639622a7eaa011f17ab25d",
+      "fullCatalogSourceTraceability": {
+        "present": 64,
+        "applicable": 64,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "closedApiComparison": "Project/Award full per-field counts identical",
+      "h2DriverSha256": "29b70e427cc1c40cdc376283adbb0cc62853073797bb5fe5761f81fe73d57ce0",
+      "queryChecks": [
+        {
+          "label": "PROJECT all",
+          "parameters": {
+            "type": "PROJECT"
+          },
+          "expectedTotal": 8,
+          "actualTotal": 8,
+          "statisticsTotal": 8,
+          "revision": 1
+        },
+        {
+          "label": "PROJECT known-year range excludes unknown",
+          "parameters": {
+            "type": "PROJECT",
+            "from": 1000,
+            "to": 2200
+          },
+          "expectedTotal": 7,
+          "actualTotal": 7,
+          "statisticsTotal": 7,
+          "revision": 1
+        },
+        {
+          "label": "AWARD all",
+          "parameters": {
+            "type": "AWARD"
+          },
+          "expectedTotal": 8,
+          "actualTotal": 8,
+          "statisticsTotal": 8,
+          "revision": 1
+        },
+        {
+          "label": "AWARD known-year range excludes unknown",
+          "parameters": {
+            "type": "AWARD",
+            "from": 1000,
+            "to": 2200
+          },
+          "expectedTotal": 8,
+          "actualTotal": 8,
+          "statisticsTotal": 8,
+          "revision": 1
+        },
+        {
+          "label": "project exact identifier",
+          "parameters": {
+            "type": "PROJECT",
+            "projectNumber": "00047"
+          },
+          "expectedTotal": 1,
+          "actualTotal": 1,
+          "statisticsTotal": 1,
+          "revision": 1
+        },
+        {
+          "label": "project lead",
+          "parameters": {
+            "type": "PROJECT",
+            "projectLead": "郑时雨"
+          },
+          "expectedTotal": 2,
+          "actualTotal": 2,
+          "statisticsTotal": 2,
+          "revision": 1
+        },
+        {
+          "label": "project funder",
+          "parameters": {
+            "type": "PROJECT",
+            "funder": "DEMO"
+          },
+          "expectedTotal": 8,
+          "actualTotal": 8,
+          "statisticsTotal": 8,
+          "revision": 1
+        },
+        {
+          "label": "award name",
+          "parameters": {
+            "type": "AWARD",
+            "awardName": "课程模拟科技进步奖"
+          },
+          "expectedTotal": 4,
+          "actualTotal": 4,
+          "statisticsTotal": 4,
+          "revision": 1
+        },
+        {
+          "label": "institution award object without personal recipients",
+          "parameters": {
+            "type": "AWARD",
+            "awardObject": "示例大学 · 信息学院"
+          },
+          "expectedTotal": 4,
+          "actualTotal": 4,
+          "statisticsTotal": 4,
+          "revision": 1
+        },
+        {
+          "label": "incompatible field returns 400",
+          "status": 400
+        }
+      ],
+      "filesSha256": {
+        "verification.json": "1546c3ca355053ce5e47ff2bf857cddc769785c30454ef25ef34a6fd8eb18176",
+        "query-results.json": "92cadb08bf8e1eb93ac39285a847549d306b5ccde2b5d6da2b37777a1c277684",
+        "request-log.json": "729ea8ae4119aad1b80830bc68a4853944d3fedec83a59a586449f86bf1787b2",
+        "project-award-details.ndjson": "70c75ae69ec6adfa78150f1761d645c115cd3975dce7aed38614f67a19c43fd7",
+        "closed-db-quality.json": "8f68e9e49f80254df2fe6aed2a42737ac288a8f64468933c6493b024080edb9d",
+        "closed-public-projection.ndjson": "83b42d6a673a7bfd294ce9a339d6c4c7888655b28cae0b485a27b94d1f801475"
+      }
+    },
+    "10000": {
+      "revision": 50,
+      "catalog": {
+        "records": 10000,
+        "real": 0,
+        "types": {
+          "PAPER": 6250,
+          "PATENT": 1250,
+          "PROJECT": 1250,
+          "AWARD": 1250
+        },
+        "unknownBusinessDate": 527,
+        "sortedIdsSha256": "a337286107e509aa69ce20f84cc5cee66cd503d07c108d1f06230e8d7ecb7b89"
+      },
+      "projectAwardSummary": {
+        "records": 2500,
+        "types": {
+          "AWARD": 1250,
+          "PROJECT": 1250
+        },
+        "sourceTraceability": {
+          "present": 2500,
+          "applicable": 2500,
+          "missing": 0,
+          "percent": 100.0
+        },
+        "byType": {
+          "AWARD": {
+            "records": 1250,
+            "businessProfileFieldSlots": {
+              "present": 18618,
+              "applicable": 18750,
+              "missing": 132,
+              "percent": 99.296
+            },
+            "allProfileFieldsPresent": {
+              "present": 1184,
+              "applicable": 1250,
+              "missing": 66,
+              "percent": 94.72
+            },
+            "fields": {
+              "id": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "type": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "title": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "simulated": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "lifecycleState": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "sourceLocator": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "businessDate": {
+                "present": 1184,
+                "applicable": 1250,
+                "missing": 66,
+                "percent": 94.72
+              },
+              "dateKind": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "datePrecision": {
+                "present": 1184,
+                "applicable": 1250,
+                "missing": 66,
+                "percent": 94.72
+              },
+              "identifier": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "identifierType": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "authority": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardName": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardLevel": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "awardContributionObject": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              }
+            },
+            "additionalCoverage": {
+              "affiliationTextOrLink": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "canonicalInstitutionLinks": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "completionUnits": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "personalAwardees": {
+                "present": 625,
+                "applicable": 625,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 625
+              },
+              "sourcePublicationDate": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "sourceUpdatedAt": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "workFieldLabels": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              }
+            }
+          },
+          "PROJECT": {
+            "records": 1250,
+            "businessProfileFieldSlots": {
+              "present": 18618,
+              "applicable": 18750,
+              "missing": 132,
+              "percent": 99.296
+            },
+            "allProfileFieldsPresent": {
+              "present": 1184,
+              "applicable": 1250,
+              "missing": 66,
+              "percent": 94.72
+            },
+            "fields": {
+              "id": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "type": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "title": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "simulated": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "lifecycleState": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "sourceLocator": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "businessDate": {
+                "present": 1184,
+                "applicable": 1250,
+                "missing": 66,
+                "percent": 94.72
+              },
+              "dateKind": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "datePrecision": {
+                "present": 1184,
+                "applicable": 1250,
+                "missing": 66,
+                "percent": 94.72
+              },
+              "identifier": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "identifierType": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "authority": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "projectLead": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "hostInstitution": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              },
+              "projectCategory": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0
+              }
+            },
+            "additionalCoverage": {
+              "affiliationTextOrLink": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "canonicalInstitutionLinks": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "endDate": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "officialApprovalNumber": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              },
+              "sourcePublicationDate": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "sourceUpdatedAt": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "startDate": {
+                "present": 0,
+                "applicable": 1250,
+                "missing": 1250,
+                "percent": 0.0,
+                "notApplicable": 0
+              },
+              "workFieldLabels": {
+                "present": 1250,
+                "applicable": 1250,
+                "missing": 0,
+                "percent": 100.0,
+                "notApplicable": 0
+              }
+            }
+          }
+        }
+      },
+      "profileFields": {
+        "PROJECT": [
+          "id",
+          "type",
+          "title",
+          "simulated",
+          "lifecycleState",
+          "sourceLocator",
+          "businessDate",
+          "dateKind",
+          "datePrecision",
+          "identifier",
+          "identifierType",
+          "authority",
+          "projectLead",
+          "hostInstitution",
+          "projectCategory"
+        ],
+        "AWARD": [
+          "id",
+          "type",
+          "title",
+          "simulated",
+          "lifecycleState",
+          "sourceLocator",
+          "businessDate",
+          "dateKind",
+          "datePrecision",
+          "identifier",
+          "identifierType",
+          "authority",
+          "awardName",
+          "awardLevel",
+          "awardContributionObject"
+        ]
+      },
+      "institutionOnlyAwards": 625,
+      "namedPersonAwards": 625,
+      "demonstrationValues": {
+        "projectCategory": {
+          "课程模拟青年项目": 625,
+          "课程模拟重点项目": 625
+        },
+        "awardName": {
+          "课程模拟协作奖": 624,
+          "课程模拟科技进步奖": 626
+        },
+        "awardLevel": {
+          "模拟二等奖": 625,
+          "模拟一等奖": 625
+        },
+        "awardRecipientType": {
+          "PERSON": 625,
+          "ORGANIZATION": 625
+        }
+      },
+      "requests": {
+        "total": 2623,
+        "statuses": {
+          "200": 2622,
+          "400": 1
+        },
+        "execution": "serial"
+      },
+      "qualityScriptSha256": "8857a0f235de77b3a4828a166aad470df2855de294f92491af648531e024f409",
+      "evidenceDirectory": "artifacts\\verification\\demo-field-regression-10000-1129d4853bd0",
+      "database": "artifacts\\verification\\demo-field-regression-10000-1129d4853bd0\\catalog.mv.db",
+      "databaseSha256": "762cd31c8850cb8a07ad036f3defc3754f03575266c7e4a11dda301ce0ecf185",
+      "fullCatalogSourceTraceability": {
+        "present": 10000,
+        "applicable": 10000,
+        "missing": 0,
+        "percent": 100.0
+      },
+      "closedApiComparison": "Project/Award full per-field counts identical",
+      "h2DriverSha256": "29b70e427cc1c40cdc376283adbb0cc62853073797bb5fe5761f81fe73d57ce0",
+      "queryChecks": [
+        {
+          "label": "PROJECT all",
+          "parameters": {
+            "type": "PROJECT"
+          },
+          "expectedTotal": 1250,
+          "actualTotal": 1250,
+          "statisticsTotal": 1250,
+          "revision": 50
+        },
+        {
+          "label": "PROJECT known-year range excludes unknown",
+          "parameters": {
+            "type": "PROJECT",
+            "from": 1000,
+            "to": 2200
+          },
+          "expectedTotal": 1184,
+          "actualTotal": 1184,
+          "statisticsTotal": 1184,
+          "revision": 50
+        },
+        {
+          "label": "AWARD all",
+          "parameters": {
+            "type": "AWARD"
+          },
+          "expectedTotal": 1250,
+          "actualTotal": 1250,
+          "statisticsTotal": 1250,
+          "revision": 50
+        },
+        {
+          "label": "AWARD known-year range excludes unknown",
+          "parameters": {
+            "type": "AWARD",
+            "from": 1000,
+            "to": 2200
+          },
+          "expectedTotal": 1184,
+          "actualTotal": 1184,
+          "statisticsTotal": 1184,
+          "revision": 50
+        },
+        {
+          "label": "project exact identifier",
+          "parameters": {
+            "type": "PROJECT",
+            "projectNumber": "0009919"
+          },
+          "expectedTotal": 1,
+          "actualTotal": 1,
+          "statisticsTotal": 1,
+          "revision": 50
+        },
+        {
+          "label": "project lead",
+          "parameters": {
+            "type": "PROJECT",
+            "projectLead": "赵亦舟"
+          },
+          "expectedTotal": 417,
+          "actualTotal": 417,
+          "statisticsTotal": 417,
+          "revision": 50
+        },
+        {
+          "label": "project funder",
+          "parameters": {
+            "type": "PROJECT",
+            "funder": "DEMO"
+          },
+          "expectedTotal": 1250,
+          "actualTotal": 1250,
+          "statisticsTotal": 1250,
+          "revision": 50
+        },
+        {
+          "label": "award name",
+          "parameters": {
+            "type": "AWARD",
+            "awardName": "课程模拟协作奖"
+          },
+          "expectedTotal": 624,
+          "actualTotal": 624,
+          "statisticsTotal": 624,
+          "revision": 50
+        },
+        {
+          "label": "institution award object without personal recipients",
+          "parameters": {
+            "type": "AWARD",
+            "awardObject": "示例大学 · 信息学院"
+          },
+          "expectedTotal": 625,
+          "actualTotal": 625,
+          "statisticsTotal": 625,
+          "revision": 50
+        },
+        {
+          "label": "incompatible field returns 400",
+          "status": 400
+        }
+      ],
+      "filesSha256": {
+        "verification.json": "b3b53bebce74fb3d47af3525a5e24c29e9595a1f291546286f1316dfb32b323c",
+        "query-results.json": "cefda5da95882693c9f8a83b776d579adc8d9a3e632f042f26d36c18af949cde",
+        "request-log.json": "183e96bf6e01c6f6d190c0dff8e93b39cf72fe105f05ad6523cc53617c8c8c04",
+        "project-award-details.ndjson": "78c6c43f3074d8adae4c3ad32da63ceb18b902767a7e0318e6df8f2155082532",
+        "closed-db-quality.json": "da4ffe164de94631a0fcd6f7ed483397149878d38f5ef4ff703d41b02947feea",
+        "closed-public-projection.ndjson": "fe99699a39000f7c5d2914583c05f27494c1189beae33052480633a524e5417c"
+      }
+    }
+  },
+  "oldFrozenCatalogs": {
+    "simulation": {
+      "database": "artifacts\\verification\\catalog-10k\\catalog.mv.db",
+      "revision": 50,
+      "sha256": "00bb0f99d39f8c17ee8dd3a85151cfdf641ff16ddd6ec12b0484f734e0fc5f11",
+      "unchanged": true
+    },
+    "Crossref": {
+      "database": "artifacts\\verification\\crossref-quality-0fc7a4c3fa\\catalog.mv.db",
+      "revision": 6,
+      "sha256": "e7193c957b3ec292fe739d33b9b94cd7e4ea96564d82f7f1df36110897f19f15",
+      "unchanged": true
+    },
+    "NSFC-CNIPA": {
+      "database": "artifacts\\verification\\projects-patents-2643183347\\catalog.mv.db",
+      "revision": 8,
+      "sha256": "f58e118eab1400d299568266a39ceca51b60dcf69ee593a1fbb8be5ceb8b3ebb",
+      "unchanged": true
+    },
+    "MOST": {
+      "database": "artifacts\\verification\\most-batches-34d280486a\\catalog.mv.db",
+      "revision": 6,
+      "sha256": "65c0583dfefce170eb7c128d310278e3b2c5dbb0cdf7b97c404e8a94a23f5df9",
+      "unchanged": true
+    },
+    "OpenAlex": {
+      "database": "artifacts\\verification\\openalex-live-04cf269782f8\\catalog.mv.db",
+      "revision": 2,
+      "sha256": "c18059669299361417f920cbf21b75449868f5e0ce1895c161ce012a75ef1a7c",
+      "unchanged": true
+    }
+  },
+  "oldAuditEvidenceSha256": "f1e0288fe80f979b1799de9902d668ec0b595afd1036f070f78d19c3ef0c2ecc"
+}

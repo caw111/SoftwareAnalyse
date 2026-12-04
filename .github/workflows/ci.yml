@@ -54,9 +54,11 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' || github.repository != 'caw111/SoftwareAnalyse' }}
+      - name: Verify bounded dependency retry behavior without network access
+        run: python3 ../scripts/test-ci-gradle.py --output build/reports/ci-gradle-mock.json
       - name: Run functional tests and build the deployable JAR
         run: |
-          bash ./gradlew --no-daemon --console=plain -Pcoverage test jacocoTestReport bootJar
+          bash ../scripts/ci-gradle.sh --no-daemon --console=plain -Pcoverage test jacocoTestReport bootJar
           sha256sum build/libs/academic-platform-api.jar > build/libs/academic-platform-api.jar.sha256
       - name: Check line coverage for each of the three core modules
         run: python3 ../scripts/core-coverage.py build/reports/jacoco/test/jacocoTestReport.xml build/reports/jacoco/test/core-modules.json
@@ -72,6 +74,7 @@ jobs:
             backend/build/reports/tests/test/
             backend/build/reports/advanced-search-evaluation.json
             backend/build/reports/jacoco/test/
+            backend/build/reports/ci-gradle-mock.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve the tested JAR
@@ -125,7 +128,7 @@ jobs:
           TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/academic_test
           TEST_DB_USER: academic_test
           TEST_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci-only
-        run: bash ./gradlew --no-daemon --console=plain test
+        run: bash ../scripts/ci-gradle.sh --no-daemon --console=plain test
       - name: Preserve PostgreSQL test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

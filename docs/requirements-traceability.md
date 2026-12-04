@@ -1,6 +1,14 @@
 # 需求 设计 实现追踪表
 
-2026-12-04 当前验收结果。H2、PostgreSQL 17 各通过 341 项测试，Windows 完整包通过 32 项原生业务检查并保存 147 张截图。历史目录显式恢复、管理员索引回收、统计重建与同版明细返回均已验证。[版本治理与统计验收](verification/catalog-retention-2026-12-04.md)
+## 论文和成果字段的本批追踪
+
+| 需求 | 设计及实现入口 | 验收 |
+| --- | --- | --- |
+| FR-PAPER-001，SRS §5.5 论文基本元数据 | `CrossrefClient`、`OpenAlexClient` 将来源卷、期、页或独立文章号写入规范详情。WPF 的 `AddPaperAccess` 在检索主详情和参考文献子窗口共用展示 | 270 篇 Crossref 原文的 1,080 项逐值比较；4 篇 OpenAlex 重新采集并比对公开详情。[字段与旧版复核](verification/paper-bibliography-2026-12-04.md) |
+| FR-OUTCOME-001/002、FR-SEARCH，项目和奖项专属字段 | `Bootstrap` 按类型提供模拟项目类别、奖名、奖级和获奖对象。公开筛选使用既有项目编号、负责人、资助方、奖名及奖励对象条件 | `AdvancedSearchIntegrationTest` 执行导入、匿名筛选和反例。独立新库检查项目、奖励详情和未知日期分母。[新模拟库核验](verification/bootstrap-demo-fields-2026-12-04.md) |
+| NF-03/04，数据质量与核心模块覆盖率 | 冻结版人评工具关联来源、规范成果、查询、候选及判断；JaCoCo 按三个业务模块计数 | 500 条真实样本及 50 组查询已生成，人评待填。三个模块均达到 80% 行覆盖率门槛。[评阅底稿](verification/quality-search-2026-12-04.md) · [模块覆盖率](verification/core-coverage.md) |
+
+2026-12-04 目录治理版本的验收结果。H2、PostgreSQL 17 各通过 341 项测试，Windows 完整包通过 32 项原生业务检查并保存 147 张截图。历史目录显式恢复、管理员索引回收、统计重建与同版明细返回均已验证。[版本治理与统计验收](verification/catalog-retention-2026-12-04.md)
 
 一万条模拟成果的目录和统计一致。50 组固定检索有 46 组正常返回，4 组非法年份按预期返回 400，12 个有效标识均首位命中。500 条真实样本的质量与候选相关度待人工判定。托管环境的 20 并发性能和独立数据库还原已通过，生产服务器仍待上线核验。[检索与评阅包](verification/quality-search-2026-12-04.md) · [核心覆盖率](verification/core-coverage.md) · [性能与还原](verification/hosted-performance-2026-12-04.md)
 
