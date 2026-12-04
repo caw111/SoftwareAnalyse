@@ -198,6 +198,7 @@ jobs:
               if ($requiredCheck -notin $acceptance.checks) { throw "Missing matching/admin business evidence: $requiredCheck" }
             }
             if ('advanced-search-native-multi-fields-taxonomy-return-and-recovery' -notin $acceptance.checks) { throw 'Missing advanced search business evidence.' }
+            if ('institution-native-governance-history-and-scholar-fields' -notin $acceptance.checks) { throw 'Missing institution governance business evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }

@@ -442,7 +442,7 @@ class HttpContractTest {
         institutionAction(replacement,"SUBMIT",token); institutionAction(replacement,"TAKE",admin); institutionAction(replacement,"REJECT",admin);
         assertEquals(0,db.count("SELECT COUNT(*) FROM institution WHERE name=?",input.get("name")));
     }
-    @Test void institutionDuplicateChecksCoverNormalizedNamesEnglishNamesDomainsAndRor() throws Exception {
+    @Test void institutionNamesAndDomainsAreReviewedCandidatesWhileRorRemainsStrong() throws Exception {
         String token=newAccount(),admin=login("admin","DemoPass2026!");
         var original=institutionInput(); original.put("rorId","https://ror.org/03vek6s52");
         String id=institutionDraft(token,original);
@@ -450,12 +450,19 @@ class HttpContractTest {
         for (var duplicate:List.of(Map.of("name","  "+original.get("name")+"  "),
             Map.of("name",original.get("englishName").toString().toUpperCase(Locale.ROOT)),
             Map.of("website",original.get("website").toString().replace("www.","")),
-            Map.of("website","https://"+original.get("emailDomain")+"/"),Map.of("emailDomain",URI.create(original.get("website").toString()).getHost()),
-            Map.of("rorId","03vek6s52"))) {
+            Map.of("website","https://"+original.get("emailDomain")+"/"),Map.of("emailDomain",URI.create(original.get("website").toString()).getHost()))) {
             var input=institutionInput(); input.putAll(duplicate);
             var response=request("POST","/api/institution-applications",json.writeValueAsString(input),token);
-            assertEquals(409,response.statusCode(),response.body());
+            assertEquals(200,response.statusCode(),response.body());
+            String candidate=json.readTree(response.body()).get("id").asText();
+            var detail=json.readTree(request("GET","/api/claims/"+candidate,null,admin).body());
+            assertFalse(detail.get("institution").get("duplicateCandidates").isEmpty());
+            institutionAction(candidate,"SUBMIT",token);institutionAction(candidate,"TAKE",admin);
+            assertEquals(409,portalDecision(candidate,admin,"").statusCode());
+            assertEquals(200,portalDecision(candidate,admin,"DISTINCT").statusCode());
         }
+        var strong=institutionInput();strong.put("rorId","03vek6s52");
+        assertEquals(409,request("POST","/api/institution-applications",json.writeValueAsString(strong),token).statusCode());
         assertEquals(409,request("POST","/api/admin/institutions",json.writeValueAsString(Map.of("id","manual-"+Db.id(),"name",original.get("name"))),admin).statusCode());
     }
 

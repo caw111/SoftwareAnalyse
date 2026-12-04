@@ -13,7 +13,8 @@ public class InstitutionService {
     private final Db db;
     private final ImportService audit;
     private final ClaimHistory history;
-    InstitutionService(Db db, ImportService audit,ClaimHistory history) { this.db=db; this.audit=audit;this.history=history; }
+    private final InstitutionDirectoryService directory;
+    InstitutionService(Db db, ImportService audit,ClaimHistory history,InstitutionDirectoryService directory) { this.db=db; this.audit=audit;this.history=history;this.directory=directory; }
     public record Details(@NotBlank @Size(max=200) String name, @NotNull @Size(max=200) String englishName,
         @NotBlank @Size(max=100) String country, @NotBlank @Size(max=2048) String website,
         @NotNull @Size(max=253) String emailDomain, @NotNull @Size(max=80) String rorId,
@@ -62,26 +63,15 @@ public class InstitutionService {
         return db.one("SELECT * FROM claim WHERE id=?",id);
     }
     void validateApplication(String id) { checkDuplicate(application(id)); }
-    Map<String,Object> detail(String id) { return db.one("SELECT * FROM institution_application WHERE claim_id=?",id); }
-    void approve(String id) {
-        db.one("SELECT id FROM institution_registry_lock WHERE id=1 FOR UPDATE");
+    Map<String,Object> detail(String id) { var data=db.one("SELECT * FROM institution_application WHERE claim_id=?",id);data.put("duplicateCandidates",directory.candidates(new Details(data.get("name").toString(),data.get("englishName").toString(),data.get("country").toString(),data.get("website").toString(),data.get("emailDomain").toString(),data.get("rorId").toString(),""),null));return data; }
+    void approve(String id,AuthService.Actor actor,String resolution,String reviewReason) {
         var data=application(id);
-        checkDuplicate(data);
-        String institutionId="INST-"+Db.id();
-        db.update("INSERT INTO institution(id,name) VALUES(?,?)",institutionId,data.name());
-        db.update("INSERT INTO institution_profile(institution_id,english_name,country,website,website_domain,email_domain,ror_id) VALUES(?,?,?,?,?,?,?)",
-            institutionId,data.englishName(),data.country(),data.website(),websiteDomain(data.website()),data.emailDomain(),data.rorId());
+        var published=(Map<?,?>)directory.register(new InstitutionDirectoryService.Register("approve-institution:"+id,"INST-"+id,data,reviewReason,data.website(),"DISTINCT".equals(resolution)),actor);String institutionId=published.get("id").toString();
         db.update("UPDATE institution_application SET approved_institution_id=? WHERE claim_id=?",institutionId,id);
     }
     @Transactional
     public Object createDirect(String id,String name,AuthService.Actor actor) {
-        actor.admin();
-        if (name.strip().isEmpty()) throw ApiException.bad("机构名称不能为空");
-        db.one("SELECT id FROM institution_registry_lock WHERE id=1 FOR UPDATE");
-        checkDuplicate(new Details(name.strip(),"","","","","",""));
-        db.update("INSERT INTO institution(id,name) VALUES(?,?)",id,name.strip());
-        audit.audit(actor.id(),id,"INSTITUTION_CREATED",null,null,"管理员新增机构");
-        return Map.of("id",id);
+        return directory.createLegacy(id,name,actor);
     }
     private Details application(String id) {
         var data=detail(id);
@@ -99,7 +89,7 @@ public class InstitutionService {
             return host;
         } catch (IllegalArgumentException ex) { throw ApiException.bad("请填写有效域名，例如 example.edu.cn"); }
     }
-    private static String websiteDomain(String value) {
+    static String websiteDomain(String value) {
         try {
             URI uri=URI.create(value);
             if (!("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme())) || uri.getHost()==null
@@ -108,8 +98,11 @@ public class InstitutionService {
         } catch (IllegalArgumentException ex) { throw ApiException.bad("官网须为有效HTTP/HTTPS网址，不能包含登录凭据"); }
     }
     private static Details normalize(Details data) {
-        if (key(data.name()).isEmpty()||data.country().isBlank()||data.reason().isBlank()) throw ApiException.bad("机构名称、国家地区和申请理由不能为空");
-        String website=data.website().strip(); websiteDomain(website);
+        var normalized=normalizeRegistry(data);if(normalized.country().isBlank()||normalized.website().isBlank()||normalized.reason().isBlank()) throw ApiException.bad("机构名称、国家地区、官网和申请理由不能为空");return normalized;
+    }
+    static Details normalizeRegistry(Details data) {
+        if(data==null||data.name()==null||data.englishName()==null||data.country()==null||data.website()==null||data.emailDomain()==null||data.rorId()==null||data.reason()==null||key(data.name()).isEmpty()||data.name().length()>200||data.englishName().length()>200||data.country().length()>100||data.website().length()>2048||data.emailDomain().length()>253||data.rorId().length()>80||data.reason().length()>8000) throw ApiException.bad("机构资料字段无效或过长");
+        String website=data.website().strip();if(!website.isBlank()) websiteDomain(website);
         String email=data.emailDomain().isBlank()?"":domain(data.emailDomain());
         String ror=data.rorId().strip().toLowerCase(Locale.ROOT).replaceFirst("^https?://ror\\.org/","").replaceFirst("/$","");
         if (!ror.isEmpty()) {
@@ -122,17 +115,6 @@ public class InstitutionService {
         return new Details(data.name().strip(),data.englishName().strip(),data.country().strip(),website,email,ror,data.reason().strip());
     }
     private void checkDuplicate(Details data) {
-        Set<String> names=new HashSet<>(); names.add(key(data.name()));
-        if (!data.englishName().isBlank()) names.add(key(data.englishName()));
-        Set<String> domains=new HashSet<>();
-        if (!data.website().isBlank()) domains.add(websiteDomain(data.website()));
-        if (!data.emailDomain().isBlank()) domains.add(data.emailDomain());
-        for (var row:db.rows("SELECT i.id,i.name,p.english_name,p.website_domain,p.email_domain,p.ror_id FROM institution i LEFT JOIN institution_profile p ON p.institution_id=i.id")) {
-            boolean match=names.contains(key(row.get("name").toString()))
-                || row.get("englishName")!=null && !row.get("englishName").toString().isBlank() && names.contains(key(row.get("englishName").toString()))
-                || domains.contains(row.get("websiteDomain")) || domains.contains(row.get("emailDomain"))
-                || !data.rorId().isBlank() && data.rorId().equals(row.get("rorId"));
-            if (match) throw ApiException.conflict("机构已存在或存在同名/域名/ROR冲突："+row.get("name")+"（"+row.get("id")+"），请核对后选择已有机构");
-        }
+        directory.checkStrongRor(data,null);
     }
 }

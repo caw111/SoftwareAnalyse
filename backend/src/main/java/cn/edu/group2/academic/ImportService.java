@@ -14,9 +14,9 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ImportService {
     final Db db; final ObjectMapper json;
-    final CatalogRevisionStore snapshots; final SearchIndexService searchIndex;private final WorkIdentity identities;
-    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities) {
-        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;
+    final CatalogRevisionStore snapshots; final SearchIndexService searchIndex;private final WorkIdentity identities;private final InstitutionDirectoryService institutionDirectory;
+    public ImportService(Db db,ObjectMapper json,CatalogRevisionStore snapshots,SearchIndexService searchIndex,WorkIdentity identities,InstitutionDirectoryService institutionDirectory) {
+        this.db=db;this.json=json;this.snapshots=snapshots;this.searchIndex=searchIndex;this.identities=identities;this.institutionDirectory=institutionDirectory;
     }
     public record AffiliationMatch(@NotBlank @Size(max=2000) String sourceText,@NotBlank @Size(max=80) String institutionId) {}
     public record Contributor(@Size(max=80) String scholarId,@NotBlank @Size(max=100) String name,
@@ -255,6 +255,10 @@ public class ImportService {
     }
     private static String normalizedOrcid(String raw) {return blank(raw)?null:ProfileService.normalizeOrcid(raw);}
     void writeCurrent(WorkInput w,Normalized n,String id,Map<String,Object> current,String hash,String source,long revision,long now,boolean trustedCrossref) {
+        writeCurrent(w,n,id,current,hash,source,revision,now,trustedCrossref,current==null?List.of():List.of(id));
+    }
+    void writeCurrent(WorkInput w,Normalized n,String id,Map<String,Object> current,String hash,String source,long revision,long now,boolean trustedCrossref,List<String> associationOrigins) {
+        validateInstitutionAssociations(w,associationOrigins);
         String search=(n.title()+" "+Objects.toString(n.doi(),"")+" "+Objects.toString(w.identifier(),"")+" "+Objects.toString(w.abstractText(),"")+" "+Objects.toString(w.venue(),"")
             +" "+String.join(" ",w.contributors().stream().map(c->c.name()+" "+String.join(" ",c.rawAffiliations()==null?List.of():c.rawAffiliations())).toList())).toLowerCase(Locale.ROOT);
         Object[] values={n.key(),w.type(),n.title(),search,blank(w.date())?null:w.date(),n.dateKind(),n.precision(),n.year(),n.doi(),w.identifier(),w.identifierType(),w.authority(),
@@ -283,8 +287,10 @@ public class ImportService {
             String scholar=blank(c.scholarId())?null:c.scholarId(),orcid=normalizedOrcid(c.orcid());
             if(scholar==null&&trustedCrossref&&orcid!=null) {
                 scholar=(w.simulated()?"DEMO-ORCID-":"ORCID-")+orcid;
-                if(db.count("SELECT COUNT(*) FROM scholar WHERE id=?",scholar)==0)
+                if(db.count("SELECT COUNT(*) FROM scholar WHERE id=?",scholar)==0) {
                     db.update("INSERT INTO scholar(id,name,institution_id,bio,simulated) VALUES(?,?,NULL,?,?)",scholar,c.name(),"Crossref 来源 ORCID 署名元数据；不代表账号控制或门户认证。",w.simulated());
+                    db.update("INSERT INTO scholar_directory_state VALUES(?,?)",scholar,revision);
+                }
             }
             if(scholar!=null&&db.count("SELECT COUNT(*) FROM scholar WHERE id=? AND simulated=?",scholar,w.simulated())!=1) throw ApiException.bad("人物标识不存在或模拟标志不一致");
             db.update("INSERT INTO contributor(work_id,position,scholar_id,name,role,institution_id,orcid,raw_affiliations_json) VALUES(?,?,?,?,?,?,?,?)",
@@ -298,6 +304,29 @@ public class ImportService {
         }
         for(String institution:institutions) db.update("INSERT INTO work_institution VALUES(?,?)",id,institution);
         for(String field:new HashSet<>(w.fields())) db.update("INSERT INTO work_field VALUES(?,?)",id,field);
+    }
+    private void validateInstitutionAssociations(WorkInput work,List<String> origins) {
+        var existingInstitutions=new HashSet<String>();var previousPeople=new ArrayList<Map<String,Object>>();var previousMatches=new ArrayList<Map<String,Object>>();
+        for(String origin:origins) {
+            for(var row:db.rows("SELECT institution_id FROM work_institution WHERE work_id=?",origin)) existingInstitutions.add(row.get("institutionId").toString());
+            previousPeople.addAll(db.rows("SELECT * FROM contributor WHERE work_id=?",origin));previousMatches.addAll(db.rows("SELECT * FROM contributor_affiliation WHERE work_id=?",origin));
+        }
+        for(String id:work.institutionIds()) if(!existingInstitutions.contains(id)) institutionDirectory.requireSelectable(id);
+        int position=0;
+        for(var person:work.contributors()) {
+            validateAffiliationMatches(person);int nextPosition=++position;
+            var existing=previousPeople.stream().filter(old->sameContribution(old,person,nextPosition,origins.size()>1)).toList();
+            if(!blank(person.institutionId())&&existing.stream().noneMatch(old->person.institutionId().equals(old.get("institutionId")))) institutionDirectory.requireSelectable(person.institutionId());
+            for(var match:person.affiliationMatches()) {
+                boolean unchanged=existing.stream().anyMatch(old->previousMatches.stream().anyMatch(prior->Objects.equals(prior.get("workId"),old.get("workId"))&&Objects.equals(prior.get("position"),old.get("position"))&&match.institutionId().equals(prior.get("institutionId"))&&InstitutionService.key(match.sourceText()).equals(InstitutionService.key(prior.get("sourceText").toString()))));
+                if(!unchanged) { if(db.count("SELECT COUNT(*) FROM institution WHERE id=?",match.institutionId())!=1) throw ApiException.bad("机构原文映射的规范机构不存在"); institutionDirectory.requireSelectable(match.institutionId()); }
+            }
+        }
+    }
+    private static boolean sameContribution(Map<String,Object> old,Contributor person,int position,boolean merging) {
+        String previousScholar=Objects.toString(old.get("scholarId"),"");
+        if(!blank(person.scholarId())&&!previousScholar.isBlank()) return person.scholarId().equals(previousScholar);
+        return (merging||((Number)old.get("position")).intValue()==position)&&InstitutionService.key(person.name()).equals(InstitutionService.key(old.get("name").toString()))&&Objects.equals(normalizedOrcid(person.orcid()),normalizedOrcid(Objects.toString(old.get("orcid"),"")));
     }
     void audit(String actor,String object,String action,String before,String after,String reason) {
         db.update("INSERT INTO audit_event(id,actor_id,object_id,action,before_state,after_state,reason,created_at) VALUES(?,?,?,?,?,?,?,?)",Db.id(),actor,object,action,before,after,reason,Db.now());

@@ -63,7 +63,7 @@ public class WorkMergeService {
         if(institutions.size()>200||fields.size()>200) throw ApiException.bad("归并后机构或领域超过200项，请先有依据地核对关系");
         var combined=new ImportService.WorkInput(targetWork.type(),targetWork.title(),targetWork.date(),targetWork.doi(),targetWork.identifier(),targetWork.identifierType(),targetWork.authority(),targetWork.abstractText(),targetWork.venue(),targetWork.citationCount(),targetWork.citationSource(),targetWork.oaStatus(),targetWork.simulated(),targetWork.sourceKey(),targetWork.sourceUrl(),people,List.copyOf(institutions),List.copyOf(fields),targetWork.details(),null,target.get("sourceUpdatedAt") instanceof Number n?n.longValue():null);
         var normalized=ImportService.normalize(combined,target.get("primarySourceName").toString());
-        imports.writeCurrent(combined,normalized,dst,target,imports.materialHash(combined,normalized),target.get("primarySourceName").toString(),next,now,false);
+        imports.writeCurrent(combined,normalized,dst,target,imports.materialHash(combined,normalized),target.get("primarySourceName").toString(),next,now,false,List.of(src,dst));
         db.update("UPDATE work SET metadata_locked=TRUE,lifecycle_state=? WHERE id=?",source.get("lifecycleState").equals("RETRACTED")?"RETRACTED":target.get("lifecycleState"),dst);
         db.update("UPDATE work SET revision=? WHERE id=?",next,src);
         db.update("INSERT INTO work_source_link SELECT s.id,?,? FROM source_record s WHERE s.work_id=? AND NOT EXISTS(SELECT 1 FROM work_source_link x WHERE x.source_id=s.id AND x.work_id=?)",dst,next,src,dst);

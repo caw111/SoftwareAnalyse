@@ -94,7 +94,7 @@ public partial class MainWindow
         AuditGrid.ItemsSource = null; AuditDetail.Clear(); AdminTodoKinds.Children.Clear(); AdminTodoSummary.Text = AdminTodoNotes.Text = "";
         importsPage = auditPage = 0; importsSnapshot = auditSnapshot = null; AdminReviewKind.SelectedIndex = AdminReviewState.SelectedIndex = 0;
         ReviewEvidence.Clear(); ReviewReason.Clear(); SupplementEvidence.Clear(); CertificationEvidence.Clear();
-        ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
+        ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewInstitutionDistinct.IsChecked = false; ReviewInstitutionDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
         ApplicationEvidence.Clear(); ApplicationWork.ItemsSource = null; ProfileEditor.Visibility = Visibility.Collapsed; ApplicationComposer.Visibility = Visibility.Collapsed;
         AdminMetricCards.Children.Clear(); AdminTypeChart.Children.Clear(); AdminStateChart.Children.Clear(); AdminStatsContext.Text = "";
         AdminWorks.ItemsSource = null; AdminWorkDetail.Clear(); EditName.Clear(); EditOrcid.Clear(); EditWebsites.Clear(); EditAbout.Clear();

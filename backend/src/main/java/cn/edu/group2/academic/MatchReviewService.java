@@ -8,8 +8,8 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class MatchReviewService {
-    private final Db db;private final GovernanceService governance;private final ImportService audit;private final ObjectMapper json;
-    MatchReviewService(Db db,GovernanceService governance,ImportService audit,ObjectMapper json) {this.db=db;this.governance=governance;this.audit=audit;this.json=json;}
+    private final Db db;private final GovernanceService governance;private final ImportService audit;private final ObjectMapper json;private final InstitutionDirectoryService institutions;
+    MatchReviewService(Db db,GovernanceService governance,ImportService audit,ObjectMapper json,InstitutionDirectoryService institutions) {this.db=db;this.governance=governance;this.audit=audit;this.json=json;this.institutions=institutions;}
     public record Create(@NotBlank String kind,@NotBlank @Size(max=36) String workId,@Min(0) int position,
         @NotBlank @Size(max=80) String targetId,@NotNull @Min(0) Long baseRevision,@NotBlank @Size(max=2000) String aliasText,
         @NotBlank @Size(max=2000) String reason,@NotBlank @Size(max=2048) String evidenceUrl) {}
@@ -46,6 +46,7 @@ public class MatchReviewService {
         String filter=" FROM "+table+" t WHERE (LOWER(t.name) LIKE ? ESCAPE '!' OR t.id=? OR EXISTS(SELECT 1 FROM entity_alias a WHERE a.kind=? AND a.target_id=t.id AND a.alias_hash=?))";
         args.add("%"+needle.toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%");args.add(needle);args.add(kind);args.add(aliasHash(needle));
         if(kind.equals("PERSON")) {filter+=" AND t.simulated=?";args.add(dataset.equals("demo"));}
+        else filter+=" AND NOT EXISTS(SELECT 1 FROM institution_state ist WHERE ist.institution_id=t.id AND ist.state<>'ACTIVE')";
         long total=db.count("SELECT COUNT(*)"+filter,args.toArray());var paged=new ArrayList<>(args);paged.add(size);paged.add((long)page*size);
         var items=db.rows("SELECT t.id"+filter+" ORDER BY t.name,t.id LIMIT ? OFFSET ?",paged.toArray()).stream().map(row->target(kind,text(row,"id"),false)).toList();
         for(var item:items) item.put("confirmedAliases",db.rows("SELECT alias_text,evidence_url,reason FROM entity_alias WHERE kind=? AND target_id=? ORDER BY created_at,id",kind,item.get("id")));
@@ -62,7 +63,8 @@ public class MatchReviewService {
         }
         db.one("SELECT id FROM institution WHERE id=?"+(lock?" FOR UPDATE":""),id);
         if(lock) db.rows("SELECT institution_id FROM institution_profile WHERE institution_id=? FOR UPDATE",id);
-        return db.one("SELECT i.*,p.english_name,p.country,p.website,p.email_domain,p.ror_id FROM institution i LEFT JOIN institution_profile p ON p.institution_id=i.id WHERE i.id=?",id);
+        if(lock) institutions.requireSelectable(id);
+        return institutions.current(id);
     }
     private String targetHash(Map<String,Object> target) {return AuthService.hash(json.writeValueAsString(new TreeMap<>(target)));}
     private Map<String,Object> source(String workId,int position,long revision) {

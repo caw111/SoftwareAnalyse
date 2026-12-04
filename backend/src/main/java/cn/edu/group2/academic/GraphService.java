@@ -9,8 +9,9 @@ import org.springframework.web.bind.annotation.*;
 @Service
 public class GraphService {
     final Db db;final CatalogService catalog;
+    private final InstitutionDirectoryService institutions;
     final Cache<CatalogService.Query,List<Map<String,Object>>> edges=Caffeine.newBuilder().maximumSize(16).expireAfterAccess(Duration.ofMinutes(5)).build();
-    GraphService(Db db,CatalogService catalog) {this.db=db;this.catalog=catalog;}
+    GraphService(Db db,CatalogService catalog,InstitutionDirectoryService institutions) {this.db=db;this.catalog=catalog;this.institutions=institutions;}
     List<Map<String,Object>> load(CatalogService.Query query) {
         var f=paperFilter(query);
         var nodes=db.rows("SELECT DISTINCT c.scholar_id FROM work_revision w JOIN contributor_revision c ON c.work_id=w.id AND c.revision=w.revision WHERE "+f.sql()+" AND c.scholar_id IS NOT NULL LIMIT 2001",f.args().toArray());
@@ -39,7 +40,7 @@ public class GraphService {
         if(!parent.containsKey(end)) return Map.of("found",false,"limited",limited,"revision",q.revision(),"message",limited?"六跳范围内未找到路径，不代表全网不连通":"当前数据范围内不存在共著路径","nodes",List.of(),"edges",List.of());
         List<String> ids=new ArrayList<>();for(String at=end;at!=null;at=parent.get(at)) ids.add(at);Collections.reverse(ids);
         List<Map<String,Object>> nodes=new ArrayList<>(),pathEdges=new ArrayList<>();
-        for(String id:ids) nodes.add(db.one("SELECT s.id,s.name,i.name AS institution_name FROM scholar s LEFT JOIN institution i ON s.institution_id=i.id WHERE s.id=?",id));
+        for(String id:ids) {var node=db.one("SELECT s.id,s.name,s.institution_id,i.name AS institution_name FROM scholar s LEFT JOIN institution i ON s.institution_id=i.id WHERE s.id=?",id);String raw=Objects.toString(node.get("institutionId"),"");if(!raw.isBlank()) {String canonical=institutions.canonical(raw,q.revision());node.put("rawInstitutionId",raw);node.put("institutionId",canonical);node.put("canonicalInstitutionId",canonical);try {var institution=institutions.profile(canonical,q.revision());node.put("institutionName",institution.get("name"));node.put("institutionState",institution.get("state"));} catch(ApiException ex) {if(ex.status!=404) throw ex;node.put("institutionName","该目录版本尚未登记此机构");node.put("institutionState","UNAVAILABLE");}}nodes.add(node);}
         var f=paperFilter(q);
         for(int i=0;i<ids.size()-1;i++) {
             String a=ids.get(i),b=ids.get(i+1);

@@ -22,14 +22,17 @@ public partial class MainWindow
     {
         string selected = SelectedId(CertificationInstitution);
         var data = await api.Get("api/reference");
-        CertificationInstitution.ItemsSource = data["institutions"]!.Items().Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList();
+        CertificationInstitution.ItemsSource = data["institutions"]!.Items().Where(item => item.Text("state", "ACTIVE") == "ACTIVE" && item.Text("canonicalId", item.Text("id")) == item.Text("id")).Select(item => new ReferenceItem(item.Text("id"), item.Text("name"))).ToList();
         CertificationInstitution.SelectedValue = selected;
         if (CertificationInstitution.SelectedIndex < 0 && CertificationInstitution.Items.Count > 0) CertificationInstitution.SelectedIndex = 0;
     }
     private static string InstitutionSummary(JsonNode data)
     {
         if (data["institution"] is not JsonNode institution) return "";
-        return $"\n机构：{institution.Text("name")}\n英文名：{institution.Text("englishName")}\n国家/地区：{institution.Text("country")}\n官网：{institution.Text("website")}\n邮箱域名：{institution.Text("emailDomain")}\nROR：{institution.Text("rorId")}\n通过后的机构ID：{institution.Text("approvedInstitutionId", "尚未生成")}\n";
+        string summary = $"\n机构：{institution.Text("name")}\n英文名：{institution.Text("englishName")}\n国家/地区：{institution.Text("country")}\n官网：{institution.Text("website")}\n邮箱域名：{institution.Text("emailDomain")}\nROR：{institution.Text("rorId")}\n通过后的机构ID：{institution.Text("approvedInstitutionId", "尚未生成")}\n";
+        if (institution["duplicateCandidates"] is JsonArray candidates && candidates.Count > 0)
+            summary += "\n需逐项核查的公开机构候选（同名或共享域名不自动代表同一机构）：\n" + string.Join("\n", candidates.Items().Select(candidate => candidate.Text("name") + "（" + candidate.Text("id") + "）\n公开匹配线索：" + MatchJson(candidate["matchReasons"] ?? candidate["matches"] ?? candidate["reasons"] ?? candidate["signals"]))) + "\n";
+        return summary;
     }
     private async Task ShowInstitutionEditor(string? claimId = null)
     {
