@@ -282,7 +282,7 @@ score(d,Q) = Σ[t∈Q] idf(t) ×
 k1 = 1.2, b = 0.75
 ```
 
-数据库 CTE 先求 corpus / population / frequency，再连接倒排求得分；HAVING 命中词项数等于 |Q| 实现 AND。机构、人物、领域、类型和时间筛选保持可组合，姓名先由用户确认独立学者 ID；人物与机构组合必须来自同一贡献关系。
+在同一固定版本读事务中，先按完整有效语料求 N / avgL，再按查询词和相同可见性求 df。筛选用(work_id, revision)命中集合及HAVING命中词项数等于|Q|实现AND；每个候选通过其索引词项计算上述BM25，避免H2对每个结果反复展开完整语料聚合。机构、人物、领域、类型和时间筛选保持可组合，姓名先由用户确认独立学者ID；人物与机构组合必须来自同一贡献关系。N、avgL及df不按当前筛选或返回页缩小。
 
 BM25 的概率 IDF、平均长度概念和常用默认参数可在 [Apache Lucene 官方实现](https://github.com/apache/lucene/blob/main/lucene/core/src/java/org/apache/lucene/search/similarities/BM25Similarity.java) 核对。本项目字段权重来自 SPEC 候选，作为本轮固定基准；其业务优劣仍需固定查询集的人评/排序评测支持，不把候选参数称为最优。
 

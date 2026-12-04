@@ -190,10 +190,10 @@
       }
     },
     "search_ranking": {
-      "covered": 465,
+      "covered": 481,
       "missed": 5,
-      "total": 470,
-      "percent": 98.94,
+      "total": 486,
+      "percent": 98.97,
       "passed": true,
       "sources": {
         "AdvancedSearchIndex.java": {
@@ -226,7 +226,7 @@
           "missedLines": []
         },
         "CatalogService.java": {
-          "covered": 148,
+          "covered": 147,
           "missed": 3,
           "missedLines": [
             232,
@@ -260,7 +260,7 @@
           "missedLines": []
         },
         "SearchIndexService.java": {
-          "covered": 38,
+          "covered": 55,
           "missed": 0,
           "missedLines": []
         },
