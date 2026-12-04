@@ -147,6 +147,8 @@ public sealed class CrawlSourceVm(JsonNode data)
     public string ScopeKind => Data.Text("scopeKind", Id == "crossref" ? "CROSSREF_WINDOW" : "");
     public bool IsBatch => ScopeKind == "REGISTERED_BATCH";
     public bool IsCrossref => ScopeKind == "CROSSREF_WINDOW";
+    public bool IsOpenAlex => ScopeKind == "OPENALEX_SEARCH";
+    public bool IsApi => IsCrossref || IsOpenAlex;
     public bool Deprecated => Data.Flag("deprecated");
     public bool Available => !Deprecated && (Data["available"] == null || Data.Flag("available"));
     public string UnavailableReason => Data.Text("deprecationReason") is { Length: > 0 } reason ? reason
@@ -174,6 +176,7 @@ public sealed class CrawlTaskVm(JsonNode data, CrawlSourceVm? source = null)
     public string ModeLabel => Data.Text("mode") == "INCREMENTAL" ? "窗口增量" : Data.Text("batchId").Length > 0 ? "清单限量" : "限量采集";
     public string ScopeLabel => Data.Text("batchId") is { Length: > 0 } batchId
         ? source?.Batches.FirstOrDefault(batch => batch.Id == batchId)?.Label ?? batchId
+        : Data.Text("sourceId") == "openalex" ? Data.Text("queryText") + " · 发表年 " + Data.Text("fromPublicationYear", "不限") + "–" + Data.Text("toPublicationYear", "不限")
         : Data.Text("doi") is { Length: > 0 } doi ? "DOI " + doi
         : string.Join(" · ", new[] { Data.Text("issn"), Data.Text("queryText"), Data.Text("fromDate") + " → " + Data.Text("untilDate") }.Where(value => value.Length > 0));
     public long Received => Data.Number("received"); public long Inserted => Data.Number("inserted"); public long Updated => Data.Number("updated");

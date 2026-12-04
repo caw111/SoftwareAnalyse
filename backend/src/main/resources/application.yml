@@ -55,3 +55,4 @@ app:
     precheck-enabled: ${CRAWL_PRECHECK_ENABLED:true}
     poll-ms: ${CRAWL_POLL_MS:2000}
     contact-email: ${CRAWL_CONTACT_EMAIL:}
+    openalex-api-key: ${OPENALEX_API_KEY:}

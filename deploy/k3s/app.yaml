@@ -141,6 +141,12 @@ spec:
                   name: academic-secrets
                   key: CRAWL_CONTACT_EMAIL
                   optional: true
+            - name: OPENALEX_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: academic-secrets
+                  key: OPENALEX_API_KEY
+                  optional: true
           envFrom:
             - secretRef: {name: academic-secrets}
           ports:

@@ -200,6 +200,7 @@ jobs:
             if ('advanced-search-native-multi-fields-taxonomy-return-and-recovery' -notin $acceptance.checks) { throw 'Missing advanced search business evidence.' }
             if ('institution-native-governance-history-and-scholar-fields' -notin $acceptance.checks) { throw 'Missing institution governance business evidence.' }
             if ('graph-native-complete-pan-paths-evidence-version-return-limit-origin' -notin $acceptance.checks) { throw 'Missing graph network native business evidence.' }
+            if ('openalex-native-bounded-form-reset-budget-and-unstarted-task' -notin $acceptance.checks) { throw 'Missing OpenAlex native bounded form evidence.' }
           } finally {
             ./scripts/stop-local.ps1
           }
