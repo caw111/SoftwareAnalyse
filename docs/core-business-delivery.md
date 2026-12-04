@@ -1,6 +1,10 @@
 # 核心业务交付与验收台账
 
-2026-12-04 当前验收结果。H2、PostgreSQL 17 各通过 341 项测试，Windows 完整包通过 32 项原生业务检查并保存 147 张截图。历史目录显式恢复、管理员索引回收、统计重建与同版明细返回均已验证。[版本治理与统计验收](verification/catalog-retention-2026-12-04.md)
+2026-12-04，Group2 `eaa29e9` 在 H2 和 PostgreSQL 17 各通过 344 项测试。Windows 32 项原生检查通过，覆盖检索主详情与参考文献子窗口的题录展示。对同一批 270 篇 Crossref 和 4 篇 OpenAlex 论文核对新增字段，逐项一致。[双库与 Windows 验收](https://github.com/caw111/SoftwareAnalyse/actions/runs/47339779819) · [来源对照与旧版本](verification/paper-bibliography-2026-12-04.md)
+
+新的 10,000 条模拟库在公开版本 50 验证了 1,250 个项目、1,250 项奖励的详情。按原检查表，两类各有 18,618 / 18,750 个字段槽位已填（99.296%）。每类 66 条缺日期，均留在分母。机构奖励 625 条均无个人署名。核心数据的人工评阅、真实专利授权日期和生产部署仍待验收。[新模拟库与筛选](verification/bootstrap-demo-fields-2026-12-04.md) · [剩余任务](business-backlog.md)
+
+2026-12-04 目录治理版本的验收结果。H2、PostgreSQL 17 各通过 341 项测试，Windows 完整包通过 32 项原生业务检查并保存 147 张截图。历史目录显式恢复、管理员索引回收、统计重建与同版明细返回均已验证。[版本治理与统计验收](verification/catalog-retention-2026-12-04.md)
 
 一万条模拟成果的目录和统计一致。50 组固定检索有 46 组正常返回，4 组非法年份按预期返回 400，12 个有效标识均首位命中。500 条真实样本的质量与候选相关度待人工判定。托管环境的 20 并发性能和独立数据库还原已通过，生产服务器仍待上线核验。[检索与评阅包](verification/quality-search-2026-12-04.md) · [核心覆盖率](verification/core-coverage.md) · [性能与还原](verification/hosted-performance-2026-12-04.md)
 

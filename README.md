@@ -4,7 +4,7 @@
 
 ## 日常使用
 
-要运行本批核心业务，在 GitHub 下载完整 Windows 运行包。先解开 Actions 附件，再把其中的 `AcademicPlatform-local-windows-x64.zip` 完整解压到可写目录，双击 `Start.cmd`。包内包含桌面客户端、后端和 Java 运行时。[本批 Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47327165724/artifacts/15838310674) · [历史稳定版 v0.5.1](https://github.com/caw111/SoftwareAnalyse/releases/tag/v0.5.1-pipeline.1)
+要运行本批核心业务，在 GitHub 下载完整 Windows 运行包。先解开 Actions 附件，再把其中的 `AcademicPlatform-local-windows-x64.zip` 完整解压到可写目录，双击 `Start.cmd`。包内包含桌面客户端、后端和 Java 运行时。[含新版论文题录的 Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47339779819/artifacts/15844580912) · [历史稳定版 v0.5.1](https://github.com/caw111/SoftwareAnalyse/releases/tag/v0.5.1-pipeline.1)
 
 启动器使用本机 API `http://127.0.0.1:18082` 和管理端口 18083。关闭桌面后运行 `Stop.cmd` 停止后端。数据保存在解压目录的 `backend/data`，后续启动会保留数据。初始包含 64 条明确标记的模拟成果，演示账号见下表。
 

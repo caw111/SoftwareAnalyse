@@ -306,6 +306,13 @@ public partial class MainWindow
             AssertSmoke(bibliography.Text == "卷：42 · 期：7 · 页码：101–119 · 文章编号：e2026-007" && CoreControls<TextBlock>(DetailPanel).Count(text => text.Text.Contains("e2026-007")) == 1 && !CoreControls<TextBlock>(DetailPanel).Any(text => IsPaperBibliographicField(text.Text)), "主详情卷期页或文章编号缺失、重复，或将起止页重复展示。");
             AssertSmoke(CoreControls<Button>(DetailPanel).Count(item => item.ToolTip?.ToString() is "https://example.org/oa-evidence" or "https://example.org/open-version" or "https://example.org/open.pdf") == 3, "OA来源或访问地址未呈现。");
             CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-access-detail.png")); screenshots["paperAccessDetail"] = "core-paper-access-detail.png";
+            double paperDetailOffset = WorkDetailScroll.VerticalOffset;
+            WorkDetailScroll.ScrollToVerticalOffset(Math.Max(0, bibliography.TransformToAncestor(DetailPanel).Transform(new Point()).Y - 40)); WorkDetailScroll.UpdateLayout();
+            var paperViewport = CoreControls<ScrollContentPresenter>(WorkDetailScroll).First();
+            Rect bibliographyBounds = bibliography.TransformToAncestor(paperViewport).TransformBounds(new Rect(bibliography.RenderSize));
+            AssertSmoke(bibliographyBounds.Left >= -1 && bibliographyBounds.Top >= -1 && bibliographyBounds.Right <= paperViewport.ActualWidth + 1 && bibliographyBounds.Bottom <= paperViewport.ActualHeight + 1, "主详情题录没有完整落在可见滚动视口中。");
+            CoreCapture(this, Path.Combine(Path.GetDirectoryName(output)!, "core-paper-bibliography-detail.png")); screenshots["paperBibliographyDetail"] = "core-paper-bibliography-detail.png";
+            WorkDetailScroll.ScrollToVerticalOffset(paperDetailOffset); WorkDetailScroll.UpdateLayout();
             await CoreInspectReferences(targetId, output, screenshots); checks.Add("paper-native-access-references-and-local-link");
             await CoreInspectDoi(citingDoi, output, screenshots); checks.Add("paper-native-doi-resolver");
             SwitchPage(5); await LoadMine(); MyWorks.SelectedItem = MyWorks.Items.OfType<WorkVm>().Single(w => w.Id == correctionWork); PersonalOutcomeNote.Text = "生命周期原生验收：私有说明在删除恢复后完整保留。"; await CoreClick(CoreControls<Button>(this).Single(b => Equals(b.Content, "保存个人信息")));
