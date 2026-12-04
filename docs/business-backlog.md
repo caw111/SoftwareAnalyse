@@ -1,6 +1,6 @@
 # 剩余业务功能与实施顺序
 
-2026-12-04：E03机构治理、人物机构/领域筛选和固定版分页代码已接通，设计见[人物机构治理](design/institution-directory.md)。最终本机H2全量295项通过（18项机构专项），JAR构建与WPF Release零警告/错误通过；PostgreSQL、Windows原生及运行包仍待GitHub验证，本条不代表E03已验收或服务器已部署。
+2026-12-04：E03机构治理、人物机构/领域筛选和固定版分页代码已接通，设计见[人物机构治理](design/institution-directory.md)。H2/PostgreSQL各295项（18项机构专项）、27项原生/112张截图及完整运行包检查通过，长ID显示修订已复核，见[本批验收](verification/institution-directory-2026-12-04.md)。E03功能通过，main已合入PR #3；首次部署仍待最终健康检查。
 
 E01当前功能已通过277项H2/PG、79组固定模拟、26项原生与PNG/运行包检查，见[高级检索验收](verification/advanced-search-2026-12-03.md)。默认10对齐SRS，多选、来源机构范围、领域子树、专属字段、升序及结果状态已接通；人工相关度、最终数据规模/质量/性能门槛和E03/E05/E06/E08仍待完成。
 
