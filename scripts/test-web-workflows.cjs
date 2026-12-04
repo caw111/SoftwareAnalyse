@@ -1,0 +1,104 @@
+// Run against a disposable demo database, using scripts/serve-web.py or the JAR's /api/web/ path.
+// With Playwright and its Chromium installed: node scripts/test-web-workflows.cjs http://127.0.0.1:18785
+async function testWorkflows(browser, origin) {
+  const url = new URL(origin);
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    throw Error('Choose a loopback preview connected to a disposable APP_DEMO=true API.');
+  }
+  const home = new URL('account.html', url).href;
+  const username = 'webtest.' + Date.now() + '.' + Math.random().toString(36).slice(2, 7);
+  const displayName = '网页验收 ' + username;
+  const password = 'Test-' + username;
+  const applicantSession = await browser.newContext();
+  const reviewerSession = await browser.newContext();
+  const applicant = await applicantSession.newPage();
+  const reviewer = await reviewerSession.newPage();
+  const errors = [];
+  for (const page of [applicant, reviewer]) {
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(10000);
+  }
+  const button = (page, title) => page.getByRole('button', { name: title, exact: true });
+  const state = (page, name) => page.locator('.desk-panel > div > .state-tag[data-state="' + name + '"]').waitFor();
+  async function login(page, name, secret) {
+    await page.locator('#login-name').fill(name);
+    await page.locator('#login-password').fill(secret);
+    await button(page, '登录').click();
+    await page.locator('#workspace-panel').waitFor();
+  }
+  async function outcome(action, reason, finalState) {
+    await button(reviewer, '领取审核').click();
+    await state(reviewer, 'UNDER_REVIEW');
+    await reviewer.getByRole('combobox', { name: /^审核结论/ }).selectOption(action);
+    await reviewer.getByLabel('审核依据或需补充的内容').fill(reason);
+    await button(reviewer, '提交审核结论').click();
+    await state(reviewer, finalState);
+  }
+  try {
+    await reviewer.goto(home);
+    await login(reviewer, 'admin', 'DemoPass2026!');
+    await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    await applicant.goto(home);
+    await applicant.getByRole('link', { name: '注册', exact: true }).click();
+    await applicant.locator('#register-name').fill(username);
+    await applicant.locator('#register-display').fill(displayName);
+    await applicant.locator('#register-password').fill(password);
+    await button(applicant, '注册账号').click();
+    await applicant.locator('#auth-message').filter({ hasText: '注册成功' }).waitFor();
+    await login(applicant, username, password);
+    await applicant.locator('#workspace-user').filter({ hasText: '普通用户' }).waitFor();
+    await button(applicant, '新建申请').click();
+    await applicant.getByLabel('申请类型').selectOption('IDENTITY');
+    await applicant.getByLabel('申请说明及核验依据').fill('隔离测试库身份材料 ' + username);
+    await button(applicant, '保存草稿').click();
+    await state(applicant, 'DRAFT');
+    await button(applicant, '提交审核').click();
+    await state(applicant, 'PENDING_REVIEW');
+
+    await button(reviewer, '刷新').click();
+    await reviewer.locator('.claim-row').filter({ hasText: displayName }).click();
+    await state(reviewer, 'PENDING_REVIEW');
+    await outcome('NEED_MORE_INFO', '请补充所属研究小组。', 'NEED_MORE_INFO');
+    await button(applicant, '刷新详情').click();
+    await state(applicant, 'NEED_MORE_INFO');
+    await applicant.getByLabel('补充材料说明').fill('补充材料：隔离演示组 ' + username);
+    await button(applicant, '补充并重新提交').click();
+    await state(applicant, 'PENDING_REVIEW');
+    await button(reviewer, '刷新详情').click();
+    await state(reviewer, 'PENDING_REVIEW');
+    await outcome('APPROVE', '隔离测试库材料已核对。', 'APPROVED');
+    await button(applicant, '刷新详情').click();
+    await state(applicant, 'APPROVED');
+    await button(applicant, '返回列表').click();
+    await button(applicant, '刷新').click();
+    await applicant.locator('#workspace-user').filter({ hasText: '科研人员' }).waitFor();
+    await button(applicant, '新建申请').click();
+    await applicant.getByLabel('申请类型').selectOption('CORRECTION');
+    await applicant.getByRole('button', { name: '查找成果' }).waitFor();
+    await button(applicant, '退出登录').click();
+    await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
+    if (errors.length) throw Error(errors.join('\n'));
+    return 'PASS 注册、身份申请、领取、退补、重提、批准、刷新角色、科研人员权限与退出';
+  } catch (error) {
+    const messages = [];
+    for (const page of [applicant, reviewer]) {
+      const visible = await page.locator('[role=status]:visible').allInnerTexts();
+      messages.push(...visible.filter(Boolean));
+    }
+    throw new Error([error.message, ...messages, ...errors].join('\n'), { cause: error });
+  } finally {
+    await applicantSession.close();
+    await reviewerSession.close();
+  }
+}
+
+module.exports = testWorkflows;
+
+if (require.main === module) {
+  const { chromium } = require('playwright');
+  (async () => {
+    const browser = await chromium.launch();
+    try { console.log(await testWorkflows(browser, process.argv[2])); }
+    finally { await browser.close(); }
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+}

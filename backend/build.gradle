@@ -28,6 +28,15 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('processResources') {
+    into('static/api/web') {
+        from('../frontend/web')
+        include '*.html', '*.css', '*.js',
+                'assets/**/*.png', 'assets/**/*.jpg', 'assets/**/*.jpeg', 'assets/**/*.webp',
+                'assets/**/*.avif', 'assets/**/*.svg', 'assets/**/*.ico', 'assets/**/*.woff', 'assets/**/*.woff2'
+        exclude '**/.*', '**/.*/**'
+    }
+}
 jacoco { toolVersion = '0.8.15' }
 def coverageEnabled = providers.gradleProperty('coverage').isPresent()
 tasks.named('test') {

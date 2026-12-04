@@ -1,0 +1,144 @@
+"""Serve the browser client and its API on one loopback origin (Python standard library)."""
+import argparse
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+from pathlib import Path
+import re
+import ssl
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "frontend/web"
+PRODUCTION = "https://1.94.41.142:8080"
+CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
+IDENTIFIER = r"[a-zA-Z0-9_-]+"
+PUBLIC = re.compile(rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?)")
+WORKSPACE = re.compile(
+    rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
+    rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes"
+    rf"|(?:institution|portal|outcome|correction)-applications(?:/{IDENTIFIER})?"
+    rf"|index-applications(?:/{IDENTIFIER}(?:/precheck|/results|/actions)?)?"
+    rf"|works/{IDENTIFIER}/correction-template)"
+)
+
+
+class Preview(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        # Search terms, user names, private request IDs and tokens need no preview log.
+        pass
+
+    def reply(self, status, data, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def fail(self, status, message):
+        self.reply(status, json.dumps({"message": message}, ensure_ascii=False).encode(), "application/json")
+
+    def do_GET(self):
+        port = self.server.server_port
+        host = self.headers.get("Host", "")
+        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return self.fail(403, "预览仅允许本机地址")
+        origin = self.headers.get("Origin")
+        if (origin or self.command != "GET") and origin != "http://" + host:
+            return self.fail(403, "请求必须来自当前预览页面")
+        try:
+            target = urlsplit(self.path)
+        except ValueError:
+            return self.fail(400, "无效的请求地址")
+        if target.scheme or target.netloc or target.fragment or not self.path.startswith("/"):
+            return self.fail(400, "无效的请求地址")
+        if target.path.startswith("/api/"):
+            if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+                return self.fail(403, "请求必须来自当前预览页面")
+            return self.forward(target.path)
+        if self.command != "GET":
+            return self.fail(405, "静态资源仅支持读取")
+        relative = unquote(target.path).lstrip("/") or "index.html"
+        if not re.fullmatch(r"(?:[\w-]+/)*[\w.-]+", relative):
+            return self.fail(404, "资源不存在")
+        file = (WEB / relative).resolve()
+        if not file.is_relative_to(WEB) or not file.is_file():
+            return self.fail(404, "资源不存在")
+        return self.reply(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+
+    do_POST = do_GET
+
+    def forward(self, path):
+        public = PUBLIC.fullmatch(path) is not None
+        if not public and not WORKSPACE.fullmatch(path):
+            return self.fail(404, "预览没有此接口")
+        if public and self.command != "GET":
+            return self.fail(405, "公开查询仅支持读取")
+        if path == "/api/me/outcomes" and self.command != "GET":
+            return self.fail(405, "成果关系仅支持读取")
+        if not public and not self.server.workspace_enabled:
+            return self.fail(403, "当前为生产只读预览；账号业务可在本机演示服务中体验")
+        headers = {"Accept": "application/json"}
+        if not public and self.headers.get("Authorization"):
+            headers["Authorization"] = self.headers["Authorization"]
+        body = None
+        if self.command != "GET":
+            length = self.headers.get("Content-Length", "")
+            if self.headers.get("Transfer-Encoding") or not length.isdecimal() or int(length) > 1_000_000:
+                return self.fail(413, "无效的请求长度")
+            if self.headers.get_content_type() != "application/json":
+                return self.fail(415, "请使用 JSON")
+            headers["Content-Type"] = "application/json"
+            body = self.rfile.read(int(length))
+        endpoint = self.server.endpoint
+        if endpoint.scheme == "https":
+            conn = http.client.HTTPSConnection(endpoint.hostname, endpoint.port, timeout=15, context=self.server.tls)
+        else:
+            conn = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=15)
+        try:
+            conn.request(self.command, self.path, body, headers)
+            response = conn.getresponse()
+            if 300 <= response.status < 400:
+                return self.fail(502, "上游 API 返回意外重定向")
+            if response.status == 204:
+                return self.reply(204, b"", "application/json")
+            if response.headers.get_content_type() != "application/json":
+                return self.fail(response.status if response.status >= 400 else 502, "上游 API 未返回 JSON")
+            return self.reply(response.status, response.read(), "application/json")
+        except (OSError, http.client.HTTPException):
+            return self.fail(502, "无法连接上游 API，请检查服务地址及 HTTPS 证书")
+        finally:
+            conn.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream", default=PRODUCTION, help="the production origin or an explicit local HTTP API")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--allow-production-writes", action="store_true", help="enable production account workflows")
+    args = parser.parse_args()
+    addr = args.upstream.rstrip("/")
+    if addr != PRODUCTION and not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}", addr):
+        parser.error("select the production origin or a loopback HTTP origin")
+    endpoint = urlsplit(addr)
+    if not (1 <= args.port <= 65535 and 1 <= endpoint.port <= 65535):
+        parser.error("invalid port")
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Preview) as server:
+        server.endpoint = endpoint
+        server.workspace_enabled = addr != PRODUCTION or args.allow_production_writes
+        server.tls = ssl.create_default_context(cafile=str(CA)) if addr == PRODUCTION else None
+        print(f"Preview http://127.0.0.1:{server.server_port} -> {addr}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

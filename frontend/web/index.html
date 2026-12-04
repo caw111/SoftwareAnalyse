@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>学术成果检索与分享平台</title>
+  <link rel="stylesheet" href="portal.css">
+  <script defer src="portal.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#catalog-main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./"><span class="book-mark" aria-hidden="true"></span>学术成果平台</a>
+      <nav aria-label="主导航">
+        <a href="./" data-view="catalog" aria-current="page">成果检索</a>
+        <a href="?view=statistics" data-view="statistics">数据统计</a>
+        <a class="workspace-link" href="account.html">个人工作台 <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+  <main class="catalog-main" id="catalog-main">
+    <div class="masthead" data-section="catalog">
+      <div class="masthead-copy">
+        <h1>学术成果检索</h1>
+        <p>查找论文、授权专利、科研项目与获奖成果，<br class="wide-only">查看贡献者与来源记录。</p>
+      </div>
+      <img class="masthead-image" src="assets/library.webp" width="1250" height="833" alt="" fetchpriority="high">
+    </div>
+    <form id="search-form" class="search-panel" role="search" aria-label="检索与统计筛选">
+      <div class="search-line">
+        <label class="query-label"><span class="search-icon" aria-hidden="true"></span><span class="sr-only">检索关键词</span><input name="q" type="search" placeholder="输入题名、关键词、DOI 或成果编号" maxlength="500"></label>
+        <button class="primary-button" type="submit">检索</button>
+      </div>
+      <div class="filters">
+        <label>成果类型 <select name="type"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
+        <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
+        <label>排序 <select name="sort"><option value="relevance">相关度</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
+        <button class="reset-button" type="button" data-reset-search>重置</button>
+      </div>
+      <details class="advanced" id="advanced-search">
+        <summary>更多筛选</summary>
+        <div class="filters">
+          <label>数据目录 <select name="dataset"><option value="real">真实数据</option><option value="demo">演示数据</option></select></label>
+          <label>历史署名机构 <select name="institution"><option value="">全部机构</option></select></label>
+          <label>研究领域 <input name="field" list="field-names" maxlength="100" placeholder="领域名称"></label><datalist id="field-names"></datalist>
+          <label>学者编号 <input name="scholar" maxlength="80" placeholder="如学者详情中的编号"></label>
+          <label>发表载体 <input name="venue" maxlength="300" placeholder="期刊或会议"></label>
+          <label>出版商 <input name="publisher" maxlength="200"></label>
+          <label>开放获取 <select name="oa"><option value="">全部状态</option><option value="OPEN">已知开放</option><option value="NOT_FOUND">未发现</option><option value="UNKNOWN">未知</option></select></label>
+          <label><input type="checkbox" name="excludeRetracted">排除已撤回成果</label>
+        </div>
+        <small id="reference-status" role="status"></small>
+      </details>
+    </form>
+    <section data-section="catalog" aria-labelledby="results-heading">
+      <header class="section-heading"><div><h2 id="results-heading">检索结果</h2><span id="result-summary" role="status"></span></div><span class="catalog-label"><i></i><span data-dataset-label></span><span aria-hidden="true"> / </span><span data-revision-label></span></span></header>
+      <div id="results" aria-live="polite"></div><nav id="pagination" aria-label="结果分页"></nav>
+    </section>
+    <section data-section="statistics" hidden aria-labelledby="stats-heading">
+      <header class="section-heading"><div><h1 id="stats-heading">数据统计</h1></div><span class="catalog-label"><i></i><span data-dataset-label></span> / <span data-revision-label></span></span></header>
+      <div id="statistics" aria-live="polite"></div>
+    </section>
+    <section data-section="detail" hidden aria-label="成果详情"><div id="detail" aria-live="polite"></div></section>
+    <noscript>请在浏览器中启用 JavaScript 以查询学术成果。</noscript>
+  </main>
+  <footer class="site-footer"><span>学术成果检索与分享平台</span><a href="account.html">登录与申报 <span aria-hidden="true">↗</span></a></footer>
+</body>
+</html>

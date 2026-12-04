@@ -5,6 +5,8 @@ umask 077
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 readonly root=/opt/academic-platform
 install -d -m 750 "$root"
+install -d -m 755 "$root/web" "$root/web/public"
+install -m 644 "$source_dir/serve.conf" "$root/web/serve.conf"
 install -d -m 755 /usr/local/lib/academic-platform
 install -m 644 "$source_dir/compose.yml" "$root/compose.yml"
 install -m 644 "$source_dir/nginx.conf" "$root/nginx.conf"
