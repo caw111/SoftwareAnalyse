@@ -81,7 +81,7 @@ public partial class MainWindow
         }
         ApplyCrawlSourceForm(selected);
         var source = selected.Data;
-        string access = selected.IsCrossref ? (source.Flag("contactConfigured") ? " · 访问联系信息已配置" : " · 访问联系信息未配置，请联系服务器管理员") : " · 仅访问已登记清单";
+        string access = selected.IsCrossref ? (source.Flag("contactConfigured") ? " · 访问联系信息已配置" : " · 访问联系信息未配置，请联系服务器管理员") : selected.IsOpenAlex ? (source.Flag("apiKeyConfigured") ? " · OpenAlex密钥已配置" : " · 匿名访问，额度较低；密钥由服务器管理员配置") : " · 仅访问已登记清单";
         CrawlSourceTitle.Text = selected.Label;
         CrawlSourceSummary.Text = $"{(source.Flag("enabled") ? "来源已启用" : "来源已停用，请在本来源设置中启用")} · 最短请求间隔 {source.Number("minIntervalMs")} ms" + access + "\n" + source.Text("endpoint");
         if (overwriteSettings || !crawlSettingsLoaded || crawlSettingsSourceId != selected.Id)
@@ -99,7 +99,7 @@ public partial class MainWindow
         }
         CrawlSaveSettingsButton.IsEnabled = crawlSettingsLoaded && selected.Available;
         SetCrawlActionState();
-        CrawlScheduleSummary.Text = !selected.SupportsSchedule ? "本来源按公告 / 清单批次采集，不提供自动定时计划。可重新创建同一批次任务，由服务器依据原文哈希识别未变内容。"
+        CrawlScheduleSummary.Text = selected.IsOpenAlex ? "OpenAlex仅支持关键词及可选出版年的有界采集，不提供增量水位或自动计划。" : !selected.SupportsSchedule ? "本来源按公告 / 清单批次采集，不提供自动定时计划。可重新创建同一批次任务，由服务器依据原文哈希识别未变内容。"
             : source.Flag("scheduleEnabled") ? $"服务器计划已启用 · 下次执行 {CrawlDisplay.Time(source, "nextScheduleAt")}；客户端无需保持开启。"
             : "定时计划未启用。启用后由服务器按指定 ISSN 和成功水位创建增量任务。";
     }
@@ -116,7 +116,9 @@ public partial class MainWindow
             CrawlMode.SelectedIndex = 0;
         }
         CrawlCrossrefScope.Visibility = source.IsCrossref ? Visibility.Visible : Visibility.Collapsed;
-        CrawlPublicationRange.Visibility = source.IsCrossref ? Visibility.Visible : Visibility.Collapsed;
+        CrawlPublicationRange.Visibility = source.IsApi ? Visibility.Visible : Visibility.Collapsed;
+        CrawlQueryScope.Visibility = source.IsApi ? Visibility.Visible : Visibility.Collapsed;
+        CrawlQueryLabel.Text = source.IsOpenAlex ? "检索关键词（OpenAlex 必填）" : "检索关键词（可与 ISSN 联合限制范围）";
         CrawlBatchScope.Visibility = source.IsBatch ? Visibility.Visible : Visibility.Collapsed;
         CrawlIncrementalMode.IsEnabled = source.SupportsIncremental;
         if (!source.SupportsIncremental) CrawlMode.SelectedIndex = 0;
@@ -129,13 +131,13 @@ public partial class MainWindow
         CrawlMaxPagesLabel.Text = source.IsBatch ? "提交批次数预算（1–100）" : "页预算（1–100）";
         CrawlBudgetNote.Text = source.IsBatch
             ? "服务器下载固定清单并冻结原文，随后分批提交；以上是入库批次预算，不是网络翻页。达到条数或批次上限不代表整份清单已处理完成。"
-            : "窗口增量必须扫描完整窗口才会推进水位；数量或页预算不足时请缩小范围，再创建关联任务。";
+            : source.IsOpenAlex ? "OpenAlex仅作有界分页；原始条数预算须为每页条数的整数倍。重复及隔离记录也计入预算；来源查询可能变化，不推进增量水位。" : "窗口增量必须扫描完整窗口才会推进水位；数量或页预算不足时请缩小范围，再创建关联任务。";
         CrawlSourceEnabled.Content = "启用 " + source.Name + " 来源";
         CrawlSourceEnabled.IsEnabled = source.Available;
         CrawlScheduleEnabled.IsEnabled = source.SupportsSchedule;
         CrawlScheduleFields.Visibility = source.SupportsSchedule ? Visibility.Visible : Visibility.Collapsed;
         if (!source.SupportsSchedule) CrawlScheduleEnabled.IsChecked = false;
-        CrawlCreateButton.IsEnabled = source.Available && source.Data.Flag("enabled") && (source.IsCrossref || source.IsBatch && batches.Count > 0);
+        CrawlCreateButton.IsEnabled = source.Available && source.Data.Flag("enabled") && (source.IsApi || source.IsBatch && batches.Count > 0);
     }
 
     private async void CrawlSourceChanged(object sender, SelectionChangedEventArgs e)
@@ -165,7 +167,7 @@ public partial class MainWindow
     private CrawlSourceVm RequireCrawlSource()
     {
         RequireAccount("ADMIN");
-        if (CrawlSource.SelectedItem is not CrawlSourceVm source || crawlFormSourceId != source.Id || (!source.IsBatch && !source.IsCrossref))
+        if (CrawlSource.SelectedItem is not CrawlSourceVm source || crawlFormSourceId != source.Id || (!source.IsBatch && !source.IsApi))
             throw new InvalidOperationException("请选择服务器支持的成果来源。");
         if (!source.Available) throw new InvalidOperationException(source.UnavailableReason);
         return source;
@@ -200,7 +202,7 @@ public partial class MainWindow
         var task = new CrawlTaskVm(data, source);
         bool batchTask = data.Text("batchId").Length > 0;
         CrawlTaskSummary.Text = $"{task.StateLabel} · {task.ModeLabel} · {task.SourceLabel} · 任务 {task.Id}\n{task.ScopeLabel}\n" +
-            (batchTask ? $"登记批次 {data.Text("batchId")} · 已提交 {task.Pages} 批" : $"源更新时间 {data.Text("fromDate")} 至 {data.Text("untilDate")} · 已提交 {task.Pages} 页") + $" · 公开版本 {data.Number("publicationRevision")}\n" +
+            (batchTask ? $"登记批次 {data.Text("batchId")} · 已提交 {task.Pages} 批" : source?.IsOpenAlex == true ? $"关键词有界采集 · 已提交 {task.Pages} 页" : $"源更新时间 {data.Text("fromDate")} 至 {data.Text("untilDate")} · 已提交 {task.Pages} 页") + $" · 公开版本 {data.Number("publicationRevision")}\n" +
             $"接收 {task.Received} / 最多 {data.Number("maxRecords")} · 新增 {task.Inserted} · 更新 {task.Updated} · 未变 {task.Unchanged} · 冲突 {task.Conflicts} · 隔离 {task.Excluded}\n" +
             $"执行尝试 {data.Number("attempt")} · 重试 {data.Number("retryCount")} · {CrawlDisplay.Completion(data.Text("completionReason"))}" +
             (data.Text("errorCode") == "" ? "" : $"\n错误 {data.Text("errorCode")}：{data.Text("errorMessage")}") +
@@ -276,6 +278,13 @@ public partial class MainWindow
                 throw new InvalidOperationException("请选择本来源已登记的公告 / 清单批次。");
             batchId = batch.Id;
         }
+        else if(source.IsOpenAlex)
+        {
+            query = CrawlQuery.Text.Trim();
+            if(query.Length == 0) throw new InvalidOperationException("请填写OpenAlex检索关键词。");
+            fromYear = CrawlOptionalYear(CrawlPublicationFrom); toYear = CrawlOptionalYear(CrawlPublicationTo);
+            if(fromYear > toYear) throw new InvalidOperationException("发表起始年不能晚于截止年。");
+        }
         else
         {
             doi = CrawlDoi.Text.Trim(); issn = CrawlIssn.Text.Trim().ToUpperInvariant(); query = CrawlQuery.Text.Trim();
@@ -298,6 +307,7 @@ public partial class MainWindow
         int maxRecords = CrawlInteger(CrawlMaxRecords, 1, 10000, "最多处理条数");
         int pageSize = CrawlInteger(CrawlPageSize, 1, 100, source.IsBatch ? "每次提交条数" : "每页条数");
         int maxPages = CrawlInteger(CrawlMaxPages, 1, 100, source.IsBatch ? "提交批次数预算" : "页预算");
+        if(source.IsOpenAlex && maxRecords % pageSize != 0) throw new InvalidOperationException("OpenAlex原始条数预算须为每页条数的整数倍。");
         var created = await api.Post("api/admin/crawl/tasks", new { sourceId = source.Id, batchId, doi, issn, query, fromDate = from, untilDate = until,
             pageSize, maxPages, parentTaskId = crawlParentTaskId, mode, maxRecords, fromPublicationYear = fromYear, toPublicationYear = toYear });
         ResetCrawlParent(); crawlPage = 0;

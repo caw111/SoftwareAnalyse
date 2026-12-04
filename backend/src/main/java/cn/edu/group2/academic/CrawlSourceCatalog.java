@@ -9,10 +9,13 @@ final class CrawlSourceCatalog {
     record Batch(String id,String label,int year,String url,String contentType) {}
     record Source(String id,String name,String sourceName,String outcomeType,String scopeKind,String endpoint,List<Batch> batches) {
         boolean isCrossref() {return scopeKind.equals("CROSSREF_WINDOW");}
+        boolean isOpenAlex() {return scopeKind.equals("OPENALEX_SEARCH");}
+        boolean isBatch() {return scopeKind.equals("REGISTERED_BATCH");}
         boolean available() {return !DEPRECATED.containsKey(id);}
         String deprecationReason() {return DEPRECATED.getOrDefault(id,"");}
     }
     static final List<Source> SOURCES=List.of(
+        new Source("openalex","OpenAlex 论文题录","OpenAlex","PAPER","OPENALEX_SEARCH","https://api.openalex.org/works",List.of()),
         new Source("crossref","Crossref 论文题录","Crossref","PAPER","CROSSREF_WINDOW","https://api.crossref.org/works",List.of()),
         new Source("cnipa-patents","国家知识产权局 · 专利金奖名单","CNIPA Patent Gold Award List","PATENT","REGISTERED_BATCH","https://www.cnipa.gov.cn/art/2025/6/5/art_552_199973.html",
             List.of(new Batch("cnipa-25-gold-2025","第二十五届中国专利金奖名单（授权日期待补）",2025,"https://www.cnipa.gov.cn/module/download/downfile.jsp?classid=0&showname=%E7%AC%AC%E4%BA%8C%E5%8D%81%E4%BA%94%E5%B1%8A%E4%B8%AD%E5%9B%BD%E4%B8%93%E5%88%A9%E9%87%91%E5%A5%96%E9%A1%B9%E7%9B%AE%E5%90%8D%E5%8D%95.pdf&filename=b712cad8dee344bc8322b4b45291fdf0.pdf","application/pdf"))),
@@ -33,7 +36,7 @@ final class CrawlSourceCatalog {
     }
     static boolean allows(URI uri) {
         if(!"https".equals(uri.getScheme())||uri.getPort()!=-1||uri.getUserInfo()!=null||uri.getFragment()!=null) return false;
-        return SOURCES.stream().filter(s->s.available()&&!s.isCrossref()).flatMap(s->s.batches().stream()).anyMatch(b->{
+        return SOURCES.stream().filter(s->s.available()&&s.isBatch()).flatMap(s->s.batches().stream()).anyMatch(b->{
             URI registered=URI.create(b.url());
             return uri.equals(registered)||Objects.equals(uri.getHost(),registered.getHost())&&uri.getRawPath().equals("/robots.txt")&&uri.getRawQuery()==null;
         });

@@ -56,7 +56,8 @@ public class CrawlStore {
         var definition=CrawlSourceCatalog.source(input.sourceId());
         if(!definition.available()) throw ApiException.conflict(definition.deprecationReason());
         if(!flag(source,"enabled")) throw ApiException.conflict("来源已停用");
-        boolean registered=!definition.isCrossref();
+        boolean registered=definition.isBatch(),openAlex=definition.isOpenAlex();
+        if(openAlex) OpenAlexClient.validateScope(input);
         String batch=blank(input.batchId());
         String issn=blank(input.issn()).toUpperCase(Locale.ROOT),query=blank(input.query()),doi=blank(input.doi());
         if(!issn.isEmpty()&&!issn.matches("[0-9]{4}-[0-9]{3}[0-9X]")) throw ApiException.bad("ISSN 格式不正确");
@@ -80,7 +81,7 @@ public class CrawlStore {
             if(!doi.isEmpty()||!issn.isEmpty()||!query.isEmpty()||!blank(input.fromDate()).isEmpty()||!blank(input.untilDate()).isEmpty()
                 ||input.fromPublicationYear()!=null||input.toPublicationYear()!=null) throw ApiException.bad("公告来源使用已登记批次，不使用 DOI、期刊或时间窗口参数");
             from="";to="";
-        } else {
+        } else if(openAlex) {from="";to="";} else {
             if(!batch.isEmpty()) throw ApiException.bad("Crossref 不使用公告批次");
             try {
                 LocalDate first=LocalDate.parse(doi.isEmpty()&&direct==null?input.fromDate():LocalDate.now(ZoneOffset.UTC).toString());
@@ -139,7 +140,7 @@ public class CrawlStore {
         actor.admin();var definition=CrawlSourceCatalog.source(id);var source=sourceLock(id);
         if(!definition.available()) throw ApiException.conflict(definition.deprecationReason());
         if(num(source,"configVersion")!=input.version()) throw ApiException.conflict("来源配置已变化，请刷新");
-        if(!definition.isCrossref()&&input.scheduleEnabled()) throw ApiException.bad("公告来源需按登记批次创建任务，暂不支持时间窗口定时计划");
+        if(!definition.isCrossref()&&input.scheduleEnabled()) throw ApiException.bad("该来源仅支持管理员创建有界任务，不支持时间窗口定时计划");
         if(input.scheduleEnabled()&&(!input.enabled()||!input.scheduleIssn().matches("[0-9]{4}-[0-9]{3}[0-9Xx]"))) throw ApiException.bad("启用定时采集前须启用来源并填写有效 ISSN");
         db.update("""
             UPDATE crawl_source SET enabled=?,config_version=config_version+1,min_interval_ms=?,schedule_enabled=?,schedule_every_minutes=?,schedule_issn=?,schedule_page_size=?,schedule_max_pages=?,schedule_lookback_days=?,next_schedule_at=?,schedule_user_id=? WHERE id=?
@@ -208,7 +209,7 @@ public class CrawlStore {
     @Transactional
     public Lease claimNext() {
         long now=Db.now();
-        for(var candidate:db.rows("SELECT id,source_id FROM crawl_task WHERE (state IN ('PENDING','RETRYING') AND (runnable=TRUE OR stop_requested=TRUE) AND next_run_at<=?) OR (state='RUNNING' AND lease_until<=?) ORDER BY created_at,id LIMIT 20",now,now)) {
+        for(var candidate:db.rows("SELECT t.id,t.source_id FROM crawl_task t JOIN crawl_source s ON s.id=t.source_id WHERE ((t.state IN ('PENDING','RETRYING') AND (t.runnable=TRUE OR t.stop_requested=TRUE) AND t.next_run_at<=?) OR (t.state='RUNNING' AND t.lease_until<=?)) AND (t.stop_requested=TRUE OR s.enabled=FALSE OR t.state='RUNNING' OR (s.next_request_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?))) ORDER BY t.created_at,t.id LIMIT 20",now,now,now,now)) {
             var source=sourceLock(str(candidate,"sourceId"));var task=taskLock(str(candidate,"id"));String state=str(task,"state");
             if(Set.of("SUCCESS","FAILED","STOPPED").contains(state)) continue;
             if(!CrawlSourceCatalog.source(str(source,"id")).available()) {stop(task,source,"SOURCE_DEPRECATED");continue;}
@@ -316,7 +317,7 @@ public class CrawlStore {
         if(page.received()!=page.works().size()+page.exclusions().size()||page.received()<0||num(task,"received")+page.received()>num(task,"maxRecords")) throw ApiException.bad("采集页计数或预算不一致");
         if(page.works().stream().anyMatch(w->!w.type().equals(definition.outcomeType())||w.simulated())) throw ApiException.bad("来源适配结果类型与登记不一致");
         String pageRaw=page.raw();
-        if(!definition.isCrossref()) {
+        if(definition.isBatch()) {
             var document=page.document();if(document==null) throw ApiException.bad("公告提交必须包含可追溯快照");
             var previous=document(lease.id());
             if(previous==null) db.update("INSERT INTO crawl_document VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",lease.id(),document.url(),document.raw(),document.contentType(),document.bodyEncoding(),AuthService.hash(document.raw()),document.byteChecksum(),document.status(),document.etag().length()<=1000?document.etag():null,document.lastModified().length()<=200?document.lastModified():null,document.recordCount(),document.parserVersion(),document.fetchedAt());

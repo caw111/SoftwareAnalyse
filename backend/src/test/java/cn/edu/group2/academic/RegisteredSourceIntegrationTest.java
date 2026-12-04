@@ -50,7 +50,7 @@ class RegisteredSourceIntegrationTest {
     Map<String,Object> state(Map<String,Object> task) {return store.detail(task.get("id").toString());}
 
     @Test void sourcesExposeDistinctCapabilitiesAndRegisteredScopesCannotBeForged() {
-        assertEquals(5,store.sources().size());
+        assertEquals(6,store.sources().size());
         for(var source:store.sources()) assertEquals(source.get("id").equals("crossref"),source.get("supportsIncremental"));
         assertThrows(ApiException.class,()->store.create(new CrawlStore.Create("nsfc-projects","","","",null,null,1,1,null,"BOUNDED",1,null,null,"http://127.0.0.1/private"),admin));
         assertThrows(ApiException.class,()->store.create(new CrawlStore.Create("nsfc-projects","","","",null,null,1,1,null,"BOUNDED",1,null,null,"lynu-grants-2025"),admin));
@@ -135,7 +135,7 @@ class RegisteredSourceIntegrationTest {
     @Test void retiredSourceRemainsDescribedButCannotCreateReenableStartRetryOrReachItsHost() {
         var source=store.sources().stream().filter(s->s.get("id").equals("lynu-patents")).findFirst().orElseThrow();
         assertEquals(false,source.get("available"));assertEquals(true,source.get("deprecated"));assertFalse(source.get("deprecationReason").toString().isBlank());
-        assertEquals(4,store.sources().stream().filter(s->Boolean.TRUE.equals(s.get("available"))).count());
+        assertEquals(5,store.sources().stream().filter(s->Boolean.TRUE.equals(s.get("available"))).count());
         assertFalse(CrawlSourceCatalog.allows(URI.create(CrawlSourceCatalog.source("lynu-patents").batches().getFirst().url())));
         assertFalse(CrawlSourceCatalog.allows(URI.create("https://sites.lynu.edu.cn/robots.txt")));
         // Even a stale pre-cutover database flag cannot restore a retired source's capability.

@@ -330,6 +330,7 @@ public partial class MainWindow
             await CoreVerifyAdvancedSearch(reviewer, suffix, output, screenshots); checks.Add("advanced-search-native-multi-fields-taxonomy-return-and-recovery");
             await CoreVerifyInstitutionDirectory(reviewer, suffix, output, screenshots); checks.Add("institution-native-governance-history-and-scholar-fields");
             await CoreVerifyGraphNetwork(reviewer, suffix, output, screenshots); checks.Add("graph-native-complete-pan-paths-evidence-version-return-limit-origin");
+            await CoreVerifyOpenAlexForm(reviewer, suffix, output, screenshots); checks.Add("openalex-native-bounded-form-reset-budget-and-unstarted-task");
             report["correctionClaim"] = correction.Id; report["feedbackId"] = feedbackId; report["indexClaims"] = indexClaims; report["publishedWorks"] = publishedWorks; report["claimId"] = draft.Id; report["ok"] = true;
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }

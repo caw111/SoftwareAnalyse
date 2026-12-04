@@ -32,6 +32,7 @@ services:
       CRAWL_WORKER_ENABLED: ${CRAWL_WORKER_ENABLED:-true}
       CRAWL_POLL_MS: ${CRAWL_POLL_MS:-2000}
       CRAWL_CONTACT_EMAIL: ${CRAWL_CONTACT_EMAIL:-}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

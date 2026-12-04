@@ -147,13 +147,14 @@
                     <StackPanel><TextBlock TextWrapping="Wrap" Text="单篇 DOI（填写后不再同时使用 ISSN / 关键词）" Margin="0,0,0,6"/><TextBox x:Name="CrawlDoi" MaxLength="300" ToolTip="例如 10.xxxx/xxxxx"/></StackPanel>
                     <StackPanel Grid.Column="2"><TextBlock TextWrapping="Wrap" Text="期刊 ISSN（可选，至少提供 ISSN 或关键词）" Margin="0,0,0,6"/><TextBox x:Name="CrawlIssn" MaxLength="9" ToolTip="例如 1234-567X"/></StackPanel>
                   </Grid>
-                  <TextBlock TextWrapping="Wrap" Text="检索关键词（可与 ISSN 联合限制范围）" Margin="0,12,0,6"/><TextBox x:Name="CrawlQuery" MaxLength="200"/>
+
                   <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                     <StackPanel><TextBlock TextWrapping="Wrap" Text="来源更新时间 · 开始（UTC 日期）" Margin="0,0,0,6"/><DatePicker x:Name="CrawlFromDate" SelectedDateFormat="Short"/></StackPanel>
                     <StackPanel Grid.Column="2"><TextBlock TextWrapping="Wrap" Text="来源更新时间 · 截止（最多 31 天）" Margin="0,0,0,6"/><DatePicker x:Name="CrawlUntilDate" SelectedDateFormat="Short"/></StackPanel>
                   </Grid>
                   <TextBlock Text="这是来源记录的更新时间窗口；成果发表年份可在高级条件中另行限定。单篇 DOI 不使用窗口推进水位。" Style="{StaticResource Caption}" Margin="0,10,0,0"/>
                 </StackPanel>
+                <StackPanel x:Name="CrawlQueryScope"><TextBlock x:Name="CrawlQueryLabel" TextWrapping="Wrap" Text="检索关键词" Margin="0,12,0,6"/><TextBox x:Name="CrawlQuery" MaxLength="200"/></StackPanel>
                 <StackPanel x:Name="CrawlBatchScope" Visibility="Collapsed" Margin="0,12,0,0">
                   <TextBlock Text="已登记的公告 / 清单批次" Margin="0,0,0,6"/>
                   <ComboBox x:Name="CrawlBatch" SelectedValuePath="Id" SelectionChanged="CrawlBatchChanged"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap"/></DataTemplate></ComboBox.ItemTemplate></ComboBox>
