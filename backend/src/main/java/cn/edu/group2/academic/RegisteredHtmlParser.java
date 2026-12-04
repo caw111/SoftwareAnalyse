@@ -20,18 +20,30 @@ public final class RegisteredHtmlParser {
     public record Result(List<Row> rows,String publicationDate,String pageTitle,String parserVersion) {
         public Result {rows=List.copyOf(rows);}
     }
-    private record Source(String id,String batch,String url,String title,String type,List<String> headers,String dateSelector) {}
-    private static final Map<String,Source> SOURCES=Map.of(
-        "lynu-patents",new Source("lynu-patents","lynu-grants-2025","https://sites.lynu.edu.cn/kycx/info/1221/5141.htm",
-            "2025年获得授权的专利清单","PATENT",List.of("序号","申请号","专利类别","发明名称","申请日","授权公告日","发明人"),"[class*=timestyle]"),
-        "nsfc-projects",new Source("nsfc-projects","nsfc-life-key-2019","https://www.nsfc.gov.cn/p1/2853/3102/72645.html",
-            "2019年生命科学部重点项目资助清单","PROJECT",List.of("序号","科学部编号","项目名称","负责人","依托单位","直接费用（万元）"),".detail-introduce"),
-        "most-awards",new Source("most-awards","most-natural-science-2023","https://www.most.gov.cn/cxfw/kjjlcx/kjjl2023/202406/t20240624_191176.html",
-            "2023年度国家自然科学奖获奖项目目录","AWARD",List.of("序号","编号","项目名称","主要完成人","提名者"),".notes")
-    );
+    private record Source(String id,CrawlSourceCatalog.Batch batch,String title,String type,List<String> headers,String dateSelector) {
+        String url() {return batch.url();}
+    }
+    private static Source source(String id,CrawlSourceCatalog.Batch batch) {
+        return switch(id) {
+            case "lynu-patents" -> new Source(id,batch,"2025年获得授权的专利清单","PATENT",
+                List.of("序号","申请号","专利类别","发明名称","申请日","授权公告日","发明人"),"[class*=timestyle]");
+            case "nsfc-projects" -> new Source(id,batch,"2019年生命科学部重点项目资助清单","PROJECT",
+                List.of("序号","科学部编号","项目名称","负责人","依托单位","直接费用（万元）"),".detail-introduce");
+            case "most-awards" -> new Source(id,batch,batch.year()+"年度国家自然科学奖获奖项目目录","AWARD",
+                List.of("序号","编号","项目名称","主要完成人","提名者"),".notes");
+            default -> throw invalid("未登记的公告解析器");
+        };
+    }
+
+    /** Reads original single-batch parser fixtures and historical documents. */
     public Result parse(String sourceId,String html) {
-        Source source=SOURCES.get(sourceId);
-        if(source==null) throw invalid("未登记的公告解析器");
+        var batches=CrawlSourceCatalog.source(sourceId).batches();
+        if(batches.isEmpty()) throw invalid("未登记的公告解析器");
+        return parse(sourceId,batches.getFirst().id(),html);
+    }
+
+    public Result parse(String sourceId,String batchId,String html) {
+        Source source=source(sourceId,CrawlSourceCatalog.batch(sourceId,batchId));
         if(html==null||html.isBlank()||html.length()>2_500_000) throw invalid("公告正文为空或超出解析上限");
         Document document=Jsoup.parse(html,source.url());
         document.outputSettings().prettyPrint(false);
@@ -62,9 +74,9 @@ public final class RegisteredHtmlParser {
                     if(cells.size()!=source.headers().size()) throw new IllegalArgumentException("COLUMN_COUNT_CHANGED");
                     if(cells.stream().anyMatch(c->span(c,"rowspan")>1||span(c,"colspan")>1)) throw new IllegalArgumentException("UNSUPPORTED_DATA_CELL_SPAN");
                     if(!rawCells.getFirst().matches("[0-9]+")) throw new IllegalArgumentException("INVALID_ROW_NUMBER");
-                    var raw=new LinkedHashMap<String,Object>();raw.put("sourceId",source.id());raw.put("batchId",source.batch());raw.put("cells",rawCells);raw.put("rowHtml",rawHtml);
+                    var raw=new LinkedHashMap<String,Object>();raw.put("sourceId",source.id());raw.put("batchId",source.batch().id());raw.put("cells",rawCells);raw.put("rowHtml",rawHtml);
                     if(rawHtml.length()>64_000) throw new IllegalArgumentException("ROW_TOO_LARGE");
-                    var details=new LinkedHashMap<String,Object>();details.put("parserVersion",VERSION);details.put("batchId",source.batch());
+                    var details=new LinkedHashMap<String,Object>();details.put("parserVersion",VERSION);details.put("batchId",source.batch().id());
                     details.put("sourcePublicationDate",publicationDate);details.put("sourcePublicationDateKind","page_publication_date");
                     ImportService.WorkInput work=switch(source.type()) {
                         case "PATENT"->patent(source,rawCells,raw,details);
@@ -115,7 +127,7 @@ public final class RegisteredHtmlParser {
         if(!identifier.matches("[A-Z]-[0-9]{3}-[0-9]-[0-9]{2}")) throw new IllegalArgumentException("INVALID_AWARD_NUMBER");
         String title=required(cells.get(2),1000,"MISSING_AWARD_TITLE");
         if(grade.isEmpty()) throw new IllegalArgumentException("MISSING_AWARD_LEVEL");
-        details.put("awardName","国家自然科学奖");details.put("awardYear",2023);details.put("awardLevel",grade);
+        details.put("awardName","国家自然科学奖");details.put("awardYear",source.batch().year());details.put("awardLevel",grade);
         details.put("nominator",cells.get(4));details.put("recipientType",organizations?"ORGANIZATION":"PERSON");
         var recipients=new ArrayList<ImportService.Contributor>();var units=new LinkedHashSet<String>();
         var blocks=recipientCell.select("p").stream().filter(p->p.select("p").size()==1).map(RegisteredHtmlParser::text).filter(t->!t.isBlank()).toList();
@@ -135,13 +147,13 @@ public final class RegisteredHtmlParser {
         }
         if(recipients.size()>40||units.size()>20) throw new IllegalArgumentException("TOO_MANY_AWARD_RECIPIENTS");
         details.put("completionUnitsRaw",new ArrayList<>(units));
-        return work(source,title,"2023",identifier,"award_project_number","MOST",recipients,details,raw);
+        return work(source,title,Integer.toString(source.batch().year()),identifier,"award_project_number","MOST",recipients,details,raw);
     }
     private static ImportService.WorkInput work(Source source,String title,String date,String identifier,String identifierType,String authority,
         List<ImportService.Contributor> contributors,Map<String,Object> details,Map<String,Object> raw) {
         // Announcement publication dates are not trustworthy update timestamps. Changed rows need review.
         return new ImportService.WorkInput(source.type(),title,date,null,identifier,identifierType,authority,"","",null,null,"UNKNOWN",false,
-            source.batch()+":"+identifier,source.url(),contributors,List.of(),List.of(),details,raw,null);
+            source.batch().id()+":"+identifier,source.url(),contributors,List.of(),List.of(),details,raw,null);
     }
     static List<ImportService.Contributor> people(String value,String role,List<String> affiliations) {
         var result=new ArrayList<ImportService.Contributor>();

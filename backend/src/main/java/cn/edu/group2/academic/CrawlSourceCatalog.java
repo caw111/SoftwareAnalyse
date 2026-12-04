@@ -24,7 +24,8 @@ final class CrawlSourceCatalog {
         new Source("nsfc-projects","国家自然科学基金委 · 项目清单","NSFC Life Sciences Projects","PROJECT","REGISTERED_BATCH","https://www.nsfc.gov.cn/p1/2853/3102/72645.html",
             List.of(new Batch("nsfc-life-key-2019","2019 年生命科学部重点项目资助清单",2019,"https://www.nsfc.gov.cn/p1/2853/3102/72645.html","text/html"))),
         new Source("most-awards","科技部 · 国家自然科学奖","MOST National Natural Science Awards","AWARD","REGISTERED_BATCH","https://www.most.gov.cn/cxfw/kjjlcx/kjjl2023/202406/t20240624_191176.html",
-            List.of(new Batch("most-natural-science-2023","2023 年度国家自然科学奖获奖项目目录",2023,"https://www.most.gov.cn/cxfw/kjjlcx/kjjl2023/202406/t20240624_191176.html","text/html")))
+            List.of(new Batch("most-natural-science-2023","2023 年度国家自然科学奖获奖项目目录",2023,"https://www.most.gov.cn/cxfw/kjjlcx/kjjl2023/202406/t20240624_191176.html","text/html"),
+                new Batch("most-natural-science-2020","2020 年度国家自然科学奖获奖项目目录",2020,"https://www.most.gov.cn/cxfw/kjjlcx/kjjl2020/202111/t20211103_177784.html","text/html")))
     );
     static Source source(String id) {return SOURCES.stream().filter(s->s.id().equals(id)).findFirst().orElseThrow(()->ApiException.bad("未登记的采集来源"));}
     static Batch batch(String sourceId,String id) {return source(sourceId).batches().stream().filter(b->b.id().equals(id)).findFirst().orElseThrow(()->ApiException.bad("请选择该来源已登记的公告批次"));}
