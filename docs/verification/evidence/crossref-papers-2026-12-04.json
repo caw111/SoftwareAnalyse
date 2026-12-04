@@ -1,0 +1,61 @@
+{
+  "jarSha256": "91a08e1510e5702fdf83547d1777d55c35509f1a7d86ffbbfd5befdf8acb13f7",
+  "tasks": [
+    {
+      "id": "29298123-b05e-4679-aa46-476f20037407",
+      "batchId": null,
+      "state": "SUCCESS",
+      "errorCode": "",
+      "errorMessage": "",
+      "received": 270,
+      "inserted": 270,
+      "unchanged": 0,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 6,
+      "pages": [
+        {
+          "file": "crossref-page-1.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "95b23c964337b1ce3d18b2e4ce1f4eaa84a05a7def03acd8007e233f93562f88",
+          "sourceRows": null
+        },
+        {
+          "file": "crossref-page-2.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "7cac96bd4f96e1abe26e3dccdb9e9c6c76180454bef4bf4c06fb2eb2d1ee4aee",
+          "sourceRows": null
+        },
+        {
+          "file": "crossref-page-3.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "76706a0e62808e6921523741177635fd6739d34f1d406e279a282e5daae055fc",
+          "sourceRows": null
+        },
+        {
+          "file": "crossref-page-4.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "e8b06adfd33e67bcf0955bfb7f9b7f8f50ead0cd4fad1de9440ef8f43f776878",
+          "sourceRows": null
+        },
+        {
+          "file": "crossref-page-5.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "3ac40477a2108229245c83fb6797e83bc56e62e6c16b5280edc4cb541d3ba09c",
+          "sourceRows": null
+        },
+        {
+          "file": "crossref-page-6.json",
+          "sourceByteChecksum": null,
+          "savedSha256": "c603fd4935f315a0b6a9aae312940661bdab1ab1f6cee8b56af184b0ada4de56",
+          "sourceRows": null
+        }
+      ],
+      "published": 270
+    }
+  ],
+  "revision": 6,
+  "published": 270,
+  "statisticsTotal": 270
+}
