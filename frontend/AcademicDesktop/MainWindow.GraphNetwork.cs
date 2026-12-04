@@ -29,7 +29,7 @@ public partial class MainWindow
     private readonly Ellipse graphSelection = new() { Width = 24, Height = 24, Stroke = Brushes.DarkOrange, StrokeThickness = 2, Fill = Brushes.Transparent, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly ListBox graphNodeList = new();
     private readonly ListBox graphEdgeList = new();
-    private readonly TextBox graphNodeSearch = new() { MaxLength = 100 };
+    private readonly TextBox graphNodeSearch = new() { MaxLength = 100, MinHeight = 28, Padding = new Thickness(8, 4, 8, 4) };
     private readonly TextBlock graphSelectionText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock graphFilterText = new() { TextWrapping = TextWrapping.Wrap };
     private GraphEdge? graphSelectedEdge;
@@ -100,6 +100,7 @@ public partial class MainWindow
         search.Children.Add(graphNodeSearch); DockPanel.SetDock(search, Dock.Top); people.Children.Add(search);
         var nodeActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         var start = GraphButton("设为起点", "Graph-set-start"); var end = GraphButton("设为终点", "Graph-set-end"); nodeActions.Children.Add(start); nodeActions.Children.Add(end);
+        foreach (var action in new[] { start, end }) { action.Padding = new Thickness(8, 4, 8, 4); action.MinHeight = 28; }
         DockPanel.SetDock(nodeActions, Dock.Bottom); people.Children.Add(nodeActions);
         AutomationProperties.SetAutomationId(graphNodeList, "Graph-nodes"); AutomationProperties.SetName(graphNodeList, "完整图节点，方向键选择人物");
         people.Children.Add(graphNodeList); tabs.Items.Add(new TabItem { Header = "人物", Content = people });
