@@ -49,7 +49,7 @@ public partial class MainWindow
     }
     private Button GraphButton(string label, string id)
     {
-        var button = SecondaryButton(label); button.Margin = new Thickness(0, 0, 8, 6);
+        var button = SecondaryButton(label); button.Margin = new Thickness(0, 0, 8, 6); button.Padding = new Thickness(8, 4, 8, 4); button.MinHeight = 28;
         AutomationProperties.SetAutomationId(button, id); AutomationProperties.SetName(button, label); return button;
     }
     private void EnsureGraphUi()
@@ -98,10 +98,8 @@ public partial class MainWindow
         var search = new StackPanel(); search.Children.Add(Text("姓名或独立ID（在完整节点中查找）", 12));
         AutomationProperties.SetAutomationId(graphNodeSearch, "Graph-node-search"); AutomationProperties.SetName(graphNodeSearch, "图中人物姓名或独立ID");
         search.Children.Add(graphNodeSearch); DockPanel.SetDock(search, Dock.Top); people.Children.Add(search);
-        var nodeActions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        var start = GraphButton("设为起点", "Graph-set-start"); var end = GraphButton("设为终点", "Graph-set-end"); nodeActions.Children.Add(start); nodeActions.Children.Add(end);
-        foreach (var action in new[] { start, end }) { action.Padding = new Thickness(8, 4, 8, 4); action.MinHeight = 28; }
-        DockPanel.SetDock(nodeActions, Dock.Bottom); people.Children.Add(nodeActions);
+        var start = GraphButton("设为起点", "Graph-set-start"); var end = GraphButton("设为终点", "Graph-set-end");
+        toolbar.Children.Add(start); toolbar.Children.Add(end);
         AutomationProperties.SetAutomationId(graphNodeList, "Graph-nodes"); AutomationProperties.SetName(graphNodeList, "完整图节点，方向键选择人物");
         people.Children.Add(graphNodeList); tabs.Items.Add(new TabItem { Header = "人物", Content = people });
         graphNodeSearch.TextChanged += (_, _) => FilterGraphNodes();
