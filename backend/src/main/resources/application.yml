@@ -8,6 +8,12 @@ server:
 spring:
   application:
     name: academic-platform
+  web:
+    resources:
+      cache:
+        use-last-modified: false
+        cachecontrol:
+          no-store: true
   threads:
     virtual:
       enabled: true

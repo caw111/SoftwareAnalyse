@@ -18,7 +18,9 @@ services:
     mem_limit: 768m
     cpus: 1.0
   api:
-    build: ../backend
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
     image: academic-platform-api:0.4.0
     environment:
       APP_DEMO: "false"

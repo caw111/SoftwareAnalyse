@@ -1,0 +1,169 @@
+.account-page [hidden] { display: none !important; }
+.account-page { margin: 0; background: var(--paper, #f8f6ef); color: var(--ink, #20221f); }
+.account-header, .account-main {
+  width: min(1120px, calc(100% - 64px));
+  margin-inline: auto;
+}
+.account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 78px;
+  border-bottom: 1px solid var(--line, #d9d5cb);
+}
+.account-header .brand {
+  color: var(--ink, #20221f);
+  font-family: Georgia, "Songti SC", SimSun, serif;
+  font-weight: 700;
+  text-decoration: none;
+}
+.public-link {
+  flex: none;
+  color: var(--accent, #752d36);
+  font-size: .9rem;
+  text-underline-offset: .3em;
+}
+.account-main { padding-block: clamp(32px, 7vh, 80px) 72px; }
+.account-page h1, .account-page h2, .account-page h3 {
+  color: var(--ink, #20221f);
+  font-family: Georgia, "Songti SC", SimSun, serif;
+  overflow-wrap: anywhere;
+}
+.account-page h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.18; }
+.account-page h2 { margin-block: 0 .55em; font-size: clamp(1.35rem, 3vw, 1.75rem); }
+.account-page h3 { margin-block: 1.2em .6em; font-size: 1.14rem; }
+.auth-card {
+  max-width: 480px;
+  margin-inline: auto;
+  padding: clamp(24px, 5vw, 46px);
+  background: #fffcf6;
+  border: 1px solid var(--line, #d9d5cb);
+  border-top: 3px solid var(--accent, #752d36);
+}
+.auth-card > p:first-of-type, .workspace-user, .form-field small, .field small {
+  color: var(--muted, #66675e);
+}
+.auth-card > p:first-of-type { margin: .75rem 0 1.6rem; }
+.auth-switch, .claim-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  border-bottom: 1px solid var(--line, #d9d5cb);
+}
+.auth-switch { margin-bottom: 1.4rem; }
+.auth-switch a, .claim-tabs button {
+  padding: .55rem .9rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted, #66675e);
+  text-decoration: none;
+}
+.auth-switch a[aria-current], .claim-tabs [aria-current="page"],
+.claim-tabs [aria-selected="true"], .claim-tabs [aria-pressed="true"], .claim-tabs .active {
+  border-bottom-color: var(--accent, #752d36);
+  color: var(--accent, #752d36);
+  font-weight: 700;
+}
+.auth-form, .desk-form { display: grid; gap: 1rem; }
+.form-field, .field {
+  display: grid;
+  align-content: start;
+  gap: .4rem;
+  min-width: 0;
+  color: var(--ink, #20221f);
+  font-size: .91rem;
+  font-weight: 600;
+}
+.account-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .6rem .75rem;
+  border: 1px solid #b9b5ab;
+  border-radius: 3px;
+  background: #fffefb;
+  color: var(--ink, #20221f);
+  font: inherit;
+  font-weight: 400;
+}
+.account-page textarea { min-height: 104px; resize: vertical; }
+.form-field small, .field small { font-weight: 400; line-height: 1.55; }
+.account-page :focus-visible { outline: 2px solid var(--accent, #752d36); outline-offset: 3px; }
+.auth-form > .primary-button { min-height: 44px; margin-top: .25rem; }
+.form-message, .notice { color: var(--accent, #752d36); overflow-wrap: anywhere; }
+.form-message { margin: .9rem 0 0; }
+.form-message:empty { margin: 0; }
+.workspace-shell { min-width: 0; }
+.workspace-heading, .desk-toolbar, .desk-heading, .action-bar, .desk-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+}
+.workspace-heading, .desk-heading, .desk-toolbar { justify-content: space-between; }
+.workspace-heading { margin-bottom: 1.8rem; }
+.workspace-user { margin: .65rem 0 0; overflow-wrap: anywhere; }
+.desk-toolbar, .desk-heading, .claim-tabs { margin-bottom: 1rem; }
+.desk-toolbar > *, .desk-heading > *, .workspace-heading > * { min-width: 0; }
+.desk-toolbar select, .action-bar select { width: auto; }
+.desk-panel {
+  margin-block: 1rem;
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid var(--line, #d9d5cb);
+  background: #fffcf6;
+}
+.claim-list { display: grid; margin: 0; padding: 0; }
+.claim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1rem;
+  width: 100%;
+  padding: 1rem .25rem;
+  border: 0;
+  border-bottom: 1px solid var(--line, #d9d5cb);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.claim-row:hover { background: #f6f1e8; }
+.claim-row-main { display: grid; gap: .25rem; flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.claim-row-main small { color: var(--muted, #66675e); }
+.state-tag {
+  display: inline-block;
+  width: fit-content;
+  padding: .2rem .55rem;
+  border-radius: 3px;
+  background: #ece8de;
+  color: #4d4b44;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.state-tag:is([data-state="APPROVED"], [data-state="COMPLETED"]) { background: #e0eae1; color: #34583e; }
+.state-tag:is([data-state="PENDING_REVIEW"], [data-state="PENDING_VERIFICATION"], [data-state="UNDER_REVIEW"]) { background: #e8ecf2; color: #365573; }
+.state-tag:is([data-state="REJECTED"], [data-state="NEED_MORE_INFO"]) { background: #f4e4df; color: #7e3934; }
+.action-bar, .desk-pagination { margin-block: 1rem; }
+.desk-pagination { justify-content: center; }
+.form-grid, .detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 1.2rem; }
+.form-grid > :is(div, section, fieldset, p, h3), .form-grid :is(.form-field, .field):has(textarea) { grid-column: 1 / -1; }
+.form-grid > :is(div, section) > .form-field { margin-block: .75rem; }
+.detail-facts dt { color: var(--muted, #66675e); }
+.detail-facts dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.claim-history { padding-inline-start: 1.4rem; }
+.claim-history li { margin-block: .6rem; overflow-wrap: anywhere; }
+.material-data { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.claim-form > .primary-button, .desk-form > button { justify-self: start; }
+@media (max-width: 640px) {
+  .account-header, .account-main { width: calc(100% - 32px); }
+  .account-header { min-height: 60px; gap: 12px; }
+  .account-header .brand { font-size: 1rem; }
+  .public-link { font-size: .82rem; }
+  .form-grid, .detail-facts { grid-template-columns: minmax(0, 1fr); }
+  .workspace-heading, .desk-toolbar, .desk-heading { align-items: flex-start; }
+}

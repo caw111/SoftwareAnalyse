@@ -1,0 +1,17 @@
+**
+!backend/
+!backend/gradle/
+!backend/gradle/**
+!backend/gradlew
+!backend/settings.gradle
+!backend/build.gradle
+!backend/gradle.properties
+!backend/src/
+!backend/src/**
+!frontend/
+!frontend/web/
+!frontend/web/*.html
+!frontend/web/*.css
+!frontend/web/*.js
+!frontend/web/assets/
+!frontend/web/assets/**
