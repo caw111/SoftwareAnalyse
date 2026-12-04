@@ -95,14 +95,21 @@ public partial class MainWindow
             await CaptureForm("core-openalex-return-crossref-top", false); await CaptureForm("core-openalex-return-crossref-bottom", true);
             CrawlDoi.Text = "10.5555/stale-before-batch-" + suffix; CrawlIssn.Text = "1234-567X"; CrawlQuery.Text = "公告切换前旧关键词";
             CrawlPublicationFrom.Text = "2017"; CrawlPublicationTo.Text = "2019"; CrawlMode.SelectedIndex = 1;
-            var batchSource = CrawlSource.Items.OfType<CrawlSourceVm>().FirstOrDefault(item => item.Available && item.IsBatch && item.Data.Flag("enabled") && item.Batches.Count > 0)
-                ?? throw new InvalidOperationException("原生切换验收没有可用的登记公告来源。");
-            await SelectSource(batchSource.Id); AssertResetText();
+            await SelectSource("most-awards"); AssertResetText();
             AssertSmoke(CrawlBatchScope.Visibility == Visibility.Visible && CrawlBatch.SelectedItem is CrawlBatchVm && CrawlCrossrefScope.Visibility == Visibility.Collapsed
                 && CrawlQueryScope.Visibility == Visibility.Collapsed && CrawlPublicationRange.Visibility == Visibility.Collapsed && !CrawlMode.IsEnabled && !CrawlIncrementalMode.IsEnabled
                 && !CrawlScheduleEnabled.IsEnabled && CrawlScheduleEnabled.IsChecked == false && CrawlScheduleFields.Visibility == Visibility.Collapsed,
                 "公告切换没有隐藏API关键词/出版年，或错误保留增量/计划能力。");
+            AssertSmoke((CrawlBatch.SelectedItem as CrawlBatchVm)?.Id == "most-natural-science-2023", "已有的 2023 年度默认批次发生变化。");
+            const string olderBatch = "most-natural-science-2020";
+            CrawlBatch.SelectedItem = CrawlBatch.Items.OfType<CrawlBatchVm>().Single(batch => batch.Id == olderBatch);
+            await FlushWorkspaceLayout();
             await CaptureForm("core-openalex-return-batch-top", false); await CaptureForm("core-openalex-return-batch-bottom", true);
+            await CoreClick(CrawlCreateButton);
+            var awardTask = await reviewer.Get("api/admin/crawl/tasks/" + crawlSelectedDetail!.Text("id"));
+            AssertSmoke(awardTask.Text("batchId") == olderBatch && awardTask.Text("sourceId") == "most-awards"
+                && awardTask.Text("state") == "PENDING" && !awardTask.Flag("runnable") && awardTask.Number("committedPages") == 0,
+                "选择 2020 年度后未保存相应批次，或任务被意外启动。");
             AssertUnstarted(await reviewer.Get("api/admin/crawl/tasks/" + createdId));
         }
         finally

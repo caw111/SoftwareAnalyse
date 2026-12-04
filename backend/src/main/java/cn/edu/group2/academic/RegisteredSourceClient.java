@@ -29,13 +29,13 @@ class RegisteredSourceClient {
                     throw new CrawlFailure("INVALID_RESPONSE","登记附件没有返回 PDF，可能是网页外壳或文件已变更",false);
             } else if(!type.contains("text/html")&&!type.contains("application/xhtml+xml")) throw new CrawlFailure("NON_HTML","登记清单未返回 HTML，不能当作空清单",false);
             String raw=pdf?Base64.getEncoder().encodeToString(response.body()):decodeHtml(response);
-            parsed=parse(lease.sourceId(),raw,pdf);
+            parsed=parse(lease.sourceId(),batch.id(),raw,pdf);
             document=new CrawlDocument(batch.url(),raw,batch.contentType(),pdf?"base64":"utf-8",checksum(response.body()),response.status(),response.header("ETag"),response.header("Last-Modified"),parsed.rows().size(),parsed.parserVersion(),Db.now());
         } else {
             document=new CrawlDocument(CrawlStore.str(saved,"requestUrl"),CrawlStore.str(saved,"rawBody"),CrawlStore.str(saved,"contentType"),CrawlStore.str(saved,"bodyEncoding"),CrawlStore.str(saved,"byteChecksum"),
                 (int)CrawlStore.num(saved,"httpStatus"),CrawlStore.str(saved,"etag"),CrawlStore.str(saved,"lastModified"),(int)CrawlStore.num(saved,"recordCount"),CrawlStore.str(saved,"parserVersion"),CrawlStore.num(saved,"fetchedAt"));
             if(!batch.url().equals(document.url())) throw new CrawlFailure("DOCUMENT_CHANGED","已登记公告地址发生变化；保留原任务并创建新任务",false);
-            parsed=parse(lease.sourceId(),document.raw(),document.bodyEncoding().equals("base64"));
+            parsed=parse(lease.sourceId(),batch.id(),document.raw(),document.bodyEncoding().equals("base64"));
             if(parsed.rows().size()!=document.recordCount()||!parsed.parserVersion().equals(document.parserVersion())) throw new CrawlFailure("DOCUMENT_CHANGED","解析规则改变了冻结快照的行数，请使用新任务复采",false);
         }
         store.assertActive(lease);
@@ -56,8 +56,8 @@ class RegisteredSourceClient {
         }
         return new CrawlPage(document.url(),document.raw(),document.status(),document.etag(),document.lastModified(),end-offset,works,exclusions,Integer.toString(end),end==parsed.rows().size(),document);
     }
-    private RegisteredHtmlParser.Result parse(String sourceId,String raw,boolean pdf) {
-        return pdf?new CnipaPatentParser().parse(Base64.getDecoder().decode(raw)):new RegisteredHtmlParser().parse(sourceId,raw);
+    private RegisteredHtmlParser.Result parse(String sourceId,String batchId,String raw,boolean pdf) {
+        return pdf?new CnipaPatentParser().parse(Base64.getDecoder().decode(raw)):new RegisteredHtmlParser().parse(sourceId,batchId,raw);
     }
     static String checksum(byte[] bytes) {
         try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));} catch(NoSuchAlgorithmException e) {throw new IllegalStateException(e);}
