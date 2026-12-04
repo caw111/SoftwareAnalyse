@@ -22,6 +22,10 @@ class SearchStatisticsTest {
    List.of(new ImportService.Contributor("S1","Alice","AUTHOR",orgs.isEmpty()?null:orgs.getFirst())),orgs,List.of(field),Map.of());
  }
  long publish(ImportService.WorkInput... values) {return n(imports.ingest(new ImportService.Batch(unique(),"RankFixture",List.of(values)),admin),"revision");}
+ ImportService.WorkInput timedPaper(String key,String title,String field,long time) {
+  var p=paper(key,title,"","2024",null,List.of(),field);
+  return new ImportService.WorkInput(p.type(),p.title(),p.date(),p.doi(),p.identifier(),p.identifierType(),p.authority(),p.abstractText(),p.venue(),p.citationCount(),p.citationSource(),p.oaStatus(),p.simulated(),p.sourceKey(),p.sourceUrl(),p.contributors(),p.institutionIds(),p.fields(),p.details(),null,time);
+ }
  CatalogService.Query q(String text,String field,String sort,int page,int size,long revision) {return catalog.query(text,"","","",field,null,null,"demo",sort,page,size,revision);}
  @Test void titleBoostAndStablePaginationAreComputedBeforeSlicing() {
   String field=unique(),a=unique(),b=unique();
@@ -63,6 +67,9 @@ class SearchStatisticsTest {
   String field=unique();long revision=publish(paper(unique(),"equalquasar","","2020",null,List.of(),field),paper(unique(),"equalquasar","","2020",null,List.of(),field));
   var data=rows(catalog.search(q("equalquasar",field,"relevance",0,20,revision)).get("items"));
   var ids=data.stream().map(i->i.get("id").toString()).toList();assertEquals(ids.stream().sorted().toList(),ids);
+  String tag="mixed"+unique().replace("-","");long mixed=publish(paper(unique(),"同分检索 "+tag,"","2020",null,List.of(),field),paper(unique(),"同分检索 "+tag,"","2020",null,List.of(),field));
+  var bilingual=rows(catalog.search(q("同分检索 "+tag,field,"relevance",0,20,mixed)).get("items"));var bilingualIds=bilingual.stream().map(i->i.get("id").toString()).toList();assertEquals(bilingualIds.stream().sorted().toList(),bilingualIds);
+  assertEquals(((Number)bilingual.getFirst().get("relevanceScore")).doubleValue(),((Number)bilingual.getLast().get("relevanceScore")).doubleValue(),1e-12);
   var empty=catalog.stats(q("impossiblemissingterm",field,"relevance",0,20,revision));assertEquals(0L,empty.get("hotspotDenominator"));assertTrue(rows(empty.get("hotspots")).isEmpty());
  }
  @Test void configuredPageSizesKeepOneCatalogReleaseAndNeverOverlap() {
@@ -83,5 +90,30 @@ class SearchStatisticsTest {
   long latest=db.count("SELECT revision FROM catalog_release WHERE id=1");assertNotEquals(baseline.getFirst(),rows(catalog.search(q("",field,"title",0,10,latest)).get("items")).getFirst().get("id"));
   assertEquals(400,assertThrows(ApiException.class,()->q("",field,"title",0,101,revision)).status);
   assertEquals(400,assertThrows(ApiException.class,()->q("",field,"title",101,100,revision)).status);
+ }
+ @Test void scoresUseTheCompleteVersionedCorpusAndStayIdenticalAcrossPagesAndFilters() {
+  String field=unique(),outside=unique(),a=unique(),b=unique(),first="amber"+unique().replace("-",""),second="violet"+unique().replace("-","");
+  long revision=publish(paper(a,first+" "+second,"neutral","2020",null,List.of(),field),paper(b,first,second+" "+second,"2025",null,List.of(),field),paper(unique(),first+" "+second,"outside selected field","2024",null,List.of(),outside));
+  String query=first+" "+second;
+  var docs=db.rows("SELECT d.work_id,d.revision,d.token_count FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=TRUE AND v.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)",revision,revision,revision);
+  var lengths=new HashMap<String,Double>();for(var doc:docs)lengths.put(doc.get("workId")+"/"+doc.get("revision"),((Number)doc.get("tokenCount")).doubleValue());
+  assertTrue(lengths.values().stream().allMatch(length->length>=1));double average=lengths.values().stream().mapToDouble(Double::doubleValue).average().orElse(1);var postings=db.rows("SELECT work_id,revision,term,weighted_tf FROM search_term WHERE term IN (?,?)",first,second).stream().filter(row->lengths.containsKey(row.get("workId")+"/"+row.get("revision"))).toList();
+  var df=new HashMap<String,Long>();for(String term:List.of(first,second))df.put(term,postings.stream().filter(row->row.get("term").equals(term)).count());
+  var all=rows(catalog.search(q(query,"","relevance",0,20,revision)).get("items"));
+  for(int page=0;page<2;page++) {
+   var item=rows(catalog.search(q(query,field,"relevance",page,1,revision)).get("items")).getFirst();double expected=0;String key=item.get("id")+"/"+item.get("contentRevision");
+   for(var posting:postings)if(key.equals(posting.get("workId")+"/"+posting.get("revision"))) {double frequency=df.get(posting.get("term")),tf=((Number)posting.get("weightedTf")).doubleValue();expected+=Math.log(1+(lengths.size()-frequency+.5)/(frequency+.5))*(tf*2.2)/(tf+1.2*(.25+.75*lengths.get(key)/average));}
+   assertEquals(expected,((Number)item.get("relevanceScore")).doubleValue(),1e-9);
+   assertEquals(((Number)all.stream().filter(row->row.get("id").equals(item.get("id"))).findFirst().orElseThrow().get("relevanceScore")).doubleValue(),((Number)item.get("relevanceScore")).doubleValue(),1e-9);
+  }
+ }
+ @Test void identifierAliasCanMatchWithoutAllTokensAndHistoricalTermsNeverCombineAcrossRevisions() {
+  String field=unique(),target=unique(),alias="10.77777/alias"+unique().replace("-",""),query="https://doi.org/"+alias;
+  long revision=publish(paper(target,"Exact alias target","neutral","2020",null,List.of(),field),paper(unique(),"Other text candidate",(query+" ").repeat(8),"2026",null,List.of(),field));
+  String id=db.one("SELECT id FROM work WHERE doi=?","10.77777/"+target).get("id").toString();db.update("INSERT INTO work_identifier_alias(identifier_value,work_id,revision) VALUES(?,?,?)",alias,id,revision);
+  var results=rows(catalog.search(q(query,field,"relevance",0,20,revision)).get("items"));assertEquals(2,results.size());assertEquals(id,results.getFirst().get("id"));assertEquals(1L,n(results.getFirst(),"exactMatch"));assertEquals(0,((Number)results.getFirst().get("relevanceScore")).doubleValue());
+  String key=unique(),alpha="alpha"+unique().replace("-",""),beta="beta"+unique().replace("-","");
+  long old=publish(timedPaper(key,alpha,field,1000));long current=publish(timedPaper(key,beta,field,2000));assertTrue(current>old);
+  assertEquals(1L,catalog.search(q(alpha,field,"relevance",0,20,old)).get("total"));assertEquals(1L,catalog.search(q(beta,field,"relevance",0,20,current)).get("total"));assertEquals(0L,catalog.search(q(alpha+" "+beta,field,"relevance",0,20,current)).get("total"));
  }
 }

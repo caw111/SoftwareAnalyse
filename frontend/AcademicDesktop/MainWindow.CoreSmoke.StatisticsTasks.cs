@@ -29,7 +29,13 @@ public partial class MainWindow
                     foreach (var child in Application.Current.Windows.OfType<Window>().Where(window => window != this && window.IsVisible).Reverse().ToList()) child.Close();
                     if (!Application.Current.Windows.OfType<Window>().Any(window => window != this && window.IsVisible)) timer.Stop(); return;
                 }
-                if (DateTime.UtcNow > deadline) throw new TimeoutException("统计任务原生验收超时，阶段 " + stage);
+                if (DateTime.UtcNow > deadline)
+                {
+                    var windows = Application.Current.Windows.OfType<Window>().Where(window => window.IsVisible)
+                        .Select(window => $"{window.Title} [owner={window.Owner?.Title}, active={window.IsActive}, " +
+                            $"enabled={(window.Content as UIElement)?.IsEnabled}, local={(window.Content as UIElement)?.ReadLocalValue(IsEnabledProperty)}]");
+                    throw new TimeoutException($"统计任务原生验收超时，阶段 {stage}。当前窗口 {string.Join("、", windows)}");
+                }
                 var viewer = CoreStatisticsWindow("统计更新任务"); if (viewer == null) return;
                 visited = true; viewer.UpdateLayout(); stage = step(viewer, stage); if (stage >= 100) timer.Stop();
             }
@@ -94,8 +100,19 @@ public partial class MainWindow
                     var rows = CoreStatisticsControl<DataGrid>(works, "StatisticsSnapshotWorkRows"); AssertSmoke(rows.Items.Count == 2 && rows.Items.OfType<WorkVm>().All(item => item.Title.StartsWith(scope, StringComparison.Ordinal)), "统计明细没有使用相同筛选条件。");
                     CoreStatisticsCapture(works, "core-statistics-versioned-works", output, screenshots); CoreStatisticsQueue(works, "StatisticsWorksOpen"); return 5;
                 }
-                if (stage == 5 && paper != null) { AssertSmoke(CoreControls<TextBlock>(paper).Any(text => text.Text.StartsWith(scope, StringComparison.Ordinal)), "统计明细没有打开相同范围成果。"); CoreControls<Button>(paper).Single(button => Equals(button.Content, "返回")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); return 6; }
-                if (stage == 6 && paper == null && works != null && ((Grid)works.Content).IsEnabled) { AssertSmoke(CoreStatisticsControl<DataGrid>(works, "StatisticsSnapshotWorkRows").Items.Count == 2, "论文返回丢失统计明细。"); CoreStatisticsQueue(works, "StatisticsWorksBack"); return 7; }
+                if (stage == 5 && paper != null)
+                {
+                    AssertSmoke(CoreControls<TextBlock>(paper).Any(text => text.Text.StartsWith(scope, StringComparison.Ordinal)), "统计明细没有打开相同范围成果。");
+                    var back = CoreControls<Button>(paper).Single(button => Equals(button.Content, "返回"));
+                    paper.Dispatcher.BeginInvoke(new Action(() => back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+                    return 6;
+                }
+                if (stage == 6 && paper == null && works != null && CoreStatisticsControl<Button>(works, "StatisticsWorksBack").IsEnabled)
+                {
+                    var rows = CoreStatisticsControl<DataGrid>(works, "StatisticsSnapshotWorkRows");
+                    AssertSmoke(rows.Items.Count == 2 && rows.SelectedItem is WorkVm, "论文返回丢失统计明细或原选中项。");
+                    CoreStatisticsQueue(works, "StatisticsWorksBack"); return 7;
+                }
                 if (stage == 7 && works == null && snapshot != null) { CoreStatisticsQueue(snapshot, "StatisticsSnapshotBack"); return 8; }
                 if (stage == 8 && snapshot == null && root.IsEnabled)
                 {

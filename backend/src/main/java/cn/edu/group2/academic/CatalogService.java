@@ -55,9 +55,9 @@ public class CatalogService {
             sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) OR (");args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
             var terms=SearchTerms.query(q.q());
             if(terms.isEmpty()) sql.append("1=0");
-            for(int i=0;i<terms.size();i++) {
-                if(i>0) sql.append(" AND ");
-                sql.append("EXISTS(SELECT 1 FROM search_term st WHERE st.work_id=w.id AND st.revision=w.revision AND st.term=?)");args.add(terms.get(i));
+            else {
+                sql.append("(w.id,w.revision) IN (SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (").append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?)");
+                args.addAll(terms);args.add(terms.size());
             }
             sql.append("))");
         }
@@ -108,15 +108,15 @@ public class CatalogService {
     }
     Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f));}
     private Map<String,Object> searchCatalog(Query q,Filter f) {
-        long total=db.count("SELECT COUNT(*) FROM work_revision w WHERE "+f.sql(),f.args().toArray());
+        var facets=db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
+        long total=facets.stream().mapToLong(row->((Number)row.get("count")).longValue()).sum();
         var terms=SearchTerms.query(q.q());
         boolean ranked=!terms.isEmpty();
-        String prefix="",join="",score="0.0",exact="0";
+        String score="0.0",exact="0";
         var args=new ArrayList<Object>();
-        if(ranked) {
+        if(ranked&&total>0) {
             var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms);
-            prefix=ranking.sql();args.addAll(ranking.args());
-            join=" LEFT JOIN relevance r ON r.work_id=w.id AND r.revision=w.revision ";score="COALESCE(r.score,0.0)";
+            score="COALESCE(("+ranking.sql()+"),0.0)";args.addAll(ranking.args());
         }
         if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));args.add(q.revision());args.add(exactKey(q.q()));}
         String order=switch(q.sort()) {
@@ -127,7 +127,7 @@ public class CatalogService {
             default -> ranked?"exact_match DESC,relevance_score DESC,w.year DESC NULLS LAST,w.id":"w.created_at DESC,w.id";
         };
         args.addAll(f.args());args.add(q.size());args.add((long)q.page()*q.size());
-        var rows=db.rows(prefix+"SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w "+join+" WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
+        var rows=total==0?new ArrayList<Map<String,Object>>():db.rows("SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
         for(var row:rows) {String abstractText=Objects.toString(row.remove("abstractText"),"");row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));}
         if(!rows.isEmpty()) {
             var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
@@ -139,7 +139,7 @@ public class CatalogService {
         var result=new LinkedHashMap<String,Object>();
         result.put("items",rows);result.put("total",total);result.put("page",q.page());result.put("size",q.size());result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("filters",q);
         result.put("effectiveFilters",q.criteria());
-        result.put("facets",db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray()));
+        result.put("facets",facets);
         result.put("ranking",Map.of("algorithm",SearchIndexService.RULE_VERSION,"tokenizer",SearchTerms.VERSION,"k1",1.2,"b",0.75,"weightsStatus","baseline-needs-server-evaluation","exactIdentifierFirst",true));
         result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()?"最新收录：原始created_at降序，修订不改变收录时间；并列按独立ID":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
         result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));

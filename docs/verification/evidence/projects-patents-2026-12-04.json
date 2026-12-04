@@ -1,0 +1,44 @@
+{
+  "jarSha256": "91a08e1510e5702fdf83547d1777d55c35509f1a7d86ffbbfd5befdf8acb13f7",
+  "tasks": [
+    {
+      "id": "a9a3b325-84fe-49ec-ab47-c83452e868a7",
+      "batchId": "nsfc-life-key-2019",
+      "state": "SUCCESS",
+      "errorCode": "",
+      "errorMessage": "",
+      "received": 115,
+      "inserted": 115,
+      "unchanged": 0,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 6,
+      "sourceByteChecksum": "fc657b7eb9df2e9a6dc3c98f7ba8ecff06742df935d2d29d5c2928d4a95de337",
+      "savedSha256": "fc657b7eb9df2e9a6dc3c98f7ba8ecff06742df935d2d29d5c2928d4a95de337",
+      "sourceRows": 115,
+      "published": 115
+    },
+    {
+      "id": "e6a6adfa-eb0d-47c1-83d9-5342f4c7d713",
+      "batchId": "cnipa-25-gold-2025",
+      "state": "SUCCESS",
+      "errorCode": "",
+      "errorMessage": "",
+      "received": 30,
+      "inserted": 30,
+      "unchanged": 0,
+      "updated": 0,
+      "excluded": 0,
+      "conflicts": 0,
+      "committedPages": 2,
+      "sourceByteChecksum": "465df4b59b7cd19a9938de94679dd0ef8364a67c650d470ee985d4ca7db3ff74",
+      "savedSha256": "465df4b59b7cd19a9938de94679dd0ef8364a67c650d470ee985d4ca7db3ff74",
+      "sourceRows": 30,
+      "published": 30
+    }
+  ],
+  "revision": 8,
+  "published": 145,
+  "statisticsTotal": 145
+}

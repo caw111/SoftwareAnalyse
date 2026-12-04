@@ -59,25 +59,32 @@ public class SearchIndexService implements ApplicationRunner {
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
+        String visible="v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)";
+        var scope=List.<Object>of(revision,revision,simulated,revision);
+        var population=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE "+visible,scope.toArray());
+        var frequencyArgs=new ArrayList<Object>(terms);frequencyArgs.addAll(scope);
+        var frequency=new HashMap<String,Long>();
+        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM work_revision v WHERE v.id=t.work_id AND v.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
+            frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
+        }
+        // Compute full-corpus statistics once; H2 otherwise re-expands the grouped CTE per result row.
+        double n=((Number)population.get("n")).doubleValue();var cases=new ArrayList<String>();var args=new ArrayList<Object>();
+        for(String term:terms) {
+            double df=frequency.getOrDefault(term,0L);
+            cases.add("WHEN ? THEN CAST(? AS DOUBLE PRECISION)");
+            args.add(term);
+            args.add(Math.log(1.0+(n-df+0.5)/(df+0.5)));
+        }
         String sql="""
-            WITH corpus AS (
-              SELECT d.work_id,d.revision,d.token_count FROM search_document d
-              JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision
-              WHERE v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED'
-                AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)
-            ), population AS (SELECT COUNT(*) AS n,COALESCE(AVG(token_count),1) AS avgdl FROM corpus),
-            frequency AS (
-              SELECT t.term,COUNT(*) AS df FROM search_term t JOIN corpus c ON c.work_id=t.work_id AND c.revision=t.revision
-              WHERE t.term IN (%s) GROUP BY t.term
-            ), relevance AS (
-              SELECT t.work_id,t.revision,SUM(LN(1.0+(p.n-f.df+0.5)/(f.df+0.5)) *
-                (t.weighted_tf*2.2)/(t.weighted_tf+1.2*(0.25+0.75*d.token_count/p.avgdl))) AS score
-              FROM search_term t JOIN corpus d ON d.work_id=t.work_id AND d.revision=t.revision
-              JOIN frequency f ON f.term=t.term CROSS JOIN population p
-              GROUP BY t.work_id,t.revision HAVING COUNT(*)=?
-            )
-            """.formatted(marks);
-        var args=new ArrayList<Object>(List.of(revision,revision,simulated,revision));args.addAll(terms);args.add(terms.size());
+            SELECT SUM((CASE t.term %s END)*(t.weighted_tf*2.2)
+                /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST(? AS DOUBLE PRECISION))))
+            FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+            WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN (%s)
+            HAVING COUNT(*)=?
+            """.formatted(String.join(" ",cases),marks);
+        args.add(((Number)population.get("avgLength")).doubleValue());
+        args.addAll(terms);
+        args.add(terms.size());
         return new Ranking(sql,args);
     }
 }
