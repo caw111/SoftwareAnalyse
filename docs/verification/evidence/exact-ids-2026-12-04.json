@@ -1,0 +1,244 @@
+{
+  "captureName": "after-fix-35bd0e2eb12c",
+  "kind": "mechanical ID comparison, separate from human cleaning/relevance",
+  "all": {
+    "denominatorAllFrozenExistingTargets": 12,
+    "http200Denominator": 12,
+    "non200Count": 0,
+    "hitAt1Numerator": 12,
+    "hitAt1IncludingErrors": 1.0,
+    "hitAt1ConditionalOn200": 1.0
+  },
+  "byScope": {
+    "simulation": {
+      "denominatorAllFrozenExistingTargets": 4,
+      "http200Denominator": 4,
+      "non200Count": 0,
+      "hitAt1Numerator": 4,
+      "hitAt1IncludingErrors": 1.0,
+      "hitAt1ConditionalOn200": 1.0
+    },
+    "MOST": {
+      "denominatorAllFrozenExistingTargets": 4,
+      "http200Denominator": 4,
+      "non200Count": 0,
+      "hitAt1Numerator": 4,
+      "hitAt1IncludingErrors": 1.0,
+      "hitAt1ConditionalOn200": 1.0
+    },
+    "OpenAlex": {
+      "denominatorAllFrozenExistingTargets": 4,
+      "http200Denominator": 4,
+      "non200Count": 0,
+      "hitAt1Numerator": 4,
+      "hitAt1IncludingErrors": 1.0,
+      "hitAt1ConditionalOn200": 1.0
+    }
+  },
+  "cases": [
+    {
+      "queryId": "R03",
+      "databaseScope": "simulation",
+      "dataset": "demo",
+      "query": "10.99999/demo.3563",
+      "expectedTargetIds": [
+        "f0e2770a-69ae-4b52-9d6b-82e66a84c242"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "f0e2770a-69ae-4b52-9d6b-82e66a84c242"
+      ],
+      "targetRanks": {
+        "f0e2770a-69ae-4b52-9d6b-82e66a84c242": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R12",
+      "databaseScope": "simulation",
+      "dataset": "demo",
+      "query": "0001198",
+      "expectedTargetIds": [
+        "e72fd62e-0c62-435a-a1ab-bea6d44a8eec"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "e72fd62e-0c62-435a-a1ab-bea6d44a8eec"
+      ],
+      "targetRanks": {
+        "e72fd62e-0c62-435a-a1ab-bea6d44a8eec": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R21",
+      "databaseScope": "simulation",
+      "dataset": "demo",
+      "query": "0004855",
+      "expectedTargetIds": [
+        "8e066f33-53de-4228-8bd8-b2c24a035289"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "8e066f33-53de-4228-8bd8-b2c24a035289"
+      ],
+      "targetRanks": {
+        "8e066f33-53de-4228-8bd8-b2c24a035289": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R30",
+      "databaseScope": "simulation",
+      "dataset": "demo",
+      "query": "0009936",
+      "expectedTargetIds": [
+        "414a3045-f39a-4163-85e9-8bf725a3a812"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "414a3045-f39a-4163-85e9-8bf725a3a812"
+      ],
+      "targetRanks": {
+        "414a3045-f39a-4163-85e9-8bf725a3a812": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R38",
+      "databaseScope": "MOST",
+      "dataset": "real",
+      "query": "Z-101-2-02",
+      "expectedTargetIds": [
+        "0b9a99a2-6318-4439-b6f8-d98f7c4af73c"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "0b9a99a2-6318-4439-b6f8-d98f7c4af73c"
+      ],
+      "targetRanks": {
+        "0b9a99a2-6318-4439-b6f8-d98f7c4af73c": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R40",
+      "databaseScope": "MOST",
+      "dataset": "real",
+      "query": "Z-101-2-04",
+      "expectedTargetIds": [
+        "b26cdc5d-efcb-4610-bab2-d41a4e2e1230"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "b26cdc5d-efcb-4610-bab2-d41a4e2e1230"
+      ],
+      "targetRanks": {
+        "b26cdc5d-efcb-4610-bab2-d41a4e2e1230": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R43",
+      "databaseScope": "MOST",
+      "dataset": "real",
+      "query": "Z-101-2-02",
+      "expectedTargetIds": [
+        "7c68f3c4-f822-49c2-9be0-f2a71895cb6f"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "7c68f3c4-f822-49c2-9be0-f2a71895cb6f"
+      ],
+      "targetRanks": {
+        "7c68f3c4-f822-49c2-9be0-f2a71895cb6f": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R45",
+      "databaseScope": "MOST",
+      "dataset": "real",
+      "query": "Z-102-1-01",
+      "expectedTargetIds": [
+        "0f2cfbf2-8956-4d9b-8b7b-de29d5ddcd79"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "0f2cfbf2-8956-4d9b-8b7b-de29d5ddcd79"
+      ],
+      "targetRanks": {
+        "0f2cfbf2-8956-4d9b-8b7b-de29d5ddcd79": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R47",
+      "databaseScope": "OpenAlex",
+      "dataset": "real",
+      "query": "10.1007/s44397-025-00019-9",
+      "expectedTargetIds": [
+        "312ee22a-124d-4021-978e-30eac38e84c6"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "312ee22a-124d-4021-978e-30eac38e84c6"
+      ],
+      "targetRanks": {
+        "312ee22a-124d-4021-978e-30eac38e84c6": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R48",
+      "databaseScope": "OpenAlex",
+      "dataset": "real",
+      "query": "10.22214/ijraset.2025.76081",
+      "expectedTargetIds": [
+        "1294dd32-db3e-4525-a3bd-9b473cf03d2e"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "1294dd32-db3e-4525-a3bd-9b473cf03d2e"
+      ],
+      "targetRanks": {
+        "1294dd32-db3e-4525-a3bd-9b473cf03d2e": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R49",
+      "databaseScope": "OpenAlex",
+      "dataset": "real",
+      "query": "10.30865/json.v7i2.8974",
+      "expectedTargetIds": [
+        "9be84569-0f4d-45ce-aebd-d598e2c79be4"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "9be84569-0f4d-45ce-aebd-d598e2c79be4"
+      ],
+      "targetRanks": {
+        "9be84569-0f4d-45ce-aebd-d598e2c79be4": 1
+      },
+      "hitAt1": true
+    },
+    {
+      "queryId": "R50",
+      "databaseScope": "OpenAlex",
+      "dataset": "real",
+      "query": "10.5281/zenodo.18111924",
+      "expectedTargetIds": [
+        "697e33dc-b07e-4905-af09-ee107dbcf832"
+      ],
+      "httpStatus": 200,
+      "orderedIds": [
+        "697e33dc-b07e-4905-af09-ee107dbcf832"
+      ],
+      "targetRanks": {
+        "697e33dc-b07e-4905-af09-ee107dbcf832": 1
+      },
+      "hitAt1": true
+    }
+  ]
+}

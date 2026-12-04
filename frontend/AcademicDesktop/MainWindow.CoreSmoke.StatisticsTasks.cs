@@ -10,7 +10,7 @@ namespace AcademicDesktop;
 public partial class MainWindow
 {
     private static T CoreStatisticsControl<T>(DependencyObject root, string id) where T : FrameworkElement => CoreControls<T>(root).Single(control => AutomationProperties.GetAutomationId(control) == id);
-    private static Window? CoreStatisticsWindow(string title) => Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.Title == title && window.IsVisible && window.IsLoaded);
+    private static Window? CoreStatisticsWindow(string title) => Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.Title == title && window.IsVisible);
     private static void CoreStatisticsQueue(Window window, string id) => window.Dispatcher.BeginInvoke(new Action(() => CoreStatisticsControl<Button>(window, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
     private static void CoreStatisticsCapture(Window viewer, string name, string output, JsonObject screenshots)
     {
@@ -18,31 +18,59 @@ public partial class MainWindow
     }
     private async Task CoreDriveStatisticsTasks(Func<Window, int, int> step)
     {
-        Exception? failure = null; int stage = 0; bool visited = false; DateTime deadline = DateTime.UtcNow.AddSeconds(40);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        timer.Tick += (_, _) =>
+        int stage = 0;
+        var trace = new List<string>();
+        // Observe each nested ShowDialog from an independent task. WPF can suspend a
+        // dispatcher timer while a dialog's message loop unwinds into its owner.
+        async Task Drive()
         {
+            var deadline = DateTime.UtcNow.AddSeconds(40);
             try
             {
-                if (failure != null)
+                while (stage < 100)
                 {
-                    foreach (var child in Application.Current.Windows.OfType<Window>().Where(window => window != this && window.IsVisible).Reverse().ToList()) child.Close();
-                    if (!Application.Current.Windows.OfType<Window>().Any(window => window != this && window.IsVisible)) timer.Stop(); return;
+                    await Task.Delay(100).ConfigureAwait(false);
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (DateTime.UtcNow > deadline)
+                        {
+                            var windows = Application.Current.Windows.OfType<Window>().Where(window => window.IsVisible)
+                                .Select(window => $"{window.Title} [active={window.IsActive}, loaded={window.IsLoaded}, enabled={(window.Content as UIElement)?.IsEnabled}]");
+                            var active = Application.Current.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive);
+                            var buttons = active == null ? "" : string.Join("、", CoreControls<Button>(active).Where(b => b.IsVisible)
+                                .Select(b => $"{b.Content}={b.IsEnabled}"));
+                            throw new TimeoutException($"统计任务阶段 {stage} 超时。进度 {string.Join(" / ", trace)}。窗口 {string.Join("、", windows)}。操作 {buttons}");
+                        }
+                        if (CoreStatisticsWindow("统计更新任务") is not Window viewer) return;
+                        int next = step(viewer, stage);
+                        if (next == stage) return;
+                        trace.Add($"{stage}→{next}");
+                        stage = next;
+                        deadline = DateTime.UtcNow.AddSeconds(40);
+                    }, DispatcherPriority.Normal).Task.ConfigureAwait(false);
                 }
-                if (DateTime.UtcNow > deadline)
-                {
-                    var windows = Application.Current.Windows.OfType<Window>().Where(window => window.IsVisible)
-                        .Select(window => $"{window.Title} [owner={window.Owner?.Title}, active={window.IsActive}, " +
-                            $"enabled={(window.Content as UIElement)?.IsEnabled}, local={(window.Content as UIElement)?.ReadLocalValue(IsEnabledProperty)}]");
-                    throw new TimeoutException($"统计任务原生验收超时，阶段 {stage}。当前窗口 {string.Join("、", windows)}");
-                }
-                var viewer = CoreStatisticsWindow("统计更新任务"); if (viewer == null) return;
-                visited = true; viewer.UpdateLayout(); stage = step(viewer, stage); if (stage >= 100) timer.Stop();
             }
-            catch (Exception ex) { failure = ex; }
-        };
-        timer.Start(); try { await CoreClick(CoreStatisticsControl<Button>(this, "StatisticsTasksOpen")); } finally { timer.Stop(); }
-        if (failure != null) throw failure; AssertSmoke(visited && stage >= 100 && Banner.Visibility != Visibility.Visible, "统计更新任务没有完成原生窗口流程：" + BannerText.Text);
+            catch
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    bool closedAll = await Dispatcher.InvokeAsync(() =>
+                    {
+                        var child = Application.Current.Windows.OfType<Window>().LastOrDefault(window => window != this && window.IsVisible);
+                        child?.Close();
+                        return child == null;
+                    }).Task.ConfigureAwait(false);
+                    if (closedAll) break;
+                    await Task.Delay(50).ConfigureAwait(false);
+                }
+                throw;
+            }
+        }
+        var driver = Drive();
+        var opened = CoreClick(CoreStatisticsControl<Button>(this, "StatisticsTasksOpen"));
+        await driver;
+        await opened;
+        AssertSmoke(Banner.Visibility != Visibility.Visible, "统计更新任务没有完成原生窗口流程：" + BannerText.Text);
     }
     private async Task CoreVerifyStatisticsTasks(ApiClient reviewer, string suffix, string output, JsonObject screenshots)
     {
