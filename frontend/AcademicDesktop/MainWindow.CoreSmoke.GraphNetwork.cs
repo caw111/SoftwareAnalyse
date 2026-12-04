@@ -29,7 +29,7 @@ public partial class MainWindow
     {
         child.UpdateLayout(); clip.UpdateLayout();
         Rect bounds = child.TransformToAncestor(clip).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
-        AssertSmoke(bounds.Left >= -1 && bounds.Top >= -1 && bounds.Right <= clip.ActualWidth + 1 && bounds.Bottom <= clip.ActualHeight + 1, message);
+        AssertSmoke(bounds.Left >= -1 && bounds.Top >= -1 && bounds.Right <= clip.ActualWidth + 1 && bounds.Bottom <= clip.ActualHeight + 1, message + $" 实际边界={bounds}，可见区={clip.ActualWidth:0.0}×{clip.ActualHeight:0.0}");
     }
     private static void CoreGraphIdentityLayout(FrameworkElement container, string id)
     {
@@ -184,6 +184,10 @@ public partial class MainWindow
                 }
                 finally { api = anonymous; }
             }
+        }
+        catch
+        {
+            GraphScroll.ScrollToTop(); UpdateLayout(); CoreGraphCapture(this, "core-graph-failure", output, screenshots); throw;
         }
         finally
         {
