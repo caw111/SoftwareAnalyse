@@ -1,6 +1,8 @@
 # 剩余业务功能与实施顺序
 
-2026-12-04 已实现历史版本保留、到期索引回收和管理员统计重建。完整 H2 回归 339 项通过。清洗去重与消歧、检索排序、统计计算的实测行覆盖率分别为 95.76%、98.94%、94.55%。同版本 10,000 条模拟目录与统计均已验证。PostgreSQL 和 Windows 原生验证另行跟踪。[版本设计](design/catalog-retention.md) · [统计任务](design/statistics-rebuild.md) · [覆盖率口径](verification/core-coverage.md) · [数据规模](verification/catalog-10000-2026-12-04.md)
+2026-12-04 当前验收结果。H2、PostgreSQL 17 各通过 341 项测试，Windows 完整包通过 32 项原生业务检查并保存 147 张截图。历史目录显式恢复、管理员索引回收、统计重建与同版明细返回均已验证。[版本治理与统计验收](verification/catalog-retention-2026-12-04.md)
+
+一万条模拟成果的目录和统计一致。50 组固定检索有 46 组正常返回，4 组非法年份按预期返回 400，12 个有效标识均首位命中。500 条真实样本的质量与候选相关度待人工判定。托管环境的 20 并发性能和独立数据库还原已通过，生产服务器仍待上线核验。[检索与评阅包](verification/quality-search-2026-12-04.md) · [核心覆盖率](verification/core-coverage.md) · [性能与还原](verification/hosted-performance-2026-12-04.md)
 
 2026-12-04 已接入 OpenAlex 关键词与出版年采集。真实空库运行两页共 4 条，目录与统计均为 4 条；本地 H2 共 323 项通过。H2、PostgreSQL 和 Windows 验收均已通过。科技部年度批次已扩展到 2020 和 2023 年。真实采集共 95 项，重采 46 项全部命中原记录。[年度批次验收](verification/award-batches-2026-12-04.md) 人工质量抽样和最终验收分别跟踪。[接口、字段映射与运行记录](verification/openalex-2026-12-04.md)
 
