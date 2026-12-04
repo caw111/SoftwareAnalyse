@@ -1,8 +1,20 @@
 # 学术成果检索与分享平台
 
-《软件系统分析与设计》课程项目。Group2 为实现与协作分支。当前版本：**WPF 原生 Windows 桌面客户端 + Java 21 / Spring Boot 服务**。
+《软件系统分析与设计》课程项目。Group2 为实现与协作分支。**浏览器和 WPF 桌面客户端共用 Java 21 / Spring Boot 服务、账号和数据库**。同一账号可以在一个客户端申报，在另一个客户端查看进度。
 
 ## 日常使用
+
+### 网页版
+
+运行含网页版的 API 后，用浏览器打开服务地址下的 `/api/web/`。例如，本机开发 API 的地址为 [本机网页入口](http://127.0.0.1:8080/api/web/)，Windows 运行包启动的 API 为 [运行包网页入口](http://127.0.0.1:18082/api/web/)。正式服务器部署该版本后使用 [服务器网页入口](https://1.94.41.142:8080/api/web/)。服务器使用项目专用 CA，浏览器需要信任经核对的 CA 才能建立 HTTPS 连接。[证书与网关部署说明](docs/server-setup.md)
+
+- **访客**可检索论文、授权专利、科研项目和获奖成果，按类型、年份、机构、学者和领域等条件筛选。成果详情、分页和统计沿用同一目录版本。默认查询真实目录，在“更多筛选”可切换到演示数据。
+- **申请人**从“个人工作台”注册或登录，在“新建申请”选类型，填写材料、保存草稿并提交审核。“我的申请”显示状态、办理记录和材料版本。普通用户可申请科研身份和机构注册；科研人员还可申请学者门户、认领或撤销本人贡献、非论文成果补录、论文补采和题录纠错。认领或撤销贡献前须绑定本人门户。
+- **管理员**从工作台按类型和状态查看申请，领取审核、核对材料和候选记录，填写意见后通过、驳回或要求补充。申请人可刷新列表查看结果，并按要求修订、重新提交。
+
+网页使用同源 `/api/`，会话令牌只在当前页面内存中保存。刷新页面后需重新登录，已保存的草稿和办理记录留在服务端。
+
+### Windows 桌面端
 
 要运行本批核心业务，在 GitHub 下载完整 Windows 运行包。先解开 Actions 附件，再把其中的 `AcademicPlatform-local-windows-x64.zip` 完整解压到可写目录，双击 `Start.cmd`。包内包含桌面客户端、后端和 Java 运行时。[含新版论文题录的 Windows 运行包](https://github.com/caw111/SoftwareAnalyse/actions/runs/47341359792/artifacts/15847470192) · [历史稳定版 v0.5.1](https://github.com/caw111/SoftwareAnalyse/releases/tag/v0.5.1-pipeline.1)
 
@@ -18,7 +30,9 @@
 .\scripts\start-local.ps1
 ```
 
-脚本自动寻找 Java 21 与 .NET 9 SDK，并使用仓库 Gradle Wrapper；首次构建需要下载依赖。脚本构建并启动本地 API，再打开 Windows 应用。**没有网页前端，也不使用 WebView。** 已构建后可运行 `./scripts/start-local.ps1 -NoBuild`。
+脚本自动寻找 Java 21 与 .NET 9 SDK，并使用仓库 Gradle Wrapper。首次构建需要下载依赖。脚本构建并启动本地 API，再打开 Windows 应用。已构建后可运行 `./scripts/start-local.ps1 -NoBuild`。
+
+仅开发网页时，可在本机 API 已运行的情况下执行 `python scripts/serve-web.py --upstream http://127.0.0.1:8080 --port 18785`，打开 [本机开发预览](http://127.0.0.1:18785/)。页面更新后刷新即可。正式发布时，Gradle 会把同一份网页文件打入 API JAR。
 
 桌面 v0.5.1 默认进入独立登录/注册界面，可点击灰色“以访客模式进入”。登录和主窗口均默认最大化启动，保留 Windows 原生最小化、最大化/还原、关闭按钮；还原大小按当前显示器工作区与 DPI 计算，可拖动和调整尺寸。自绘“书页 + 知识节点”图标已嵌入 EXE、标题栏、任务栏和侧栏。窗口操作历史验证见 [v0.5记录](docs/verification/server-v0.5.md)，当前连接结果见 [v0.5.1记录](docs/verification/direct-v0.5.1.md)。
 
@@ -46,6 +60,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
+| `frontend/web/` | 浏览器成果目录、登录、申报和审核工作台 |
 | `frontend/AcademicDesktop/` | WPF 桌面程序、异步 API 客户端 |
 | `backend/` | Gradle Java 21 工程、Flyway 迁移、后端 Dockerfile、自动化测试 |
 | `scripts/build.ps1` | 构建后端和桌面端，默认跑功能测试 |

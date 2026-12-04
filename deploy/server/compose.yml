@@ -67,6 +67,7 @@ services:
       - "0.0.0.0:8080:8080"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web:/srv/academic-web:ro
       - ./tls/edge:/etc/academic-tls:ro
     read_only: true
     tmpfs:
