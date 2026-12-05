@@ -1,4 +1,10 @@
 # PR #5's deployed image. CI verifies its JAR against the tested release before reuse.
-FROM ghcr.io/caw111/softwareanalyse-api@sha256:bf10382627125c4492f819a782dcbff596447d5a37e012884406ba558c41dd60
+FROM ghcr.io/caw111/softwareanalyse-api@sha256:bf10382627125c4492f819a782dcbff596447d5a37e012884406ba558c41dd60 AS cached
+
+FROM cached AS web
 COPY --chown=10001:10001 web/ /srv/academic-static/api/web/
 ENTRYPOINT ["java","-Dspring.web.resources.static-locations=file:/srv/academic-static/,classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/","-jar","/app/app.jar"]
+
+FROM cached AS jar-delta
+COPY --chown=10001:10001 jar-delta/ /app/jar-delta/
+ENTRYPOINT ["/bin/sh", "/app/jar-delta/start-cached-jar.sh"]

@@ -92,6 +92,7 @@ public partial class MainWindow
             CrawlScheduleEnabled.IsChecked = selected.SupportsSchedule && source.Flag("scheduleEnabled");
             CrawlScheduleEvery.Text = source.Text("scheduleEveryMinutes", "1440");
             CrawlScheduleIssn.Text = source.Text("scheduleIssn");
+            CrawlScheduleQuery.Text = source.Text("scheduleQuery");
             CrawlSchedulePageSize.Text = source.Text("schedulePageSize", "50");
             CrawlScheduleMaxPages.Text = source.Text("scheduleMaxPages", "20");
             CrawlScheduleLookback.Text = source.Text("scheduleLookbackDays", "1");
@@ -99,9 +100,12 @@ public partial class MainWindow
         }
         CrawlSaveSettingsButton.IsEnabled = crawlSettingsLoaded && selected.Available;
         SetCrawlActionState();
-        CrawlScheduleSummary.Text = selected.IsOpenAlex ? "OpenAlex仅支持关键词及可选出版年的有界采集，不提供增量水位或自动计划。" : !selected.SupportsSchedule ? "本来源按公告 / 清单批次采集，不提供自动定时计划。可重新创建同一批次任务，由服务器依据原文哈希识别未变内容。"
+        CrawlScheduleSummary.Text = !selected.SupportsSchedule ? "本来源支持手动创建采集任务。"
             : source.Flag("scheduleEnabled") ? $"服务器计划已启用 · 下次执行 {CrawlDisplay.Time(source, "nextScheduleAt")}；客户端无需保持开启。"
+            : selected.IsOpenAlex ? "定时计划已关闭。启用后按关键词采集最近发表的论文，直到达到本次预算。"
             : "定时计划未启用。启用后由服务器按指定 ISSN 和成功水位创建增量任务。";
+        if (selected.IsOpenAlex && selected.SupportsSchedule && !source.Flag("apiKeyConfigured"))
+            CrawlScheduleSummary.Text += " 启用计划需要服务器配置 OpenAlex 密钥。";
     }
 
     private void ApplyCrawlSourceForm(CrawlSourceVm source)
@@ -134,8 +138,10 @@ public partial class MainWindow
             : source.IsOpenAlex ? "OpenAlex仅作有界分页；原始条数预算须为每页条数的整数倍。重复及隔离记录也计入预算；来源查询可能变化，不推进增量水位。" : "窗口增量必须扫描完整窗口才会推进水位；数量或页预算不足时请缩小范围，再创建关联任务。";
         CrawlSourceEnabled.Content = "启用 " + source.Name + " 来源";
         CrawlSourceEnabled.IsEnabled = source.Available;
-        CrawlScheduleEnabled.IsEnabled = source.SupportsSchedule;
+        CrawlScheduleEnabled.IsEnabled = source.SupportsSchedule && (!source.IsOpenAlex || source.Data.Flag("apiKeyConfigured") || source.Data.Flag("scheduleEnabled"));
         CrawlScheduleFields.Visibility = source.SupportsSchedule ? Visibility.Visible : Visibility.Collapsed;
+        CrawlScheduleIssnScope.Visibility = CrawlScheduleLookbackScope.Visibility = source.IsCrossref ? Visibility.Visible : Visibility.Collapsed;
+        CrawlScheduleQueryScope.Visibility = source.IsOpenAlex ? Visibility.Visible : Visibility.Collapsed;
         if (!source.SupportsSchedule) CrawlScheduleEnabled.IsChecked = false;
         CrawlCreateButton.IsEnabled = source.Available && source.Data.Flag("enabled") && (source.IsApi || source.IsBatch && batches.Count > 0);
     }
@@ -408,14 +414,18 @@ public partial class MainWindow
     {
         var source = RequireCrawlSource();
         if (!crawlSettingsLoaded || crawlSettingsSourceId != source.Id) throw new InvalidOperationException("请先读取当前来源的设置。");
-        string issn = source.SupportsSchedule ? CrawlScheduleIssn.Text.Trim().ToUpperInvariant() : "";
+        string issn = source.IsCrossref ? CrawlScheduleIssn.Text.Trim().ToUpperInvariant() : "";
+        string query = source.IsOpenAlex ? CrawlScheduleQuery.Text.Trim() : "";
         bool enabled = CrawlSourceEnabled.IsChecked == true, scheduleEnabled = source.SupportsSchedule && CrawlScheduleEnabled.IsChecked == true;
-        if (scheduleEnabled && (!enabled || !Regex.IsMatch(issn, @"\A[0-9]{4}-[0-9]{3}[0-9X]\z")))
+        if (scheduleEnabled && !enabled) throw new InvalidOperationException("请先启用当前来源。");
+        if (scheduleEnabled && source.IsCrossref && !Regex.IsMatch(issn, @"\A[0-9]{4}-[0-9]{3}[0-9X]\z"))
             throw new InvalidOperationException("启用定时计划需要先启用来源，并填写有效的期刊 ISSN。");
+        if (scheduleEnabled && source.IsOpenAlex && (query.Length == 0 || !source.Data.Flag("apiKeyConfigured")))
+            throw new InvalidOperationException("启用 OpenAlex 定时计划需要服务器密钥和主题关键词。");
         await api.Post($"api/admin/crawl/sources/{Uri.EscapeDataString(source.Id)}/settings", new
         {
             version = crawlSettingsVersion, enabled, minIntervalMs = CrawlInteger(CrawlMinInterval, 1000, 60000, "请求间隔"), scheduleEnabled,
-            scheduleEveryMinutes = source.SupportsSchedule ? CrawlInteger(CrawlScheduleEvery, 60, 10080, "计划间隔") : 1440, scheduleIssn = issn,
+            scheduleEveryMinutes = source.SupportsSchedule ? CrawlInteger(CrawlScheduleEvery, 60, 10080, "计划间隔") : 1440, scheduleIssn = issn, scheduleQuery = query,
             schedulePageSize = source.SupportsSchedule ? CrawlInteger(CrawlSchedulePageSize, 1, 100, "计划每页条数") : 50,
             scheduleMaxPages = source.SupportsSchedule ? CrawlInteger(CrawlScheduleMaxPages, 1, 100, "计划页预算") : 20,
             scheduleLookbackDays = source.SupportsSchedule ? CrawlInteger(CrawlScheduleLookback, 1, 31, "初次回溯天数") : 1

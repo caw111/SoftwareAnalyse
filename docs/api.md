@@ -174,7 +174,8 @@ GET /api/works/{id}?revision=1
 - 单页原始响应、增量入库、公开版本、已提交游标在同一事务提交。游标过期允许从窗口起点重扫并依赖幂等去重；预算不会重置。失败不跳过未扫描页。
 - 六状态为 PENDING/RUNNING/SUCCESS/FAILED/RETRYING/STOPPED。STOP 在运行中先置 stopRequested，在提交边界确认，终态不可重新 START；重试受次数限制，终态重跑创建关联新任务。
 - 所有变更使用 version；过期提交返回 409。多实例通过来源数据库租约、任务 attempt/token 和源级 nextRequestAt 协调；网络等待不持有数据库事务。
-- 仅 Crossref 支持定时；公告源 scheduleEnabled=true 返回参数错误。定时设置字段：version、enabled、minIntervalMs（1,000–60,000）、scheduleEnabled、scheduleEveryMinutes（60–10,080）、scheduleIssn、schedulePageSize、scheduleMaxPages、scheduleLookbackDays（1–31）。启用定时需要有效 ISSN。默认关闭；启用后自动创建 INCREMENTAL 窗口至 UTC 昨日，按已完成水位滚动并保留重叠。配置参考部署说明。
+- Crossref 和 OpenAlex 各有一份独立计划，默认关闭。管理员通过各自来源的 settings 接口保存配置。两者共用 `version`、`enabled`、`minIntervalMs`（1,000–60,000）、`scheduleEnabled`、`scheduleEveryMinutes`（60–10,080）、`schedulePageSize` 和 `scheduleMaxPages`。来源对象中的 `nextScheduleAt` 为下次检查的 Unix 毫秒时间戳。
+- Crossref 启用时填写 `scheduleIssn` 和 `scheduleLookbackDays`（1–31），按上次完成的索引窗口增量采集至 UTC 昨日。OpenAlex 启用时须已配置服务器 API key，填写 `scheduleQuery`（1–200 字的单行关键词）。每次按出版日期从新到旧采集，在页数与条数预算内发布并去重；当两次检查之间的新记录多于预算时，超出的记录可能未被收录。公告来源继续按登记批次手动发起。
 - 尊重 robots、Retry-After、HTTP 缓存约束、来源速率/并发头。401/403、挑战页和非法响应可见失败；访问拒绝、robots 拒绝或验证挑战会在有效租约且配置版本仍匹配时暂停定时计划、递增配置版本，等待人工复核。429 只退避；不自动绕过认证或验证码。
 - 质量队列当前只读，不能在此界面批准冲突、合并学者或机构。Crossref ORCID 仅作为学术人物标识，不赋予用户身份或门户权限。
 

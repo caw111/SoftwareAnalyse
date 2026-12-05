@@ -1,0 +1,1 @@
+ALTER TABLE crawl_source ADD COLUMN schedule_query VARCHAR(200) NOT NULL DEFAULT '';
