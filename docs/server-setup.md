@@ -41,6 +41,8 @@ GitHub 仓库 `caw111/SoftwareAnalyse` 的 `DEPLOY_HOST`、`DEPLOY_KNOWN_HOSTS` 
 
 ### 网页入口与现有服务器升级
 
+展示数据可以通过正式业务接口发布。在服务器上从已检出的发布版本执行 `python3 scripts/publish-showcase.py`。脚本读取本机管理员登录配置，依次核对或采集 5 篇软件工程论文、5 项专利、5 个科研项目、5 项获奖成果。已存在且出处匹配的记录会跳过。成功后从公网网页的真实目录按类型查询，或搜索 DOI `10.1109/tse.2019.2945020`。任务状态、未收录记录和来源错误会在终端显示。
+
 含网页版的镜像在 `/api/web/` 提供首页，在 `/api/web/account.html` 提供工作台。现有网关已转发 `/api/`，常规 main 发布成功后即可使用这两个地址。新版网关还支持直接从根路径进入。网页使用现有账号、角色、申请和 PostgreSQL 卷。
 
 镜像暂时无法从 GHCR 拉取时，已运行本项目 API 的主机也可仅更新网关和网页。下载对应 CI 运行中的 `academic-web-<提交号>` 附件并解压，或在该提交的仓库中执行 `python scripts/package-web.py` 生成同样的 `artifacts/academic-web.tar.gz`。将 tar.gz 通过已核对主机指纹的 SSH 连接上传到服务器 `/root/`。在管理员终端执行以下命令。
