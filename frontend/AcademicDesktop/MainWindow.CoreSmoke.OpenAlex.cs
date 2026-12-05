@@ -47,13 +47,14 @@ public partial class MainWindow
             CrawlPublicationFrom.Text = "2018"; CrawlPublicationTo.Text = "2020"; CrawlMode.SelectedIndex = 1;
             await SelectSource("openalex"); AssertResetText();
             var source = RequireCrawlSource();
-            AssertSmoke(source.IsOpenAlex && source.IsApi && !source.IsBatch && source.Data.Flag("enabled") && !source.SupportsIncremental && !source.SupportsSchedule,
+            AssertSmoke(source.IsOpenAlex && source.IsApi && !source.IsBatch && source.Data.Flag("enabled") && !source.SupportsIncremental && source.SupportsSchedule,
                 "OpenAlex来源缺失、未启用或错误声明窗口/计划能力。");
             AssertSmoke(CrawlQueryScope.Visibility == Visibility.Visible && CrawlPublicationRange.Visibility == Visibility.Visible && CrawlQueryLabel.Text.Contains("OpenAlex")
                 && CrawlCrossrefScope.Visibility == Visibility.Collapsed && CrawlBatchScope.Visibility == Visibility.Collapsed,
                 "OpenAlex没有显示共享关键词/出版年，或混入Crossref/公告范围。");
-            AssertSmoke(!CrawlMode.IsEnabled && !CrawlIncrementalMode.IsEnabled && !CrawlScheduleEnabled.IsEnabled && CrawlScheduleEnabled.IsChecked == false
-                && CrawlScheduleFields.Visibility == Visibility.Collapsed && CrawlBudgetNote.Text.Contains("整数倍"), "OpenAlex仍允许增量或计划，或缺少整页预算说明。");
+            AssertSmoke(!CrawlMode.IsEnabled && !CrawlIncrementalMode.IsEnabled && CrawlScheduleEnabled.IsEnabled == source.Data.Flag("apiKeyConfigured") && CrawlScheduleEnabled.IsChecked == false
+                && CrawlScheduleFields.Visibility == Visibility.Visible && CrawlScheduleQueryScope.Visibility == Visibility.Visible && CrawlScheduleIssnScope.Visibility == Visibility.Collapsed
+                && CrawlBudgetNote.Text.Contains("整数倍"), "OpenAlex 未按密钥状态展示关键词计划，或缺少整页预算说明。");
             // Hidden fields from another source must never enter this source's request.
             CrawlDoi.Text = "10.5555/hidden-crossref-" + suffix; CrawlIssn.Text = "1234-567X";
             CrawlFromDate.SelectedDate = new DateTime(2020, 2, 3); CrawlUntilDate.SelectedDate = new DateTime(2020, 2, 5);

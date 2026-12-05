@@ -71,11 +71,12 @@ export function mountCrawl(container, {request, onBack, signal}) {
     <section id="crawl-schedule" hidden aria-labelledby="crawl-schedule-title">
       <h3 id="crawl-schedule-title">期刊定时更新</h3>
       <p id="crawl-schedule-state"></p>
-      <form id="crawl-schedule-form" class="desk-form" aria-label="期刊定时更新">
-        <label data-enable-source hidden><input type="checkbox" name="enabled"> 启用 Crossref 来源</label>
+      <form id="crawl-schedule-form" class="desk-form" aria-labelledby="crawl-schedule-title">
+        <label data-enable-source hidden><input type="checkbox" name="enabled"> 启用当前来源</label>
         <label><input type="checkbox" name="scheduleEnabled"> 启用服务器定时采集</label>
         <div class="form-grid">
           <label class="field">定时更新的期刊 ISSN<input name="scheduleIssn" maxlength="9" pattern="[0-9]{4}-[0-9]{3}[0-9Xx]" placeholder="0098-5589"></label>
+          <label class="field">定时采集的主题关键词<input name="scheduleQuery" maxlength="200" placeholder="software engineering"></label>
           <label class="field">更新间隔（分钟）<input name="scheduleEveryMinutes" type="number" min="60" max="10080" required></label>
           <label class="field">首次回溯天数<input name="scheduleLookbackDays" type="number" min="1" max="31" required></label>
           <label class="field">每次最多页数<input name="scheduleMaxPages" type="number" min="1" max="100" required></label>
@@ -111,19 +112,27 @@ export function mountCrawl(container, {request, onBack, signal}) {
   inputs.fromDate.value = new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10);
 
   function renderSchedule(source) {
-    schedule.hidden = source?.id !== 'crossref' || !source.supportsSchedule;
+    schedule.hidden = !source?.supportsSchedule;
     if (schedule.hidden || source === scheduleSource) return;
     scheduleSource = source;
+    const openalex = source.id === 'openalex';
+    schedule.querySelector('#crawl-schedule-title').textContent = openalex ? 'OpenAlex 论文定时更新' : '期刊定时更新';
+    setFields(settings.scheduleIssn.closest('label'), !openalex);
+    setFields(settings.scheduleQuery.closest('label'), openalex);
+    setFields(settings.scheduleLookbackDays.closest('label'), !openalex);
     settings.enabled.checked = source.enabled;
     scheduleForm.querySelector('[data-enable-source]').hidden = source.enabled;
     settings.scheduleEnabled.checked = source.scheduleEnabled;
+    settings.scheduleEnabled.disabled = openalex && !source.apiKeyConfigured && !source.scheduleEnabled;
     settings.scheduleIssn.value = source.scheduleIssn;
-    settings.scheduleIssn.required = source.scheduleEnabled;
+    settings.scheduleQuery.value = source.scheduleQuery || '';
+    settings.scheduleEnabled.onchange();
     for (const name of numericSettings) settings[name].value = source[name];
     const next = new Date(source.nextScheduleAt).toLocaleString('zh-CN',{hour12:false});
     schedule.querySelector('#crawl-schedule-state').textContent = source.scheduleEnabled
-      ? `已启用 · 期刊 ${source.scheduleIssn} · 每 ${source.scheduleEveryMinutes} 分钟 · 预计下次检查 ${next}（本地时间）`
+      ? `已启用 · ${openalex ? source.scheduleQuery : source.scheduleIssn} · 每 ${source.scheduleEveryMinutes} 分钟 · 预计下次检查 ${next}（本地时间）`
       : '定时计划已关闭。';
+    if (openalex) schedule.querySelector('#crawl-schedule-state').append(' 每次按出版日期从新到旧采集符合关键词的论文，直到达到本次预算。');
   }
 
   function renderSource() {
@@ -149,7 +158,10 @@ export function mountCrawl(container, {request, onBack, signal}) {
     renderSchedule(source);
   }
 
-  settings.scheduleEnabled.onchange = () => { settings.scheduleIssn.required = settings.scheduleEnabled.checked; };
+  settings.scheduleEnabled.onchange = () => {
+    settings.scheduleIssn.required = !settings.scheduleIssn.disabled && settings.scheduleEnabled.checked;
+    settings.scheduleQuery.required = !settings.scheduleQuery.disabled && settings.scheduleEnabled.checked;
+  };
   scheduleForm.onsubmit = async event => {
     event.preventDefault();
     if (saveSchedule.disabled || schedule.hidden || !scheduleSource) return;
@@ -157,14 +169,21 @@ export function mountCrawl(container, {request, onBack, signal}) {
     const body = {version:source.configVersion, enabled:settings.enabled.checked, minIntervalMs:source.minIntervalMs,
       scheduleEnabled:settings.scheduleEnabled.checked, scheduleIssn:settings.scheduleIssn.value.trim().toUpperCase()};
     if (body.scheduleEnabled && !body.enabled) {
-      notice.textContent = '请先勾选“启用 Crossref 来源”，再保存定时计划。';
+      notice.textContent = '请先勾选“启用当前来源”，再保存定时计划。';
       return;
+    }
+    if (source.id === 'openalex') {
+      body.scheduleQuery = settings.scheduleQuery.value.trim();
+      if (body.scheduleEnabled && (!source.apiKeyConfigured || !body.scheduleQuery)) {
+        notice.textContent = source.apiKeyConfigured ? '请填写定时采集的主题关键词。' : '请先在服务器配置 OpenAlex 密钥。';
+        return;
+      }
     }
     for (const name of numericSettings) body[name] = settings[name].valueAsNumber;
     ++sourceRead;
     scheduleForm.inert = saveSchedule.disabled = refresh.disabled = true;
     try {
-      const updated = await request(crawlApi + '/sources/crossref/settings', {method:'POST', body, signal});
+      const updated = await request(crawlApi + '/sources/' + encodeURIComponent(source.id) + '/settings', {method:'POST', body, signal});
       if (!active) return;
       sources = sources.map(item => item.id === source.id ? {...item,...updated} : item);
       renderSource();
