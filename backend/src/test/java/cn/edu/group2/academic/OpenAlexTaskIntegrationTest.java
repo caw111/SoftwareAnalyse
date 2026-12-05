@@ -134,6 +134,15 @@ class OpenAlexTaskIntegrationTest {
         page(1,1,List.of(latest));run(second);
         assertEquals(1L,CrawlStore.num(state(second),"unchanged"));assertEquals(0,db.count("SELECT COUNT(*) FROM crawl_checkpoint WHERE source_id='openalex'"));
     }
+    @Test @Transactional void dueDailyUpdateRunsBetweenBackfillPages() {
+        var older=backfill(null);
+        store.settings("openalex",new CrawlStore.Settings(configVersion("openalex"),true,1000,true,1440,"",2,1,1,scope),admin);
+        db.update("UPDATE crawl_source SET next_schedule_at=0,next_request_at=0 WHERE id='openalex'");
+        store.scheduleDue();
+        var daily=db.one("SELECT * FROM crawl_task WHERE created_by=? AND source_id='openalex' AND mode='BOUNDED' AND runnable=TRUE",admin.id());
+        var lease=store.claimNext();assertNotNull(lease);assertEquals(daily.get("id"),lease.id());
+        assertEquals("PENDING",state(older).get("state"));
+    }
 
     @Test @Transactional void legacySourceUpdatesPreserveOpenAlexScheduleAndExplicitDisableStopsIt() {
         var enable=new CrawlStore.Settings(configVersion("openalex"),true,1000,true,120,"",2,3,1,scope);
