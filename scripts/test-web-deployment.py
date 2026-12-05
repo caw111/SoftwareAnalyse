@@ -29,6 +29,34 @@ def load_module(name, path):
 
 installer = load_module('installer', SERVER / 'install-web.py')
 packager = load_module('packager', ROOT / 'scripts/package-web.py')
+web_image = load_module('web_image', ROOT / 'scripts/prepare-web-image.py')
+
+
+class WebRuntimeLayer(unittest.TestCase):
+    def test_only_equivalent_backend_and_complete_web_layer_can_reuse_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            index = web_image.WEB + 'index.html'
+            entries = {'BOOT-INF/classes/Foo.class': b'app', 'BOOT-INF/lib/x.jar': b'dep', index: b'old'}
+            def write(name, files):
+                path = root / name
+                with ZipFile(path, 'w') as jar:
+                    for key, value in files.items():
+                        jar.writestr(key, value)
+                return path
+            base = write('base.jar', entries)
+            for replaced in [
+                {**entries, 'BOOT-INF/classes/Foo.class': b'changed'},
+                {**entries, 'BOOT-INF/lib/add.jar': b'new'},
+                {k: v for k, v in entries.items() if k != 'BOOT-INF/lib/x.jar'},
+                {k: v for k, v in entries.items() if k != index},
+            ]:
+                self.assertFalse(web_image.prepare(base, write('new.jar', replaced), root / 'web'))
+                self.assertFalse((root / 'web').exists())
+            tested = write('new.jar', {**entries, index: b'new', web_image.WEB + 'crawl.js': b'code'})
+            self.assertTrue(web_image.prepare(base, tested, root / 'web'))
+            self.assertEqual((root / 'web/index.html').read_bytes(), b'new')
+            self.assertEqual((root / 'web/crawl.js').read_bytes(), b'code')
 
 
 class WebInstallation(unittest.TestCase):

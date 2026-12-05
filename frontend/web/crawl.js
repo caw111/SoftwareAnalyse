@@ -68,6 +68,22 @@ export function mountCrawl(container, {request, onBack, signal}) {
       </div>
       <button type="submit" class="primary-button" disabled>创建任务</button>
     </form>
+    <section id="crawl-schedule" hidden aria-labelledby="crawl-schedule-title">
+      <h3 id="crawl-schedule-title">期刊定时更新</h3>
+      <p id="crawl-schedule-state"></p>
+      <form id="crawl-schedule-form" class="desk-form" aria-label="期刊定时更新">
+        <label data-enable-source hidden><input type="checkbox" name="enabled"> 启用 Crossref 来源</label>
+        <label><input type="checkbox" name="scheduleEnabled"> 启用服务器定时采集</label>
+        <div class="form-grid">
+          <label class="field">定时更新的期刊 ISSN<input name="scheduleIssn" maxlength="9" pattern="[0-9]{4}-[0-9]{3}[0-9Xx]" placeholder="0098-5589"></label>
+          <label class="field">更新间隔（分钟）<input name="scheduleEveryMinutes" type="number" min="60" max="10080" required></label>
+          <label class="field">首次回溯天数<input name="scheduleLookbackDays" type="number" min="1" max="31" required></label>
+          <label class="field">每次最多页数<input name="scheduleMaxPages" type="number" min="1" max="100" required></label>
+          <label class="field">定时采集每页条数<input name="schedulePageSize" type="number" min="1" max="100" required></label>
+        </div>
+        <button type="submit" class="primary-button">保存定时计划</button>
+      </form>
+    </section>
     <p class="notice" role="status" data-notice></p>
     <div class="desk-heading"><h3>采集任务</h3><button type="button" class="secondary-button" data-refresh>刷新任务</button></div>
     <div class="claim-list" data-tasks></div>
@@ -79,6 +95,12 @@ export function mountCrawl(container, {request, onBack, signal}) {
   const list = container.querySelector('[data-tasks]');
   const pager = container.querySelector('[data-pagination]');
   const refresh = container.querySelector('[data-refresh]');
+  const schedule = container.querySelector('#crawl-schedule');
+  const scheduleForm = schedule.querySelector('form');
+  const settings = scheduleForm.elements;
+  const saveSchedule = scheduleForm.querySelector('button');
+  const numericSettings = ['scheduleEveryMinutes','scheduleLookbackDays','schedulePageSize','scheduleMaxPages'];
+  let scheduleSource, sourceRead = 0;
   const pending = new Set();
   let sources = [], page = 0, lastRead = 0, timer, active = true, creating = false;
   function dispose() { active = false; clearTimeout(timer); }
@@ -87,6 +109,22 @@ export function mountCrawl(container, {request, onBack, signal}) {
   const today = new Date();
   inputs.untilDate.max = inputs.fromDate.max = inputs.untilDate.value = today.toISOString().slice(0, 10);
   inputs.fromDate.value = new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+
+  function renderSchedule(source) {
+    schedule.hidden = source?.id !== 'crossref' || !source.supportsSchedule;
+    if (schedule.hidden || source === scheduleSource) return;
+    scheduleSource = source;
+    settings.enabled.checked = source.enabled;
+    scheduleForm.querySelector('[data-enable-source]').hidden = source.enabled;
+    settings.scheduleEnabled.checked = source.scheduleEnabled;
+    settings.scheduleIssn.value = source.scheduleIssn;
+    settings.scheduleIssn.required = source.scheduleEnabled;
+    for (const name of numericSettings) settings[name].value = source[name];
+    const next = new Date(source.nextScheduleAt).toLocaleString('zh-CN',{hour12:false});
+    schedule.querySelector('#crawl-schedule-state').textContent = source.scheduleEnabled
+      ? `已启用 · 期刊 ${source.scheduleIssn} · 每 ${source.scheduleEveryMinutes} 分钟 · 预计下次检查 ${next}（本地时间）`
+      : '定时计划已关闭。';
+  }
 
   function renderSource() {
     const source = sources.find(item => item.id === inputs.sourceId.value);
@@ -108,7 +146,37 @@ export function mountCrawl(container, {request, onBack, signal}) {
     }
     container.querySelector('[data-source-info]').textContent = status.join(' · ');
     submit.disabled = !source?.enabled || (openalex && !source.apiKeyConfigured) || creating;
+    renderSchedule(source);
   }
+
+  settings.scheduleEnabled.onchange = () => { settings.scheduleIssn.required = settings.scheduleEnabled.checked; };
+  scheduleForm.onsubmit = async event => {
+    event.preventDefault();
+    if (saveSchedule.disabled || schedule.hidden || !scheduleSource) return;
+    const source = scheduleSource;
+    const body = {version:source.configVersion, enabled:settings.enabled.checked, minIntervalMs:source.minIntervalMs,
+      scheduleEnabled:settings.scheduleEnabled.checked, scheduleIssn:settings.scheduleIssn.value.trim().toUpperCase()};
+    if (body.scheduleEnabled && !body.enabled) {
+      notice.textContent = '请先勾选“启用 Crossref 来源”，再保存定时计划。';
+      return;
+    }
+    for (const name of numericSettings) body[name] = settings[name].valueAsNumber;
+    ++sourceRead;
+    scheduleForm.inert = saveSchedule.disabled = refresh.disabled = true;
+    try {
+      const updated = await request(crawlApi + '/sources/crossref/settings', {method:'POST', body, signal});
+      if (!active) return;
+      sources = sources.map(item => item.id === source.id ? {...item,...updated} : item);
+      renderSource();
+      notice.textContent = '定时计划已保存。';
+    } catch (error) {
+      if (!active) return;
+      notice.textContent = error.message;
+      if (error.status === 409) await loadSources();
+    } finally {
+      scheduleForm.inert = saveSchedule.disabled = refresh.disabled = false;
+    }
+  };
 
   async function start(task) {
     if (pending.has(task.id)) return;
@@ -183,9 +251,10 @@ export function mountCrawl(container, {request, onBack, signal}) {
   }
 
   async function loadSources() {
+    const version = ++sourceRead;
     try {
       const records = await request(crawlApi + '/sources', {signal});
-      if (!active) return;
+      if (!active || version !== sourceRead) return;
       sources = records;
       const previous = inputs.sourceId.value || 'crossref';
       const selectable = sources.filter(source => source.available && !source.deprecated);
@@ -193,7 +262,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
       if (selectable.some(s => s.id === previous)) inputs.sourceId.value = previous;
       renderSource();
       await loadTasks();
-    } catch (error) { if (active) notice.textContent = error.message; }
+    } catch (error) { if (active && version === sourceRead) notice.textContent = error.message; }
   }
   inputs.scope.onchange = inputs.sourceId.onchange = renderSource;
   refresh.onclick = loadSources;

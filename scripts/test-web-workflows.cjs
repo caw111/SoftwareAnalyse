@@ -1,5 +1,7 @@
 // Run against a disposable demo database, using scripts/serve-web.py or the JAR's /api/web/ path.
 // With Playwright and its Chromium installed: node scripts/test-web-workflows.cjs http://127.0.0.1:18785
+const assert = require('node:assert/strict');
+
 async function testWorkflows(browser, origin) {
   const url = new URL(origin);
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) {
@@ -38,13 +40,58 @@ async function testWorkflows(browser, origin) {
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    const [sourcesResponse] = await Promise.all([
+      reviewer.waitForResponse('**/api/admin/crawl/sources'),
+      button(reviewer, '来源采集').click()
+    ]);
+    const original = (await sourcesResponse.json()).find(source => source.id === 'crossref');
+    const schedule = reviewer.getByRole('form', {name:'期刊定时更新'});
+    const sourceSelector = reviewer.getByLabel('数据来源');
+    await sourceSelector.selectOption('openalex');
+    await schedule.waitFor({state:'hidden'});
+    await sourceSelector.selectOption('crossref');
+    const enabled = schedule.locator('[name=scheduleEnabled]');
+    const issn = schedule.locator('[name=scheduleIssn]');
+    const interval = schedule.locator('[name=scheduleEveryMinutes]');
+    async function saveSchedule() {
+      const [response] = await Promise.all([
+        reviewer.waitForResponse('**/api/admin/crawl/sources/crossref/settings'),
+        button(reviewer, '保存定时计划').click()
+      ]);
+      const saved = await response.json();
+      assert.ok(response.ok(), saved.message);
+      assert.equal(saved.enabled, original.enabled);
+      assert.equal(saved.minIntervalMs, original.minIntervalMs);
+      return saved;
+    }
+    await enabled.check();
+    await issn.fill('0098-5589');
+    await interval.fill('1440');
+    const daily = await saveSchedule();
+    assert.equal(daily.scheduleEnabled, true);
+    assert.equal(daily.scheduleIssn, '0098-5589');
+    assert.equal(daily.scheduleEveryMinutes, 1440);
+    await button(reviewer, '返回工作台').click();
     await button(reviewer, '来源采集').click();
-    await reviewer.getByLabel('数据来源').selectOption('crossref');
+    await schedule.waitFor();
+    assert.equal(await enabled.isChecked(), true);
+    assert.equal(await issn.inputValue(), '0098-5589');
+    await interval.fill('720');
+    assert.equal((await saveSchedule()).scheduleEveryMinutes, 720);
+    await enabled.uncheck();
+    assert.equal((await saveSchedule()).scheduleEnabled, false);
     await reviewer.getByLabel('论文 DOI').fill('10.1038/nphys1170');
     await button(reviewer, '创建任务').click();
     const draft = reviewer.locator('[data-tasks] article').first();
     await draft.filter({hasText:'10.1038/nphys1170'}).getByText('待启动', {exact:true}).waitFor();
-    await draft.getByRole('button', {name:'启动采集'}).waitFor();
+    const [startResponse] = await Promise.all([
+      reviewer.waitForResponse('**/api/admin/crawl/tasks/*/actions'),
+      draft.getByRole('button', {name:'启动采集'}).click()
+    ]);
+    const started = await startResponse.json();
+    assert.ok(startResponse.ok(), started.message);
+    assert.equal(started.doi, '10.1038/nphys1170');
+    assert.equal(started.runnable, true);
     await button(reviewer, '返回工作台').click();
     await reviewer.getByRole('heading', {name:'申请审核'}).waitFor();
     await applicant.goto(home);
@@ -89,7 +136,7 @@ async function testWorkflows(browser, origin) {
     await button(applicant, '退出登录').click();
     await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
     if (errors.length) throw Error(errors.join('\n'));
-    return 'PASS 管理员来源采集草稿、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
+    return 'PASS 管理员启动采集、期刊定时计划启用/修改/关闭、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
   } catch (error) {
     const messages = [];
     for (const page of [applicant, reviewer]) {
