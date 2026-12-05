@@ -38,6 +38,15 @@ async function testWorkflows(browser, origin) {
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    await button(reviewer, '来源采集').click();
+    await reviewer.getByLabel('数据来源').selectOption('crossref');
+    await reviewer.getByLabel('论文 DOI').fill('10.1038/nphys1170');
+    await button(reviewer, '创建任务').click();
+    const draft = reviewer.locator('[data-tasks] article').first();
+    await draft.filter({hasText:'10.1038/nphys1170'}).getByText('待启动', {exact:true}).waitFor();
+    await draft.getByRole('button', {name:'启动采集'}).waitFor();
+    await button(reviewer, '返回工作台').click();
+    await reviewer.getByRole('heading', {name:'申请审核'}).waitFor();
     await applicant.goto(home);
     await applicant.getByRole('link', { name: '注册', exact: true }).click();
     await applicant.locator('#register-name').fill(username);
@@ -47,6 +56,8 @@ async function testWorkflows(browser, origin) {
     await applicant.locator('#auth-message').filter({ hasText: '注册成功' }).waitFor();
     await login(applicant, username, password);
     await applicant.locator('#workspace-user').filter({ hasText: '普通用户' }).waitFor();
+    await applicant.getByRole('heading', {name:'我的申请'}).waitFor();
+    if (await button(applicant, '来源采集').count()) throw Error('普通用户看到了管理员采集入口。');
     await button(applicant, '新建申请').click();
     await applicant.getByLabel('申请类型').selectOption('IDENTITY');
     await applicant.getByLabel('申请说明及核验依据').fill('隔离测试库身份材料 ' + username);
@@ -78,7 +89,7 @@ async function testWorkflows(browser, origin) {
     await button(applicant, '退出登录').click();
     await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
     if (errors.length) throw Error(errors.join('\n'));
-    return 'PASS 注册、身份申请、领取、退补、重提、批准、刷新角色、科研人员权限与退出';
+    return 'PASS 管理员来源采集草稿、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
   } catch (error) {
     const messages = [];
     for (const page of [applicant, reviewer]) {

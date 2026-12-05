@@ -15,6 +15,8 @@ PRODUCTION = "https://1.94.41.142:8080"
 CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
 IDENTIFIER = r"[a-zA-Z0-9_-]+"
 PUBLIC = re.compile(rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?)")
+CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|tasks(?:/{IDENTIFIER})?)")
+CRAWL_WRITE = re.compile(rf"/api/admin/crawl/tasks(?:/{IDENTIFIER}/actions)?")
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
     rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes"
@@ -76,7 +78,8 @@ class Preview(BaseHTTPRequestHandler):
 
     def forward(self, path):
         public = PUBLIC.fullmatch(path) is not None
-        if not public and not WORKSPACE.fullmatch(path):
+        crawl = (CRAWL_READ if self.command == "GET" else CRAWL_WRITE).fullmatch(path)
+        if not public and not crawl and not WORKSPACE.fullmatch(path):
             return self.fail(404, "预览没有此接口")
         if public and self.command != "GET":
             return self.fail(405, "公开查询仅支持读取")
