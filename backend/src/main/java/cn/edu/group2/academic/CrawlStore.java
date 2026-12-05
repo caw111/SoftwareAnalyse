@@ -4,6 +4,7 @@ import java.time.*;
 import java.util.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -12,7 +13,10 @@ import tools.jackson.databind.ObjectMapper;
 public class CrawlStore {
     static final long LEASE_MS=180_000;
     private final Db db;private final ImportService imports;private final ObjectMapper json;
-    CrawlStore(Db db,ImportService imports,ObjectMapper json) {this.db=db;this.imports=imports;this.json=json;}
+    private final boolean openAlexKeyConfigured;
+    CrawlStore(Db db,ImportService imports,ObjectMapper json,@Value("${app.crawl.openalex-api-key:}") String openAlexKey) {
+        this.db=db;this.imports=imports;this.json=json;this.openAlexKeyConfigured=!openAlexKey.isBlank();
+    }
     public record Create(@NotBlank String sourceId,@Size(max=9) String issn,@Size(max=200) String query,
         @Size(max=300) String doi,String fromDate,String untilDate,@Min(1) @Max(100) int pageSize,
         @Min(1) @Max(100) int maxPages,String parentTaskId,String mode,@Min(1) @Max(10000) Integer maxRecords,
@@ -28,9 +32,14 @@ public class CrawlStore {
     }
     public record Action(@Min(0) int version,@NotBlank String action) {}
     public record Settings(@Min(0) int version,boolean enabled,@Min(1000) @Max(60000) int minIntervalMs,
-        boolean scheduleEnabled,@Min(60) @Max(10080) int scheduleEveryMinutes,@NotNull @Size(max=9) String scheduleIssn,
+        boolean scheduleEnabled,@Min(60) @Max(10080) int scheduleEveryMinutes,@Size(max=9) String scheduleIssn,
         @Min(1) @Max(100) int schedulePageSize,@Min(1) @Max(100) int scheduleMaxPages,
-        @Min(1) @Max(31) int scheduleLookbackDays) {}
+        @Min(1) @Max(31) int scheduleLookbackDays,@Size(max=200) String scheduleQuery) {
+        public Settings(int version,boolean enabled,int minIntervalMs,boolean scheduleEnabled,int scheduleEveryMinutes,
+            String scheduleIssn,int schedulePageSize,int scheduleMaxPages,int scheduleLookbackDays) {
+            this(version,enabled,minIntervalMs,scheduleEnabled,scheduleEveryMinutes,scheduleIssn,schedulePageSize,scheduleMaxPages,scheduleLookbackDays,null);
+        }
+    }
     record Lease(String id,String sourceId,String token,int attempt,Map<String,Object> task) {}
     static String str(Map<String,Object> row,String key) {return Objects.toString(row.get(key),"");}
     static long num(Map<String,Object> row,String key) {return row.get(key)==null?0:((Number)row.get(key)).longValue();}
@@ -110,11 +119,11 @@ public class CrawlStore {
             }
             db.update("UPDATE crawl_task SET direct_scope_json=?,scope_key=?,next_cursor=? WHERE id=?",directJson,directKey,cursor,id);
         }
-        var result=db.one("SELECT * FROM crawl_task WHERE id=?",id);event(result,"CREATE","PENDING",runnable?"定时计划创建有界任务":"管理员创建任务，等待明确启动");
+        var result=db.one("SELECT * FROM crawl_task WHERE id=?",id);event(result,"CREATE","PENDING",runnable?"服务器定时计划创建任务":"管理员创建任务，等待明确启动");
         return result;
     }
     CrossrefScope directScope(Map<String,Object> task) {String value=str(task,"directScopeJson");return value.isBlank()||value.equals("{}")?null:json.readValue(value,CrossrefScope.class);}
-    public List<Map<String,Object>> sources() {var rows=db.rows("SELECT id,name,enabled,config_version,min_interval_ms,next_request_at,schedule_enabled,schedule_every_minutes,schedule_issn,schedule_page_size,schedule_max_pages,schedule_lookback_days,next_schedule_at FROM crawl_source ORDER BY id");rows.forEach(CrawlSourceCatalog::describe);return rows;}
+    public List<Map<String,Object>> sources() {var rows=db.rows("SELECT id,name,enabled,config_version,min_interval_ms,next_request_at,schedule_enabled,schedule_every_minutes,schedule_issn,schedule_query,schedule_page_size,schedule_max_pages,schedule_lookback_days,next_schedule_at FROM crawl_source ORDER BY id");rows.forEach(CrawlSourceCatalog::describe);return rows;}
     public Object checkpoints() {return db.rows("SELECT * FROM crawl_checkpoint ORDER BY source_id,scope_key");}
     public Object list(int page,int size) {
         if(page<0||size<1||size>100) throw ApiException.bad("页码或每页数量不合法");
@@ -140,11 +149,24 @@ public class CrawlStore {
         actor.admin();var definition=CrawlSourceCatalog.source(id);var source=sourceLock(id);
         if(!definition.available()) throw ApiException.conflict(definition.deprecationReason());
         if(num(source,"configVersion")!=input.version()) throw ApiException.conflict("来源配置已变化，请刷新");
-        if(!definition.isCrossref()&&input.scheduleEnabled()) throw ApiException.bad("该来源仅支持管理员创建有界任务，不支持时间窗口定时计划");
-        if(input.scheduleEnabled()&&(!input.enabled()||!input.scheduleIssn().matches("[0-9]{4}-[0-9]{3}[0-9Xx]"))) throw ApiException.bad("启用定时采集前须启用来源并填写有效 ISSN");
-        db.update("""
-            UPDATE crawl_source SET enabled=?,config_version=config_version+1,min_interval_ms=?,schedule_enabled=?,schedule_every_minutes=?,schedule_issn=?,schedule_page_size=?,schedule_max_pages=?,schedule_lookback_days=?,next_schedule_at=?,schedule_user_id=? WHERE id=?
-            """,input.enabled(),input.minIntervalMs(),input.scheduleEnabled(),input.scheduleEveryMinutes(),input.scheduleIssn().toUpperCase(Locale.ROOT),input.schedulePageSize(),input.scheduleMaxPages(),input.scheduleLookbackDays(),Db.now()+input.scheduleEveryMinutes()*60_000L,actor.id(),id);
+        String query=blank(input.scheduleQuery());
+        if(input.scheduleEnabled()) {
+            if(definition.isBatch()||!input.enabled()) throw ApiException.bad("定时计划须选择已启用的论文来源");
+            if(definition.isCrossref()&&!blank(input.scheduleIssn()).matches("[0-9]{4}-[0-9]{3}[0-9Xx]")) throw ApiException.bad("Crossref 定时采集需要有效的期刊 ISSN");
+            if(definition.isOpenAlex()) {
+                if(!openAlexKeyConfigured) throw ApiException.conflict("启用 OpenAlex 定时计划前请配置服务器 API key");
+                OpenAlexClient.validateScope(new Create(id,"",query,"",null,null,input.schedulePageSize(),input.scheduleMaxPages(),null,"BOUNDED",null,null,null));
+            }
+        }
+        if(definition.isOpenAlex()&&input.scheduleQuery()==null&&!input.scheduleEnabled()) {
+            // Older clients can change source settings but do not know about OpenAlex schedules.
+            db.update("UPDATE crawl_source SET enabled=?,config_version=config_version+1,min_interval_ms=?,schedule_enabled=? WHERE id=?",
+                input.enabled(),input.minIntervalMs(),input.enabled()&&flag(source,"scheduleEnabled"),id);
+        } else {
+            db.update("""
+                UPDATE crawl_source SET enabled=?,config_version=config_version+1,min_interval_ms=?,schedule_enabled=?,schedule_every_minutes=?,schedule_issn=?,schedule_query=?,schedule_page_size=?,schedule_max_pages=?,schedule_lookback_days=?,next_schedule_at=?,schedule_user_id=? WHERE id=?
+                """,input.enabled(),input.minIntervalMs(),input.scheduleEnabled(),input.scheduleEveryMinutes(),definition.isCrossref()?blank(input.scheduleIssn()).toUpperCase(Locale.ROOT):"",definition.isOpenAlex()?query:"",input.schedulePageSize(),input.scheduleMaxPages(),input.scheduleLookbackDays(),Db.now()+input.scheduleEveryMinutes()*60_000L,actor.id(),id);
+        }
         if(!input.enabled()) db.update("UPDATE crawl_task SET stop_requested=TRUE,version=version+1 WHERE source_id=? AND state IN ('PENDING','RUNNING','RETRYING')",id);
         imports.audit(actor.id(),id,"CRAWL_SOURCE_CONFIG",null,null,json.writeValueAsString(Map.of("configVersion",input.version()+1,"settings",input)));return sources().stream().filter(s->s.get("id").equals(id)).findFirst().orElseThrow();
     }
@@ -190,20 +212,32 @@ public class CrawlStore {
     @Transactional
     public void scheduleDue() {
         long now=Db.now();
-        for(var candidate:db.rows("SELECT id FROM crawl_source WHERE id='crossref' AND enabled=TRUE AND schedule_enabled=TRUE AND next_schedule_at<=?",now)) {
+        for(var candidate:db.rows("SELECT id FROM crawl_source WHERE id IN ('crossref','openalex') AND enabled=TRUE AND schedule_enabled=TRUE AND next_schedule_at<=? ORDER BY id",now)) {
             var source=sourceLock(str(candidate,"id"));
             if(!flag(source,"enabled")||!flag(source,"scheduleEnabled")||num(source,"nextScheduleAt")>now) continue;
             var admins=db.rows("SELECT * FROM app_user WHERE id=? AND role='ADMIN'",source.get("scheduleUserId"));
-            if(admins.isEmpty()) {db.update("UPDATE crawl_source SET schedule_enabled=FALSE WHERE id=?",source.get("id"));continue;}
+            if(admins.isEmpty()) {db.update("UPDATE crawl_source SET schedule_enabled=FALSE,config_version=config_version+1 WHERE id=?",source.get("id"));continue;}
+            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND (state IN ('RUNNING','RETRYING') OR (state='PENDING' AND runnable=TRUE))",source.get("id"))>0) {
+                db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+60_000,source.get("id"));continue;
+            }
             db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+num(source,"scheduleEveryMinutes")*60_000,source.get("id"));
-            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND state IN ('PENDING','RUNNING','RETRYING')",source.get("id"))>0) continue;
-            String issn=str(source,"scheduleIssn"),scope=scopeKey(issn,"","",null,null);
-            LocalDate end=LocalDate.now(ZoneOffset.UTC).minusDays(1),start=end.minusDays(num(source,"scheduleLookbackDays")-1);
-            var checkpoint=db.rows("SELECT successful_until FROM crawl_checkpoint WHERE source_id=? AND scope_key=?",source.get("id"),scope);
-            if(!checkpoint.isEmpty()) start=LocalDate.parse(str(checkpoint.getFirst(),"successfulUntil"));
-            if(start.isAfter(end)) continue;
-            if(start.plusDays(30).isBefore(end)) end=start.plusDays(30);
-            var admin=admins.getFirst();createLocked(new Create(str(source,"id"),issn,"","",start.toString(),end.toString(),(int)num(source,"schedulePageSize"),(int)num(source,"scheduleMaxPages"),null,"INCREMENTAL",(int)(num(source,"schedulePageSize")*num(source,"scheduleMaxPages")),null,null),new AuthService.Actor(str(admin,"id"),str(admin,"username"),str(admin,"displayName"),"ADMIN"),source,true);
+            String id=str(source,"id");
+            int size=(int)num(source,"schedulePageSize"),pages=(int)num(source,"scheduleMaxPages");
+            Create task;
+            if(id.equals("openalex")) {
+                if(!openAlexKeyConfigured) continue;
+                task=new Create(id,"",str(source,"scheduleQuery"),"",null,null,size,pages,null,"BOUNDED",null,null,null);
+            } else {
+                String issn=str(source,"scheduleIssn"),scope=scopeKey(issn,"","",null,null);
+                LocalDate end=LocalDate.now(ZoneOffset.UTC).minusDays(1),start=end.minusDays(num(source,"scheduleLookbackDays")-1);
+                var checkpoint=db.rows("SELECT successful_until FROM crawl_checkpoint WHERE source_id=? AND scope_key=?",id,scope);
+                if(!checkpoint.isEmpty()) start=LocalDate.parse(str(checkpoint.getFirst(),"successfulUntil"));
+                if(start.isAfter(end)) continue;
+                if(start.plusDays(30).isBefore(end)) end=start.plusDays(30);
+                task=new Create(id,issn,"","",start.toString(),end.toString(),size,pages,null,"INCREMENTAL",null,null,null);
+            }
+            var admin=admins.getFirst();
+            createLocked(task,new AuthService.Actor(str(admin,"id"),str(admin,"username"),str(admin,"displayName"),"ADMIN"),source,true);
         }
     }
     @Transactional

@@ -69,6 +69,8 @@ jobs:
       - name: Exercise applicant and reviewer workflows in headless Chromium
         env:
           SERVER_ADDRESS: 127.0.0.1
+          # This isolated browser test saves schedules. Its crawl worker is disabled.
+          OPENALEX_API_KEY: local-browser-fixture
           PORT: '18783'
           MANAGEMENT_PORT: '18784'
           APP_DEMO: 'true'
@@ -342,7 +344,7 @@ jobs:
         run: |
           install -d -m 700 "$DOCKER_CONFIG"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Check whether the production runtime can serve this web release
+      - name: Prepare a release layer using the cached production runtime
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/academic-ghcr-auth
         run: |
@@ -350,7 +352,7 @@ jobs:
           # A change to the deployed runtime recipe also requires a full build.
           recipe=f5a21deb721c3f3084e1efe58530599f3302eec94ec96e7148fc899e517532a2
           if [[ "$(sha256sum backend/Dockerfile.runtime | cut -d' ' -f1)" != "$recipe" ]]; then exit 0; fi
-          base="$(awk '$1 == "FROM" {print $2}' backend/Dockerfile.web-runtime)"
+          base="$(awk '$1 == "FROM" {print $2; exit}' backend/Dockerfile.web-runtime)"
           if ! docker pull --platform linux/amd64 "$base"; then exit 0; fi
           container="$(docker create "$base")"
           trap 'docker rm "$container" >/dev/null' EXIT
@@ -358,6 +360,9 @@ jobs:
           mkdir "$RUNNER_TEMP/web-image"
           python3 scripts/prepare-web-image.py "$RUNNER_TEMP/base.jar" \
             backend/build/libs/academic-platform-api.jar "$RUNNER_TEMP/web-image/web"
+          if [[ -d "$RUNNER_TEMP/web-image/jar-delta" ]]; then
+            cp backend/start-cached-jar.sh "$RUNNER_TEMP/web-image/jar-delta/"
+          fi
       - name: Build and push an immutable release
         id: image
         env:
@@ -368,14 +373,20 @@ jobs:
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           recipe=backend/Dockerfile.runtime
           context=backend
-          if [[ -d "$RUNNER_TEMP/web-image/web" ]]; then
-            recipe=backend/Dockerfile.web-runtime
-            context="$RUNNER_TEMP/web-image"
-          fi
+          target=()
+          for layer in web jar-delta; do
+            if [[ -d "$RUNNER_TEMP/web-image/$layer" ]]; then
+              recipe=backend/Dockerfile.web-runtime
+              context="$RUNNER_TEMP/web-image"
+              target=(--target "$layer")
+              break
+            fi
+          done
           docker buildx create --name academic-ci-builder --driver docker-container --use
           docker buildx build \
             --platform linux/amd64 \
             --file "$recipe" \
+            "${target[@]}" \
             --build-arg "REVISION=$GITHUB_SHA" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
@@ -386,16 +397,15 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
           printf 'Published API image: %s@%s\n' "$IMAGE_NAME" "$digest" >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify the published web layer over HTTP before deployment
+      - name: Verify the published runtime and web assets over HTTP before deployment
         if: steps.image.outcome == 'success'
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/academic-ghcr-auth
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           set -euo pipefail
-          web="$RUNNER_TEMP/web-image/web"
-          [[ -d "$web" ]] || exit 0
-          container="$(docker run -d --read-only --tmpfs /tmp -p 127.0.0.1::8080 \
+          web=frontend/web
+          container="$(docker run -d --read-only --tmpfs /tmp:size=64m,mode=1777 -p 127.0.0.1::8080 \
             -e APP_DEMO=true -e DEMO_COUNT=0 -e CRAWL_WORKER_ENABLED=false \
             -e 'DB_URL=jdbc:h2:mem:release;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=YEAR;DB_CLOSE_DELAY=-1' \
             "$IMAGE_NAME@$IMAGE_DIGEST")"

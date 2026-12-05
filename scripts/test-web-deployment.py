@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from html.parser import HTMLParser
 import importlib.util
 import io
+import os
 from pathlib import Path
 import posixpath
 import re
@@ -33,6 +34,31 @@ web_image = load_module('web_image', ROOT / 'scripts/prepare-web-image.py')
 
 
 class WebRuntimeLayer(unittest.TestCase):
+    def test_changed_application_uses_exact_tested_jar_and_rejects_wrong_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base, tested, delta = root / 'app.jar', root / 'new.jar', root / 'jar-delta'
+            dependency = bytes(range(256)) * 32
+            def write(path, app, dep):
+                with ZipFile(path, 'w') as jar:
+                    jar.writestr('BOOT-INF/classes/App.class', app)
+                    jar.writestr('BOOT-INF/lib/example.jar', dep)
+                    jar.writestr('BOOT-INF/layers.idx', 'index')
+            write(base, b'original', dependency)
+            write(tested, b'new release classes', dependency)
+            self.assertTrue(web_image.prepare_jar_delta(base, tested, delta))
+            script = delta / 'start-cached-jar.sh'
+            shutil.copyfile(ROOT / 'backend' / script.name, script)
+            stub = root / 'java'
+            stub.write_text('#!/bin/sh\n[ "$1" = "-jar" ] && [ "$3" = "--test" ] && cmp "$2" "$TESTED"\n')
+            stub.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'], TMPDIR=str(root), TESTED=str(tested))
+            run = ['sh', str(script), '--test']
+            subprocess.run(run, env=env, check=True, capture_output=True)
+            write(base, b'original', b'x' * len(dependency))
+            self.assertFalse(web_image.prepare_jar_delta(base, tested, root / 'other-delta'))
+            self.assertNotEqual(subprocess.run(run, env=env, capture_output=True).returncode, 0)
+
     def test_only_equivalent_backend_and_complete_web_layer_can_reuse_runtime(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

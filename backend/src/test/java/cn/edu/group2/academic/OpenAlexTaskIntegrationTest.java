@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.*;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
@@ -66,6 +67,44 @@ class OpenAlexTaskIntegrationTest {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/"+path)).timeout(Duration.ofSeconds(20));if(token!=null) builder.header("Authorization","Bearer "+token);
         if(input==null) builder.method(method,HttpRequest.BodyPublishers.noBody());else builder.header("Content-Type","application/json").method(method,HttpRequest.BodyPublishers.ofString(json.writeValueAsString(input)));
         return http.send(builder.build(),HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+    Map<String,Object> source(String id) { return db.one("SELECT * FROM crawl_source WHERE id=?",id); }
+    int configVersion(String id) { return (int)CrawlStore.num(source(id),"configVersion"); }
+
+    @Test @Transactional void independentDuePlansFetchTheNewestOpenAlexPapersWhileDraftsWait() {
+        create(2); // An unstarted manual task must not block this source's schedule.
+        store.settings("crossref",new CrawlStore.Settings(configVersion("crossref"),true,1000,true,1440,"0098-5589",2,1,1),admin);
+        store.settings("openalex",new CrawlStore.Settings(configVersion("openalex"),true,1000,true,60,"",2,1,1," "+scope+" "),admin);
+        db.update("UPDATE crawl_source SET next_schedule_at=0 WHERE id IN ('crossref','openalex')");
+        store.scheduleDue();
+        var crossref=db.one("SELECT * FROM crawl_task WHERE created_by=? AND source_id='crossref' AND runnable=TRUE",admin.id());
+        assertEquals("INCREMENTAL",crossref.get("mode"));assertEquals("0098-5589",crossref.get("issn"));
+        var first=db.one("SELECT * FROM crawl_task WHERE created_by=? AND source_id='openalex' AND runnable=TRUE",admin.id());
+        assertEquals("BOUNDED",first.get("mode"));assertEquals(scope,first.get("queryText"));assertEquals(2L,CrawlStore.num(first,"maxRecords"));
+        db.update("UPDATE crawl_source SET next_schedule_at=0 WHERE id='openalex'");store.scheduleDue();
+        assertEquals(1L,db.count("SELECT COUNT(*) FROM crawl_task WHERE created_by=? AND source_id='openalex' AND runnable=TRUE",admin.id()));
+        var latest=paper("scheduled");page(1,1,List.of(latest));run(first);
+        assertEquals("SUCCESS",state(first).get("state"));assertEquals(1L,CrawlStore.num(state(first),"inserted"));
+        assertTrue(requests.getFirst().getQuery().contains("sort=publication_date:desc,display_name:asc"));
+
+        db.update("UPDATE crawl_source SET next_schedule_at=0 WHERE id='openalex'");store.scheduleDue();
+        var second=db.one("SELECT * FROM crawl_task WHERE source_id='openalex' AND created_by=? AND runnable=TRUE AND state='PENDING'",admin.id());
+        page(1,1,List.of(latest));run(second);
+        assertEquals(1L,CrawlStore.num(state(second),"unchanged"));assertEquals(0,db.count("SELECT COUNT(*) FROM crawl_checkpoint WHERE source_id='openalex'"));
+    }
+
+    @Test @Transactional void legacySourceUpdatesPreserveOpenAlexScheduleAndExplicitDisableStopsIt() {
+        var enable=new CrawlStore.Settings(configVersion("openalex"),true,1000,true,120,"",2,3,1,scope);
+        assertThrows(ApiException.class,()->new CrawlStore(db,imports,json,"").settings("openalex",enable,admin));
+        store.settings("openalex",enable,admin);
+        var original=source("openalex");
+        store.settings("openalex",new CrawlStore.Settings(configVersion("openalex"),true,2400,false,1440,"",50,20,1),admin);
+        var edited=source("openalex");
+        assertEquals(2400L,CrawlStore.num(edited,"minIntervalMs"));
+        for(String key:List.of("scheduleEnabled","scheduleQuery","scheduleEveryMinutes","schedulePageSize","scheduleMaxPages","nextScheduleAt","scheduleUserId"))
+            assertEquals(original.get(key),edited.get(key),key);
+        store.settings("openalex",new CrawlStore.Settings(configVersion("openalex"),false,2400,false,1440,"",50,20,1),admin);
+        assertFalse(CrawlStore.flag(source("openalex"),"scheduleEnabled"));
     }
     @Test void httpRequiresAdminAndPendingTasksDoNotExposeKey() throws Exception {
         String user="oa-user-"+scope.substring(2,18);auth.createUser(user,"OpenAlexFixture2026!","合成普通用户","USER");

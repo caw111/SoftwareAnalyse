@@ -16,7 +16,7 @@ CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
 IDENTIFIER = r"[a-zA-Z0-9_-]+"
 PUBLIC = re.compile(rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?)")
 CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|tasks(?:/{IDENTIFIER})?)")
-CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/crossref/settings)")
+CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/(?:crossref|openalex)/settings)")
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
     rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes"

@@ -44,18 +44,21 @@ async function testWorkflows(browser, origin) {
       reviewer.waitForResponse('**/api/admin/crawl/sources'),
       button(reviewer, '来源采集').click()
     ]);
-    const original = (await sourcesResponse.json()).find(source => source.id === 'crossref');
-    const schedule = reviewer.getByRole('form', {name:'期刊定时更新'});
+    const sources = await sourcesResponse.json();
+    const openalex = sources.find(source => source.id === 'openalex');
+    const schedule = reviewer.locator('#crawl-schedule-form');
     const sourceSelector = reviewer.getByLabel('数据来源');
-    await sourceSelector.selectOption('openalex');
+    await sourceSelector.selectOption('cnipa-patents');
     await schedule.waitFor({state:'hidden'});
     await sourceSelector.selectOption('crossref');
     const enabled = schedule.locator('[name=scheduleEnabled]');
     const issn = schedule.locator('[name=scheduleIssn]');
+    const query = schedule.locator('[name=scheduleQuery]');
     const interval = schedule.locator('[name=scheduleEveryMinutes]');
-    async function saveSchedule() {
+    async function saveSchedule(sourceId = 'crossref') {
+      const original = sources.find(source => source.id === sourceId);
       const [response] = await Promise.all([
-        reviewer.waitForResponse('**/api/admin/crawl/sources/crossref/settings'),
+        reviewer.waitForResponse('**/api/admin/crawl/sources/' + sourceId + '/settings'),
         button(reviewer, '保存定时计划').click()
       ]);
       const saved = await response.json();
@@ -71,11 +74,33 @@ async function testWorkflows(browser, origin) {
     assert.equal(daily.scheduleEnabled, true);
     assert.equal(daily.scheduleIssn, '0098-5589');
     assert.equal(daily.scheduleEveryMinutes, 1440);
+    await sourceSelector.selectOption('openalex');
+    await query.waitFor();
+    assert.equal(await issn.isVisible(), false);
+    assert.equal(await enabled.isEnabled(), openalex.apiKeyConfigured);
+    await query.fill('software testing');
+    await interval.fill('360');
+    if (openalex.apiKeyConfigured) await enabled.check();
+    const topical = await saveSchedule('openalex');
+    assert.equal(topical.scheduleQuery, 'software testing');
+    assert.equal(topical.scheduleEveryMinutes, 360);
+    assert.equal(topical.scheduleEnabled, openalex.apiKeyConfigured);
     await button(reviewer, '返回工作台').click();
     await button(reviewer, '来源采集').click();
     await schedule.waitFor();
     assert.equal(await enabled.isChecked(), true);
     assert.equal(await issn.inputValue(), '0098-5589');
+    assert.equal(await interval.inputValue(), '1440');
+    await sourceSelector.selectOption('openalex');
+    assert.equal(await query.inputValue(), 'software testing');
+    assert.equal(await interval.inputValue(), '360');
+    assert.equal(await enabled.isChecked(), openalex.apiKeyConfigured);
+    if (openalex.apiKeyConfigured) {
+      await enabled.uncheck();
+      assert.equal((await saveSchedule('openalex')).scheduleEnabled, false);
+    }
+    await sourceSelector.selectOption('crossref');
+    assert.equal(await enabled.isChecked(), true);
     await interval.fill('720');
     assert.equal((await saveSchedule()).scheduleEveryMinutes, 720);
     await enabled.uncheck();

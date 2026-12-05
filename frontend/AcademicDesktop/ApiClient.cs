@@ -154,7 +154,7 @@ public sealed class CrawlSourceVm(JsonNode data)
     public string UnavailableReason => Data.Text("deprecationReason") is { Length: > 0 } reason ? reason
         : Deprecated ? "该来源已弃用，仅保留既有成果和采集历史。" : "该来源当前不可用于新建任务或修改配置。";
     public bool SupportsIncremental => Available && IsCrossref && (Data["supportsIncremental"] == null ? Id == "crossref" : Data.Flag("supportsIncremental"));
-    public bool SupportsSchedule => Available && IsCrossref && (Data["supportsSchedule"] == null ? Id == "crossref" : Data.Flag("supportsSchedule"));
+    public bool SupportsSchedule => Available && IsApi && (Data["supportsSchedule"] == null ? IsCrossref : Data.Flag("supportsSchedule"));
     public string Label => Name + (OutcomeType.Length > 0 ? " · " + Labels.Type(OutcomeType) : "") + (Deprecated ? " · 已弃用" : "");
     public IReadOnlyList<CrawlBatchVm> Batches => Data["batches"] is JsonArray batches ? batches.Items().Select(item => new CrawlBatchVm(item)).ToList() : [];
 }
