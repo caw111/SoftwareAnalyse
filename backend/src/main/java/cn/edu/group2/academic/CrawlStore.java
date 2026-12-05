@@ -238,7 +238,7 @@ public class CrawlStore {
             if(!flag(source,"enabled")||!flag(source,"scheduleEnabled")||num(source,"nextScheduleAt")>now) continue;
             var admins=db.rows("SELECT * FROM app_user WHERE id=? AND role='ADMIN'",source.get("scheduleUserId"));
             if(admins.isEmpty()) {db.update("UPDATE crawl_source SET schedule_enabled=FALSE,config_version=config_version+1 WHERE id=?",source.get("id"));continue;}
-            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND (state IN ('RUNNING','RETRYING') OR (state='PENDING' AND runnable=TRUE))",source.get("id"))>0) {
+            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND mode<>'BACKFILL' AND (state IN ('RUNNING','RETRYING') OR (state='PENDING' AND runnable=TRUE))",source.get("id"))>0) {
                 db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+60_000,source.get("id"));continue;
             }
             db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+num(source,"scheduleEveryMinutes")*60_000,source.get("id"));
@@ -264,7 +264,13 @@ public class CrawlStore {
     @Transactional
     public Lease claimNext() {
         long now=Db.now();
-        for(var candidate:db.rows("SELECT t.id,t.source_id FROM crawl_task t JOIN crawl_source s ON s.id=t.source_id WHERE ((t.state IN ('PENDING','RETRYING') AND (t.runnable=TRUE OR t.stop_requested=TRUE) AND t.next_run_at<=?) OR (t.state='RUNNING' AND t.lease_until<=?)) AND (t.stop_requested=TRUE OR s.enabled=FALSE OR t.state='RUNNING' OR (s.next_request_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?))) ORDER BY t.created_at,t.id LIMIT 20",now,now,now,now)) {
+        for(var candidate:db.rows("""
+            SELECT t.id,t.source_id FROM crawl_task t JOIN crawl_source s ON s.id=t.source_id
+            WHERE ((t.state IN ('PENDING','RETRYING') AND (t.runnable=TRUE OR t.stop_requested=TRUE) AND t.next_run_at<=?)
+                OR (t.state='RUNNING' AND t.lease_until<=?)) AND (t.stop_requested=TRUE OR s.enabled=FALSE OR t.state='RUNNING'
+                OR (s.next_request_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?)))
+            ORDER BY CASE WHEN t.state='RUNNING' THEN 0 WHEN t.mode='BACKFILL' THEN 2 ELSE 1 END,t.created_at,t.id LIMIT 20
+            """,now,now,now,now)) {
             var source=sourceLock(str(candidate,"sourceId"));var task=taskLock(str(candidate,"id"));String state=str(task,"state");
             if(Set.of("SUCCESS","FAILED","STOPPED").contains(state)) continue;
             if(!CrawlSourceCatalog.source(str(source,"id")).available()) {stop(task,source,"SOURCE_DEPRECATED");continue;}

@@ -41,9 +41,33 @@ GitHub 仓库 `caw111/SoftwareAnalyse` 的 `DEPLOY_HOST`、`DEPLOY_KNOWN_HOSTS` 
 
 ### 从 2024 年开始补采论文
 
-在生产机的 root 终端，用同一发布版本的 `scripts/backfill-papers.py` 和 `scripts/configure-paper-schedules.py`。将两个文件放在同一目录后执行以下命令。截止日期固定，包含当天。
+在生产机的 root 终端运行。下面的安装命令从 GitHub 取得两个脚本，按发布时记录的 SHA-256 校验，安装到 `/root/academic-paper-backfill`。如果该目录已有这两个版本的脚本，可以跳过安装。
 
 ```bash
+(
+  set -eu
+  umask 077
+  stage=$(mktemp -d)
+  trap 'rm -f -- "$stage/backfill-papers.py" "$stage/configure-paper-schedules.py"; rmdir -- "$stage"' EXIT
+  cd "$stage"
+  ref=4c2a721c357fc26b45e6c4e6505150f790d77f65
+  for script in backfill-papers.py configure-paper-schedules.py; do
+    curl -fsSL --retry 3 --connect-timeout 10 -H 'Accept: application/vnd.github.raw+json' \
+      "https://api.github.com/repos/caw111/SoftwareAnalyse/contents/scripts/$script?ref=$ref" -o "$script"
+  done
+  sha256sum -c <<'HASHES'
+a439dbb35011de0518e3098b53c9a220b36a89cbf223d65bc8448ebe12159411  backfill-papers.py
+52471cfc61fdbf369348da1ee97663dd5e3afbad38c233edb5a952926d3d5427  configure-paper-schedules.py
+HASHES
+  install -d -m 700 /root/academic-paper-backfill
+  install -m 600 -- *.py /root/academic-paper-backfill/
+)
+```
+
+进入脚本目录，读取生产数据库卷容量，然后启动 Crossref。截止日期固定，包含当天。
+
+```bash
+cd /root/academic-paper-backfill
 python3 ./backfill-papers.py --source openalex --until-date 2026-12-05 --preflight-only
 systemd-run --collect --unit=academic-backfill-crossref /usr/bin/python3 -u "$PWD/backfill-papers.py" --source crossref --until-date 2026-12-05 --min-free-gib 2
 ```
@@ -53,6 +77,7 @@ Crossref 按 ISSN `0098-5589` 补采期刊论文。OpenAlex 沿用 `software eng
 OpenAlex 容量估算取自一次独立 PostgreSQL 17 实测。2024、2025、2026 年各入库 100 条，数据库从 11,335,347 增至 36,984,499 字节。按候选量线性外推约增长 97 GiB。对这一范围，示例以 150 GiB 可用空间开工，包含样本差异的余量与 15 GiB 运行保留空间。若备份也写入同一个卷，请额外预留备份容量。核实生产卷可用空间后再运行：
 
 ```bash
+cd /root/academic-paper-backfill
 systemd-run --collect --unit=academic-backfill-openalex /usr/bin/python3 -u "$PWD/backfill-papers.py" --source openalex --until-date 2026-12-05 --required-free-gib 150 --min-free-gib 15
 journalctl -u academic-backfill-openalex -n 15 --no-pager
 ```
