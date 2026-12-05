@@ -35,10 +35,11 @@ public class OpenAlexClient {
         int records=input.maxRecords()==null?size*pages:input.maxRecords();
         String query=CrawlStore.blank(input.query()),mode=CrawlStore.blank(input.mode());
         if(query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)) throw ApiException.bad("OpenAlex须填写1至200字的单行关键词");
-        if(!mode.isEmpty()&&!mode.equals("BOUNDED")||records<1||records>10000||records%size!=0) throw ApiException.bad("OpenAlex仅支持有界采集，原始条数预算须为每页条数的整数倍且不超过10000");
+        boolean backfill=mode.equals("BACKFILL");
+        if(!mode.isEmpty()&&!mode.equals("BOUNDED")&&!backfill||records<1||records>10000||records%size!=0) throw ApiException.bad("OpenAlex支持有界采集和出版日期补采，条数预算须为每页条数的整数倍且不超过10000");
         if(!CrawlStore.blank(input.issn()).isEmpty()||!CrawlStore.blank(input.doi()).isEmpty()||!CrawlStore.blank(input.batchId()).isEmpty()
-            ||!CrawlStore.blank(input.fromDate()).isEmpty()||!CrawlStore.blank(input.untilDate()).isEmpty()||input.directScope()!=null)
-            throw ApiException.bad("OpenAlex初版仅支持关键词和可选出版年，不支持DOI、ISSN、公告批次或更新时间窗口");
+            ||!backfill&&(!CrawlStore.blank(input.fromDate()).isEmpty()||!CrawlStore.blank(input.untilDate()).isEmpty())||input.directScope()!=null)
+            throw ApiException.bad("OpenAlex按关键词检索；仅补采模式使用出版日期窗口");
         if(!validYear(input.fromPublicationYear())||!validYear(input.toPublicationYear())||input.fromPublicationYear()!=null&&input.toPublicationYear()!=null&&input.fromPublicationYear()>input.toPublicationYear()) throw ApiException.bad("OpenAlex出版年范围不合法");
     }
     private static boolean validYear(Integer value) {return value==null||value>=1000&&value<=2200;}
@@ -49,20 +50,26 @@ public class OpenAlexClient {
         catch(NumberFormatException ex) {throw invalid("OpenAlex页断点须为1至100的整数");}
     }
     URI requestUri(Map<String,Object> task) {
-        long size=CrawlStore.num(task,"pageSize"),records=CrawlStore.num(task,"maxRecords"),received=CrawlStore.num(task,"received");int page=page(task);
+        long size=CrawlStore.num(task,"pageSize"),records=CrawlStore.num(task,"maxRecords"),received=CrawlStore.num(task,"received");
+        boolean backfill="BACKFILL".equals(task.get("mode"));
+        int page=backfill?0:page(task);
         String query=CrawlStore.str(task,"queryText");
-        if(!CrawlStore.str(task,"mode").equals("BOUNDED")||query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)
-            ||size<1||size>100||records<1||records>10000||records%size!=0||received!=(page-1L)*size||received+size>records||page*size>10000)
+        if(!backfill&&!CrawlStore.str(task,"mode").equals("BOUNDED")||query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)
+            ||size<1||size>100||records<1||records>10000||records%size!=0||!backfill&&received!=(page-1L)*size||received>=records||page*size>10000)
             throw invalid("OpenAlex任务范围、固定页大小或已提交断点不一致");
         String filter="type:article|conference-paper";
+        if(backfill) filter+=",from_publication_date:"+task.get("fromDate")+",to_publication_date:"+task.get("untilDate");
         if(task.get("fromPublicationYear")!=null) filter+=",from_publication_date:"+task.get("fromPublicationYear")+"-01-01";
         if(task.get("toPublicationYear")!=null) filter+=",to_publication_date:"+task.get("toPublicationYear")+"-12-31";
         return URI.create(ENDPOINT+"/works?search="+CrossrefClient.encode(query)+"&filter="+CrossrefClient.encode(filter)
-            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(SELECT)+"&page="+page+"&per_page="+size);
+            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(SELECT)
+            +(backfill?"&cursor="+CrossrefClient.encode(CrawlStore.str(task,"nextCursor")):"&page="+page)+"&per_page="+Math.min(size,records-received));
     }
     CrawlPage fetch(CrawlStore.Lease lease) {
         URI uri=requestUri(lease.task());checkRobots(lease);
-        var response=request(lease,uri,headers());requireSuccess(response);
+        var response=request(lease,uri,headers());
+        if("BACKFILL".equals(lease.task().get("mode"))) CrossrefClient.checkBackfillCursor(response.status(),response.body(),lease.task());
+        requireSuccess(response);
         if(!response.header("Content-Type").toLowerCase(Locale.ROOT).contains("json")) throw new CrawlFailure("NON_JSON","OpenAlex未返回JSON，不能视作空结果",false);
         return parse(lease.task(),uri.toString(),response.body(),response);
     }
@@ -99,12 +106,31 @@ public class OpenAlexClient {
         JsonNode root;
         try {root=json.readTree(body);} catch(RuntimeException ex) {throw invalid("OpenAlex JSON无法解析，未推进断点");}
         if(root==null||!root.path("meta").isObject()||!root.path("results").isArray()) throw invalid("OpenAlex缺少meta/results信封");
-        var meta=root.path("meta");var items=root.path("results");long total=integer(meta.path("count"));int page=page(task);long size=CrawlStore.num(task,"pageSize"),offset=(page-1L)*size;
-        if(total<0||integer(meta.path("page"))!=page||integer(meta.path("per_page"))!=size||items.size()>size||items.size()>0&&offset+items.size()>total||items.size()<size&&offset+items.size()<total)
+        var meta=root.path("meta");var items=root.path("results");long total=integer(meta.path("count"));
+        boolean backfill="BACKFILL".equals(task.get("mode")),finished;
+        long size=CrawlStore.num(task,"pageSize");
+        if(total<0||integer(meta.path("per_page"))!=size||items.size()>size)
             throw invalid("OpenAlex页码、条数或总量不一致，不能报告完整或推进断点");
+        String next;
+        if(backfill) {
+            var cursor=meta.path("next_cursor");
+            if(!cursor.isNull()&&!cursor.isString()) throw invalid("OpenAlex补采响应缺少有效的 next_cursor");
+            finished=cursor.isNull();
+            next=finished?"":cursor.asText();
+            if(!finished&&(items.isEmpty()||next.isBlank()||next.length()>16000||next.equals(task.get("nextCursor"))||next.codePoints().anyMatch(Character::isISOControl)))
+                throw invalid("OpenAlex补采游标无法确认页面边界");
+            if(finished&&CrawlStore.num(task,"backfillOffset")+CrawlStore.num(task,"received")+items.size()!=total)
+                throw new CrawlFailure("BACKFILL_COUNT_MISMATCH","来源末页总量与本窗口已扫描条数不一致，需从窗口起点重新核对",false);
+        } else {
+            int page=page(task);long offset=(page-1L)*size;
+            if(integer(meta.path("page"))!=page||items.size()>0&&offset+items.size()>total||items.size()<size&&offset+items.size()<total)
+                throw invalid("OpenAlex页码、条数或总量不一致，不能报告完整或推进断点");
+            finished=offset+items.size()>=total;next=Integer.toString(page+1);
+        }
         var works=new ArrayList<ImportService.WorkInput>();var exclusions=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();int index=0;
         for(var item:items) {
             try {
+                if(backfill&&!CrawlStore.inPublicationWindow(task,item.path("publication_date").asText(""))) throw new IllegalArgumentException("BACKFILL_SCOPE_MISMATCH");
                 var work=map(item);
                 if(!seen.add(work.sourceKey())) throw new IllegalArgumentException("DUPLICATE_SOURCE_IDENTIFIER");
                 if(!validator.validate(work).isEmpty()||json.writeValueAsString(work.details()).length()>16000||item.toString().length()>1_000_000) throw new IllegalArgumentException("INVALID_RECORD_LIMITS");
@@ -112,7 +138,7 @@ public class OpenAlexClient {
             } catch(RuntimeException ex) {exclusions.add(Map.of("index",index,"sourceKey",limit(item.path("id").asText(""),300),"reason",limit(Objects.toString(ex.getMessage(),"INVALID_ITEM"),300),"checksum",AuthService.hash(item.toString())));}
             index++;
         }
-        return new CrawlPage(url,body,response.status(),response.header("ETag"),response.header("Last-Modified"),items.size(),works,exclusions,Integer.toString(page+1),offset+items.size()>=total);
+        return new CrawlPage(url,body,response.status(),response.header("ETag"),response.header("Last-Modified"),items.size(),works,exclusions,next,finished);
     }
     private static long integer(JsonNode node) {
         if(!node.isIntegralNumber()) throw invalid("OpenAlex计数字段不是整数");

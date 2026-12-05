@@ -37,7 +37,9 @@ public class CrossrefClient {
                 +(direct.containerTitle().isBlank()?"":"&query.container-title="+encode(direct.containerTitle()))
                 +(query.isBlank()?"":"&query.bibliographic="+encode(query.strip()))+(mailto.isEmpty()?"":"&mailto="+encode(mailto)));
         }
-        String filter="from-index-date:"+task.get("fromDate")+",until-index-date:"+task.get("untilDate");
+        String filter="BACKFILL".equals(task.get("mode"))
+            ? "from-pub-date:"+task.get("fromDate")+",until-pub-date:"+task.get("untilDate")+",type:journal-article"
+            : "from-index-date:"+task.get("fromDate")+",until-index-date:"+task.get("untilDate");
         if(!CrawlStore.str(task,"issn").isEmpty()) filter+=",issn:"+task.get("issn");
         if(task.get("fromPublicationYear")!=null) filter+=",from-pub-date:"+task.get("fromPublicationYear");
         if(task.get("toPublicationYear")!=null) filter+=",until-pub-date:"+task.get("toPublicationYear");
@@ -49,7 +51,9 @@ public class CrossrefClient {
     private static long rowsFor(Map<String,Object> task) {return Math.min(CrawlStore.num(task,"pageSize"),CrawlStore.num(task,"maxRecords")-CrawlStore.num(task,"received"));}
     CrawlPage fetch(CrawlStore.Lease lease) {
         URI uri=requestUri(lease);checkRobots(lease,uri.getRawPath());
-        var cached=store.cached(uri.toString());var headers=headers();
+        // Crossref may repeat a cursor URL while advancing server-side. Each backfill page must be fetched live.
+        boolean cacheable=!"BACKFILL".equals(lease.task().get("mode"));
+        var cached=cacheable?store.cached(uri.toString()):null;var headers=headers();
         if(cached!=null) {
             if(!CrawlStore.str(cached,"etag").isEmpty()) headers.put("If-None-Match",CrawlStore.str(cached,"etag"));
             if(!CrawlStore.str(cached,"lastModified").isEmpty()) headers.put("If-Modified-Since",CrawlStore.str(cached,"lastModified"));
@@ -63,7 +67,7 @@ public class CrossrefClient {
         } else {
             requireSuccess(response,lease);
             if(!response.header("Content-Type").toLowerCase(Locale.ROOT).contains("json")) throw new CrawlFailure("NON_JSON","来源未返回 JSON，可能是登录页或访问条件页面",false);
-            store.cache(lease,uri.toString(),response,Db.now()+86_400_000);
+            if(cacheable) store.cache(lease,uri.toString(),response,Db.now()+86_400_000);
         }
         return parse(lease.task(),uri.toString(),body,response);
     }
@@ -93,10 +97,16 @@ public class CrossrefClient {
         if(status==200) return;
         if(status==401||status==403||status==412||status>=300&&status<400) throw new CrawlFailure("ACCESS_RESTRICTED","来源拒绝访问或要求跳转，请管理员核查访问条件；不会绕过限制",false);
         if((status==400||status==404)&&!CrawlStore.str(task,"doi").isEmpty()) throw new CrawlFailure("DOI_NOT_FOUND","来源未返回该 DOI，请核对标识",false);
-        if((status==400||status==404)&&!CrawlStore.str(task,"nextCursor").equals("*"))
+        if("BACKFILL".equals(task.get("mode"))) {
+            checkBackfillCursor(status,body,task);
+        } else if((status==400||status==404)&&!CrawlStore.str(task,"nextCursor").equals("*"))
             throw new CrawlFailure("CURSOR_EXPIRED","游标可能已过期，将幂等重扫原固定窗口",true,0,true);
         boolean retry=status==408||status==429||status>=500;
         throw new CrawlFailure(status==429?"RATE_LIMITED":"HTTP_"+status,"来源返回 HTTP "+status,retry,retryAfter(response.header("Retry-After")),false);
+    }
+    static void checkBackfillCursor(int status,String body,Map<String,Object> task) {
+        if((status==400||status==404||status==410)&&!"*".equals(task.get("nextCursor"))&&body.toLowerCase(Locale.ROOT).contains("cursor"))
+            throw new CrawlFailure("CURSOR_EXPIRED","来源拒绝当前补采游标，接续任务将从同一出版日期窗口开始重新核对",false);
     }
     static long retryAfter(String value) {
         if(value==null||value.isBlank()) return 0;
@@ -162,11 +172,20 @@ public class CrossrefClient {
             if(!message.path("items").isArray()||(!message.path("total-results").isIntegralNumber()||message.path("total-results").asLong()<0)) throw new CrawlFailure("INVALID_RESPONSE","列表缺少 items 或 total-results，不能视为有效空结果",false);
             message.path("items").forEach(items::add);
             if(items.size()>rowsFor(task)) throw new CrawlFailure("INVALID_RESPONSE","来源返回数量超过请求页大小",false);
+            if("BACKFILL".equals(task.get("mode"))&&items.size()<rowsFor(task)) {
+                long scanned=CrawlStore.num(task,"backfillOffset")+CrawlStore.num(task,"received")+items.size();
+                if(scanned!=message.path("total-results").asLong()) throw new CrawlFailure("BACKFILL_COUNT_MISMATCH","来源末页总量与本窗口已扫描条数不一致，需从窗口起点重新核对",false);
+            }
         }
         var works=new ArrayList<ImportService.WorkInput>();var exclusions=new ArrayList<Map<String,Object>>();int index=0;
         var direct=store.directScope(task);
         for(var item:items) {
-            try {var work=map(item);if(direct!=null&&!direct.matches(item,work,task)) throw new IllegalArgumentException("DIRECT_SCOPE_MISMATCH");works.add(work);}
+            try {
+                if("BACKFILL".equals(task.get("mode"))&&(!"journal-article".equals(item.path("type").asText(""))
+                    ||List.of("published","issued","published-online","published-print","published-other").stream()
+                        .noneMatch(field->CrawlStore.inPublicationWindow(task,publicationDate(item.path(field)))))) throw new IllegalArgumentException("BACKFILL_SCOPE_MISMATCH");
+                var work=map(item);if(direct!=null&&!direct.matches(item,work,task)) throw new IllegalArgumentException("DIRECT_SCOPE_MISMATCH");works.add(work);
+            }
             catch(RuntimeException e) {exclusions.add(Map.of("index",index,"doi",item.path("DOI").asText(""),"reason",Objects.toString(e.getMessage(),"INVALID_ITEM"),"checksum",AuthService.hash(item.toString())));}
             index++;
         }

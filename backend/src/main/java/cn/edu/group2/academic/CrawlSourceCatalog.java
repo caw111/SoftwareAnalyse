@@ -34,6 +34,7 @@ final class CrawlSourceCatalog {
         row.put("name",s.name());row.put("sourceName",s.sourceName());row.put("outcomeType",s.outcomeType());row.put("scopeKind",s.scopeKind());
         row.put("endpoint",s.endpoint());row.put("batches",s.batches());row.put("supportsIncremental",s.isCrossref());row.put("supportsSchedule",s.isCrossref()||s.isOpenAlex());
         row.put("available",s.available());row.put("deprecated",!s.available());row.put("deprecationReason",s.deprecationReason());
+        row.put("supportsBackfill",s.isCrossref()||s.isOpenAlex());
     }
     static boolean allows(URI uri) {
         if(!"https".equals(uri.getScheme())||uri.getPort()!=-1||uri.getUserInfo()!=null||uri.getFragment()!=null) return false;

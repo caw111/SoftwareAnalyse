@@ -66,6 +66,7 @@ jobs:
         run: |
           sudo python3 ../scripts/test-deployment.py --script ../deploy/server/deploy.sh
           python3 ../scripts/test-configure-paper-schedules.py
+          python3 ../scripts/test-backfill-papers.py
       - name: Verify the offline web upgrade and the same web assets in the JAR
         run: python3 ../scripts/test-web-deployment.py --jar build/libs/academic-platform-api.jar --archive ../artifacts/academic-web.tar.gz
       - name: Exercise applicant and reviewer workflows in headless Chromium
