@@ -63,7 +63,9 @@ jobs:
       - name: Check line coverage for each of the three core modules
         run: python3 ../scripts/core-coverage.py build/reports/jacoco/test/jacocoTestReport.xml build/reports/jacoco/test/core-modules.json
       - name: Verify deployment failure and rollback behavior without real containers
-        run: sudo python3 ../scripts/test-deployment.py --script ../deploy/server/deploy.sh
+        run: |
+          sudo python3 ../scripts/test-deployment.py --script ../deploy/server/deploy.sh
+          python3 ../scripts/test-configure-paper-schedules.py
       - name: Verify the offline web upgrade and the same web assets in the JAR
         run: python3 ../scripts/test-web-deployment.py --jar build/libs/academic-platform-api.jar --archive ../artifacts/academic-web.tar.gz
       - name: Exercise applicant and reviewer workflows in headless Chromium
