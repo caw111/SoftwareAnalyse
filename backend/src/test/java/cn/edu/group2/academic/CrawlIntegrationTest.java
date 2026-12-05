@@ -78,6 +78,23 @@ class CrawlIntegrationTest {
         replies.add(new Reply(200,"application/json",json.writeValueAsString(Map.of("status","ok","message-type","work-list",
             "message",Map.of("items",items,"next-cursor",cursor,"total-results",total))),Map.of()));
     }
+    @Test @SuppressWarnings("unchecked") void publicationWindowCanContinueAfterBudgetWithoutMovingTheIndexCheckpoint() {
+        var task=start(task("BACKFILL",1,1,1));
+        var paper=item(doi(),"Backfilled article");
+        paper.put("published",Map.of("date-parts",List.of(List.of(2025,1,1))));
+        paper.put("indexed",Map.of("date-time","2026-01-01T00:00:00Z"));
+        paper.put("ISSN",List.of("0098-5589"));
+        page(List.of(paper),"cursor/+==",1);runPage();
+        assertEquals("FAILED",state(task).get("state"));assertEquals("LIMIT_REACHED",state(task).get("errorCode"));
+        String query=URLDecoder.decode(requests.getFirst(),StandardCharsets.UTF_8);
+        assertTrue(query.contains("from-pub-date:2025-01-01,until-pub-date:2025-01-02,type:journal-article,issn:0098-5589"));assertFalse(query.contains("index-date"));
+        String parent=task.get("id").toString();
+        assertThrows(ApiException.class,()->store.create(new CrawlStore.Create("crossref","0098-5589","","","2025-01-01","2025-01-03",2,1,parent,"BACKFILL",2,null,null),admin));
+        var child=start((Map<String,Object>)store.create(new CrawlStore.Create("crossref","0098-5589","","","2025-01-01","2025-01-02",2,1,parent,"BACKFILL",2,null,null),admin));
+        assertEquals("cursor/+==",child.get("nextCursor"));page(List.of(),"",1);runPage();
+        assertEquals("SOURCE_EXHAUSTED",state(child).get("completionReason"));assertEquals("SUCCESS",state(child).get("state"));
+        assertEquals(0,db.count("SELECT COUNT(*) FROM crawl_checkpoint"));
+    }
     @Test void boundedBudgetCompletesWithoutAdvancingWatermarkAndKeepsRawMetadata() {
         var task=start(task("BOUNDED",2,5,2));String first=doi(),second=doi();
         var printed=item(first,"Real fixture one");printed.putAll(Map.of("volume"," 08 ","issue","S1","page","S1-S9","article-number","e002"));

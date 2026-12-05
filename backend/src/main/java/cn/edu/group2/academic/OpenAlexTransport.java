@@ -25,13 +25,13 @@ class OpenAlexHttpTransport implements OpenAlexTransport {
         if(uri.getRawPath().equals("/robots.txt")) return uri.getRawQuery()==null;
         if(!uri.getRawPath().equals("/works")) return false;
         if(uri.getRawQuery()==null) return true;
-        var allowed=Set.of("search","filter","sort","select","page","per_page");var seen=new HashSet<String>();
+        var allowed=Set.of("search","filter","sort","select","page","per_page","cursor");var seen=new HashSet<String>();
         try {
             for(String pair:uri.getRawQuery().split("&",-1)) {
                 String[] parts=pair.split("=",2);String key=URLDecoder.decode(parts[0],StandardCharsets.UTF_8);
                 if(parts.length!=2||!allowed.contains(key)||!seen.add(key)) return false;
             }
-            return true;
+            return !seen.contains("cursor")||!seen.contains("page")&&seen.containsAll(Set.of("search","filter","per_page"));
         } catch(IllegalArgumentException ex) {return false;}
     }
     public Response get(URI uri,Map<String,String> headers) {

@@ -168,6 +168,7 @@ GET /api/works/{id}?revision=1
 ```
 
 - OpenAlex 使用 `sourceId=openalex`、`mode=BOUNDED`、关键词 `query` 和可选出版年。固定页大小，条数预算为页大小的正整数倍。配置状态通过 `apiKeyConfigured` 返回。[实际请求与字段规则](verification/openalex-2026-12-04.md)
+- 论文历史补采使用 `mode=BACKFILL`，`fromDate` 和 `untilDate` 为来源的出版日期，包含首尾两天。每个窗口最多 31 天。Crossref 按期刊 ISSN 查询，OpenAlex 按搜索范围查询。只有 `SUCCESS/SOURCE_EXHAUSTED` 表示该窗口扫描完毕。任务记录列出收到、新增、更新、未变、排除与冲突的条数；每日增量采集继续使用自己的断点。
 - Crossref 的 DOI 与 ISSN/关键词互斥。非 DOI 请求须至少给出 ISSN 或关键词，固定索引时间窗口为 1–31 天，不能晚于当前 UTC 日期。出版年可选，索引日期与出版日期含义不同。
 - pageSize、maxPages 均 1–100；maxRecords 为来源返回的原始记录总预算（1–10,000），包含重复、更新和排除记录，**不承诺等量新增**。返回分别统计 received、inserted、updated、unchanged、excluded、conflicts。
 - BOUNDED 达预算可以 SUCCESS/LIMIT_REACHED，但从不推进完整同步水位。INCREMENTAL 仅在窗口扫尽时 SUCCESS 并推进水位；预算先耗尽则 FAILED/LIMIT_REACHED，已提交页仍可查，可创建 parentTaskId 关联的新任务扩大预算。DOI 定向任务不推进水位。

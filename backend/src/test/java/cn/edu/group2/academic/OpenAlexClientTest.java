@@ -73,7 +73,8 @@ class OpenAlexClientTest {
         assertTrue(OpenAlexHttpTransport.allows(client.requestUri(task(1,2,4))));assertTrue(OpenAlexHttpTransport.allows(URI.create("https://api.openalex.org/robots.txt")));
         for(String value:List.of("http://api.openalex.org/works","https://evil.example/works","https://api.openalex.org:443/works","https://u@api.openalex.org/works",
                 "https://api.openalex.org/works#fragment","https://api.openalex.org/private","https://api.openalex.org/%77orks","https://api.openalex.org/robots.txt?x=1",
-                "https://api.openalex.org/works?api_key=fixture","https://api.openalex.org/works?cursor=*","https://api.openalex.org/works?page=1&pa%67e=2"))
+                "https://api.openalex.org/works?api_key=fixture","https://api.openalex.org/works?cursor=*","https://api.openalex.org/works?page=1&pa%67e=2",
+                "https://api.openalex.org/works?search=fixture&filter=type%3Aarticle&per_page=2&page=1&cursor=*"))
             assertFalse(OpenAlexHttpTransport.allows(URI.create(value)),value);
     }
     @Test void exclusionsConsumeOffsetsAndTwoPagesDoNotRepeatSuccessfulItems() {
