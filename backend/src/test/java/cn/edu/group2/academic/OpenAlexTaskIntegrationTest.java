@@ -71,6 +71,48 @@ class OpenAlexTaskIntegrationTest {
     Map<String,Object> source(String id) { return db.one("SELECT * FROM crawl_source WHERE id=?",id); }
     int configVersion(String id) { return (int)CrawlStore.num(source(id),"configVersion"); }
 
+    @SuppressWarnings("unchecked") Map<String,Object> backfill(String parent) {
+        var input=new CrawlStore.Create("openalex","",scope,"","2025-03-01","2025-03-31",2,1,parent,"BACKFILL",2,null,null);
+        var task=(Map<String,Object>)store.create(input,admin);
+        String id=task.get("id").toString();tasks.add(id);
+        return (Map<String,Object>)store.action(id,new CrawlStore.Action((int)CrawlStore.num(task,"version"),"START"),admin);
+    }
+    void cursorPage(String cursor,int total,List<?> items) {
+        var meta=new LinkedHashMap<String,Object>();meta.put("per_page",2);meta.put("count",total);meta.put("next_cursor",cursor);
+        replies.add(OpenAlexClientTest.response(200,"application/json",json.writeValueAsString(Map.of("meta",meta,"results",items))));
+    }
+    @Test void backfillPreservesPublicationWindowAndResumesOpaqueCursorBeyondTheNumberedPageLimit() {
+        var first=backfill(null);String cursor="opaque/+==";
+        cursorPage(cursor,10001,List.of(paper("first"),paper("second")));run(first);
+        assertEquals("FAILED",state(first).get("state"));assertEquals("LIMIT_REACHED",state(first).get("errorCode"));
+        // Simulate 9,998 rows in earlier segments, avoiding a 10,000-record fixture import.
+        db.update("UPDATE crawl_task SET backfill_offset=9998 WHERE id=?",first.get("id"));
+        var second=backfill(first.get("id").toString());
+        assertEquals(cursor,second.get("nextCursor"));assertEquals(0,CrawlStore.num(second,"received"));
+        cursorPage(null,10001,List.of(paper("last")));run(second);
+        assertEquals("SUCCESS",state(second).get("state"));assertEquals("SOURCE_EXHAUSTED",state(second).get("completionReason"));
+        String query=requests.getLast().getQuery();assertTrue(query.contains("&cursor="+cursor));assertFalse(query.contains("&page="));
+        assertTrue(query.contains("type:article|conference-paper,from_publication_date:2025-03-01,to_publication_date:2025-03-31"));
+    }
+    @Test void backfillRestartsExpiredCursorOnlyWhenAnotherTaskIsCreated() {
+        var first=backfill(null);cursorPage("outdated",4,List.of(paper("one"),paper("two")));run(first);
+        var second=backfill(first.get("id").toString());
+        replies.add(OpenAlexClientTest.response(400,"application/json","{\"error\":\"Invalid cursor\"}"));run(second);
+        assertEquals("FAILED",state(second).get("state"));assertEquals("CURSOR_EXPIRED",state(second).get("errorCode"));
+        var third=backfill(second.get("id").toString());assertEquals("*",third.get("nextCursor"));
+        cursorPage(null,4,List.of());run(third);assertEquals("BACKFILL_COUNT_MISMATCH",state(third).get("errorCode"));
+    }
+    @Test void backfillValidatesDatesAndQuarantinesRowsBeyondTheRequestedDay() {
+        for(String last:List.of("2025-02-28","2025-04-01","2999-03-31")) {
+            var input=new CrawlStore.Create("openalex","",scope,"","2025-03-01",last,2,1,null,"BACKFILL",2,null,null);
+            assertThrows(ApiException.class,()->store.create(input,admin));
+        }
+        var task=backfill(null);var outside=paper("next month");
+        outside.put("publication_date","2025-04-01");
+        cursorPage(null,2,List.of(paper("in scope"),outside));run(task);
+        assertEquals("SOURCE_EXHAUSTED",state(task).get("completionReason"));
+        assertEquals(1,CrawlStore.num(state(task),"inserted"));assertEquals(1,CrawlStore.num(state(task),"invalidExcluded"));
+    }
     @Test @Transactional void independentDuePlansFetchTheNewestOpenAlexPapersWhileDraftsWait() {
         create(2); // An unstarted manual task must not block this source's schedule.
         store.settings("crossref",new CrawlStore.Settings(configVersion("crossref"),true,1000,true,1440,"0098-5589",2,1,1),admin);
@@ -91,6 +133,15 @@ class OpenAlexTaskIntegrationTest {
         var second=db.one("SELECT * FROM crawl_task WHERE source_id='openalex' AND created_by=? AND runnable=TRUE AND state='PENDING'",admin.id());
         page(1,1,List.of(latest));run(second);
         assertEquals(1L,CrawlStore.num(state(second),"unchanged"));assertEquals(0,db.count("SELECT COUNT(*) FROM crawl_checkpoint WHERE source_id='openalex'"));
+    }
+    @Test @Transactional void dueDailyUpdateRunsBetweenBackfillPages() {
+        var older=backfill(null);
+        store.settings("openalex",new CrawlStore.Settings(configVersion("openalex"),true,1000,true,1440,"",2,1,1,scope),admin);
+        db.update("UPDATE crawl_source SET next_schedule_at=0,next_request_at=0 WHERE id='openalex'");
+        store.scheduleDue();
+        var daily=db.one("SELECT * FROM crawl_task WHERE created_by=? AND source_id='openalex' AND mode='BOUNDED' AND runnable=TRUE",admin.id());
+        var lease=store.claimNext();assertNotNull(lease);assertEquals(daily.get("id"),lease.id());
+        assertEquals("PENDING",state(older).get("state"));
     }
 
     @Test @Transactional void legacySourceUpdatesPreserveOpenAlexScheduleAndExplicitDisableStopsIt() {

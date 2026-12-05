@@ -1,0 +1,166 @@
+"""Exercise window coverage and resumption without external services."""
+import datetime as dt
+from decimal import Decimal
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+
+driver = runpy.run_path(str(Path(__file__).with_name('backfill-papers.py')))
+
+
+class FakeApi:
+    def __init__(self, outcomes):
+        self.outcomes, self.tasks, self.starts = list(outcomes), {}, []
+
+    def call(self, path, body=None):
+        if path == 'admin/crawl/sources':
+            return [dict(id='crossref', enabled=True, available=True, supportsBackfill=True,
+                         scheduleEnabled=False)]
+        if 'tasks?' in path:
+            return dict(items=list(reversed(self.tasks.values())), total=len(self.tasks))
+        if path == 'admin/crawl/tasks':
+            task = {**body, 'id': str(len(self.tasks) + 1), 'version': 0, 'state': 'PENDING',
+                    'runnable': False, 'stopRequested': False, 'retryCount': 3,
+                    'queryText': body.get('query'), 'completionReason': None, 'errorCode': None}
+            task.update(dict.fromkeys(driver['COUNTS'], 0))
+            self.tasks[task['id']] = task
+            return task.copy()
+        if path.endswith('/actions'):
+            task = self.tasks[path.split('/')[-2]]
+            assert body['action'] == 'START' and task['version'] == body['version']
+            self.starts.append(task['id'])
+            code, received = self.outcomes.pop(0)
+            ok = code == 'SOURCE_EXHAUSTED'
+            task.update(state='SUCCESS' if ok else 'FAILED', errorCode=None if ok else code,
+                        completionReason=code if ok else None, received=received, inserted=received)
+            return task.copy()
+        return self.tasks[path.split('/')[-1]].copy()
+
+
+class HistoricalCollectionTest(unittest.TestCase):
+    def test_inclusive_months_and_leap_day(self):
+        days = list(driver['months'](dt.date(2024, 2, 2), dt.date(2024, 3, 1)))
+        self.assertEqual(days, [('2024-02-02', '2024-02-29'), ('2024-03-01', '2024-03-01')])
+
+    def scan(self, api, retry=False):
+        with patch('time.sleep'), patch('builtins.print'):
+            return driver['scan'](api, driver['history'](api, 'crossref'), 'crossref', '0098-5589',
+                                  '2024-01-01', '2024-01-31', 20, lambda: None, retry)
+
+    def test_resume_saturated_parent_without_duplicate_tasks(self):
+        api = FakeApi([('LIMIT_REACHED', 2000), ('SOURCE_EXHAUSTED', 1)])
+        self.assertEqual(self.scan(api)['received'], 2001)
+        self.assertEqual(self.scan(api)['received'], 2001)
+        self.assertEqual(api.starts, ['1', '2'])
+        self.assertEqual(api.tasks['2']['parentTaskId'], '1')
+        self.assertTrue(all(t['mode'] == 'BACKFILL' for t in api.tasks.values()))
+
+    def test_oversized_response_reduces_page_size_and_never_replays_success(self):
+        api = FakeApi([('RESPONSE_TOO_LARGE', 0), ('SOURCE_EXHAUSTED', 0)])
+        self.scan(api)
+        self.scan(api)
+        self.assertEqual([t['pageSize'] for t in api.tasks.values()], [20, 10])
+
+    def test_incomplete_window_requires_explicit_recovery(self):
+        api = FakeApi([('RETRY_EXHAUSTED', 2), ('SOURCE_EXHAUSTED', 1)])
+        with self.assertRaisesRegex(RuntimeError, 'resume-failed'):
+            self.scan(api)
+        self.assertEqual(self.scan(api, retry=True)['received'], 3)
+        self.assertEqual(self.scan(api)['received'], 3)
+        self.assertEqual(api.starts, ['1', '2'])
+
+    def test_source_count_mismatch_requires_deliberate_reconciliation(self):
+        api = FakeApi([('BACKFILL_COUNT_MISMATCH', 5), ('SOURCE_EXHAUSTED', 5)])
+        with self.assertRaisesRegex(RuntimeError, 'resume-failed'):
+            self.scan(api)
+        self.assertEqual(self.scan(api, retry=True)['received'], 10)
+        self.assertEqual(api.tasks['2']['parentTaskId'], '1')
+
+    def test_quota_is_free_only_and_reserves_both_jobs(self):
+        quota = dict(daily_budget_usd=1, daily_remaining_usd=0.048, prepaid_balance_usd=0,
+                     prepaid_remaining_usd=0, endpoint_costs_usd={'search': 0.001}, resets_in_seconds=90)
+        self.assertEqual(driver['free_allowance'](quota, 22), (Decimal('0.048'), Decimal('0.048'), 90))
+        for change in [{'prepaid_balance_usd': 1}, {'prepaid_remaining_usd': 1}, {'daily_budget_usd': 20},
+                       {'daily_remaining_usd': 'NaN'}, {'endpoint_costs_usd': {}}, {'resets_in_seconds': -1}]:
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                driver['free_allowance']({**quota, **change}, 22)
+
+    def test_quota_shortfall_waits_for_reset_without_searching(self):
+        check = driver['check_allowance']
+        quota = dict(daily_budget_usd=1, prepaid_balance_usd=0, endpoint_costs_usd={'search': 0.001},
+                     resets_in_seconds=90)
+        lookup = Mock(side_effect=[{**quota, 'daily_remaining_usd': 0.001}, {**quota, 'daily_remaining_usd': 1}])
+        with patch.dict(check.__globals__, openalex_quota=lookup), patch('time.sleep') as sleep, patch('builtins.print'):
+            check(dict(scheduleEnabled=True, scheduleMaxPages=5), wait=True)
+        sleep.assert_called_once_with(92)
+
+    def test_existing_draft_is_guarded_before_start(self):
+        api = FakeApi([('SOURCE_EXHAUSTED', 1)])
+        task = api.call('admin/crawl/tasks', dict(sourceId='crossref', fromDate='2024-01-01', untilDate='2024-01-31',
+                        mode='BACKFILL', pageSize=20, maxPages=100, maxRecords=2000, issn='0098-5589'))
+        def refused():
+            raise RuntimeError('quota')
+        with self.assertRaisesRegex(RuntimeError, 'quota'):
+            driver['wait_task'](api, task, 'crossref', refused, None)
+        self.assertFalse(api.starts)
+
+    def test_capacity_and_quota_checked_after_yielding_to_daily_schedule(self):
+        task = dict(id='1', state='PENDING', runnable=False, stopRequested=False, version=3)
+        api = Mock()
+        api.call.side_effect = [None, {**task, 'state': 'SUCCESS'}]
+        order = []
+        wait = driver['wait_task']
+        with patch.dict(wait.__globals__, yield_to_schedule=lambda api, source: order.append('daily')), patch('time.sleep'):
+            wait(api, task, 'openalex', lambda: order.append('preflight'), None)
+        self.assertEqual(order, ['daily', 'preflight'])
+        self.assertEqual(api.call.call_args_list[0].args[1], {'version': 3, 'action': 'START'})
+
+    def test_low_space_stops_running_task_at_native_boundary_even_after_version_race(self):
+        task = dict(id='1', state='RUNNING', runnable=True, stopRequested=False, version=4)
+        path = 'admin/crawl/tasks/1'
+        conflict = driver['HttpError'](409, path)
+        api = Mock()
+        api.call.side_effect = [task, conflict, {**task, 'version': 5}, None]
+        with self.assertRaises(driver['LowSpace']):
+            driver['wait_task'](api, task, 'openalex', lambda: None, Mock(side_effect=driver['LowSpace']('low')))
+        self.assertEqual([c.args[1] for c in api.call.call_args_list if len(c.args) == 2],
+                         [{'version': 4, 'action': 'STOP'}, {'version': 5, 'action': 'STOP'}])
+
+    def test_rate_lookup_transport_retries_are_bounded_and_never_dispatch(self):
+        quota = driver['openalex_quota']
+        connection = Mock()
+        connection.request.side_effect = OSError('upstream unavailable')
+        with patch.dict(quota.__globals__, setup={'compose': lambda *args: 'test-key'}), patch(
+                'http.client.HTTPSConnection', return_value=connection), patch('time.sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError, '连续四次'):
+                quota()
+        self.assertEqual([call.args for call in sleep.call_args_list], [(1,), (2,), (4,)])
+        self.assertEqual(connection.request.call_count, 4)
+        self.assertTrue(all(call.args == ('GET', '/rate-limit') for call in connection.request.call_args_list))
+
+    def test_capacity_approval_retained_for_same_range(self):
+        baseline = driver['capacity_baseline']
+        checks = []
+        def require(limit):
+            checks.append(limit)
+            return 120 * driver['GIB']
+        with TemporaryDirectory() as directory, patch.dict(baseline.__globals__, ROOT=Path(directory),
+                require_space=require, setup={'atomic_write': lambda path, data, mode: path.write_bytes(data)}):
+            baseline(['openalex', 'query', '2024-01-01', '2026-12-05'], 100, 10)
+            baseline(['openalex', 'query', '2024-01-01', '2026-12-05'], 100, 10)
+            baseline(['openalex', 'other', '2024-01-01', '2026-12-05'], 100, 10)
+        self.assertEqual(checks, [100, 100])
+
+    def test_permanent_error_not_retried(self):
+        api = FakeApi([('ROBOTS_DENIED', 0)])
+        for retry in (False, True):
+            with self.assertRaisesRegex(RuntimeError, 'ROBOTS_DENIED'):
+                self.scan(api, retry)
+        self.assertEqual(api.starts, ['1'])
+
+
+if __name__ == '__main__':
+    unittest.main()

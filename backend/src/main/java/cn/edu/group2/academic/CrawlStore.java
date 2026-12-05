@@ -43,6 +43,12 @@ public class CrawlStore {
     record Lease(String id,String sourceId,String token,int attempt,Map<String,Object> task) {}
     static String str(Map<String,Object> row,String key) {return Objects.toString(row.get(key),"");}
     static long num(Map<String,Object> row,String key) {return row.get(key)==null?0:((Number)row.get(key)).longValue();}
+    static boolean inPublicationWindow(Map<String,Object> task,String isoDate) {
+        int precision=isoDate.length();
+        if(precision!=4&&precision!=7&&precision!=10) return false;
+        return isoDate.compareTo(str(task,"fromDate").substring(0,precision))>=0
+            &&isoDate.compareTo(str(task,"untilDate").substring(0,precision))<=0;
+    }
     static boolean flag(Map<String,Object> row,String key) {return Boolean.TRUE.equals(row.get(key));}
     static String blank(String value) {return value==null?"":value.strip();}
     private static String scopeKey(String issn,String query,String doi,Integer fromYear,Integer toYear) {
@@ -75,7 +81,10 @@ public class CrawlStore {
         if(input.pageSize()<1||input.pageSize()>100||input.maxPages()<1||input.maxPages()>100) throw ApiException.bad("每页条数和页预算应为 1–100");
         String mode=blank(input.mode()).isEmpty()?"BOUNDED":input.mode();
         int maxRecords=input.maxRecords()==null?input.pageSize()*input.maxPages():input.maxRecords();
-        if(!Set.of("BOUNDED","INCREMENTAL").contains(mode)||maxRecords<1||maxRecords>10000) throw ApiException.bad("采集模式或原始记录预算不合法");
+        boolean backfill=mode.equals("BACKFILL");
+        if(!Set.of("BOUNDED","INCREMENTAL","BACKFILL").contains(mode)||maxRecords<1||maxRecords>10000) throw ApiException.bad("采集模式或原始记录预算不合法");
+        if(backfill&&(registered||!batch.isEmpty()||!doi.isEmpty()||input.directScope()!=null||input.fromPublicationYear()!=null||input.toPublicationYear()!=null
+            ||definition.isCrossref()&&(issn.isEmpty()||!query.isEmpty()))) throw ApiException.bad("出版日期补采需要 Crossref 期刊 ISSN 或 OpenAlex 关键词及明确的出版日期窗口");
         var direct=input.directScope();
         if(direct!=null) {
             if(registered||!mode.equals("BOUNDED")) throw ApiException.bad("定向补采只支持Crossref有界任务，不推进增量水位");
@@ -90,8 +99,8 @@ public class CrawlStore {
             if(!doi.isEmpty()||!issn.isEmpty()||!query.isEmpty()||!blank(input.fromDate()).isEmpty()||!blank(input.untilDate()).isEmpty()
                 ||input.fromPublicationYear()!=null||input.toPublicationYear()!=null) throw ApiException.bad("公告来源使用已登记批次，不使用 DOI、期刊或时间窗口参数");
             from="";to="";
-        } else if(openAlex) {from="";to="";} else {
-            if(!batch.isEmpty()) throw ApiException.bad("Crossref 不使用公告批次");
+        } else if(openAlex&&!backfill) {from="";to="";} else {
+            if(!batch.isEmpty()) throw ApiException.bad("论文来源不使用公告批次");
             try {
                 LocalDate first=LocalDate.parse(doi.isEmpty()&&direct==null?input.fromDate():LocalDate.now(ZoneOffset.UTC).toString());
                 LocalDate last=LocalDate.parse(doi.isEmpty()&&direct==null?input.untilDate():first.toString());
@@ -99,19 +108,29 @@ public class CrawlStore {
                 from=first.toString();to=last.toString();
             } catch(DateTimeException|NullPointerException e) {throw ApiException.bad("固定窗口日期须为 YYYY-MM-DD");}
         }
-        String parent=blank(input.parentTaskId());
+        String parent=blank(input.parentTaskId()),cursor="*";long backfillOffset=0;
         if(!parent.isEmpty()) {
-            var old=db.one("SELECT source_id,state FROM crawl_task WHERE id=?",parent);
+            var old=db.one("SELECT * FROM crawl_task WHERE id=?",parent);
             if(!old.get("sourceId").equals(input.sourceId())||!Set.of("SUCCESS","STOPPED","FAILED").contains(old.get("state"))) throw ApiException.bad("前序任务须为同来源的已结束任务");
+            if(backfill) {
+                if(!mode.equals(old.get("mode"))||"SUCCESS".equals(old.get("state"))||!issn.equals(old.get("issn"))||!query.equals(old.get("queryText"))
+                    ||!from.equals(old.get("fromDate"))||!to.equals(old.get("untilDate"))) throw ApiException.bad("补采接续任务须保留未完成任务的来源范围及出版日期窗口");
+                if(db.count("SELECT COUNT(*) FROM crawl_task WHERE parent_task_id=? AND mode='BACKFILL'",parent)>0)
+                    throw ApiException.conflict("该断点已有补采接续任务，请查看该任务的进度");
+                if(!Set.of("CURSOR_EXPIRED","BACKFILL_COUNT_MISMATCH").contains(str(old,"errorCode"))) {
+                    cursor=str(old,"nextCursor");
+                    backfillOffset=num(old,"backfillOffset")+num(old,"received");
+                }
+                if(cursor.isBlank()) throw ApiException.bad("补采前序任务缺少已提交断点");
+            }
         }
         String scope=registered?AuthService.hash("batch:"+input.sourceId()+":"+batch):scopeKey(issn,query,doi,input.fromPublicationYear(),input.toPublicationYear()),id=Db.id();long now=Db.now();
         db.update("""
-            INSERT INTO crawl_task(id,source_id,created_by,parent_task_id,scope_key,issn,query_text,doi,from_date,until_date,page_size,max_pages,mode,max_records,from_publication_year,to_publication_year,state,runnable,next_cursor,source_config_version,created_at,updated_at,batch_id)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,'*',?,?,?,?)
-            """,id,input.sourceId(),actor.id(),parent.isEmpty()?null:parent,scope,issn,query,doi,from.toString(),to.toString(),input.pageSize(),input.maxPages(),mode,maxRecords,input.fromPublicationYear(),input.toPublicationYear(),runnable,source.get("configVersion"),now,now,registered?batch:null);
+            INSERT INTO crawl_task(id,source_id,created_by,parent_task_id,scope_key,issn,query_text,doi,from_date,until_date,page_size,max_pages,mode,max_records,from_publication_year,to_publication_year,state,runnable,next_cursor,backfill_offset,source_config_version,created_at,updated_at,batch_id)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,?)
+            """,id,input.sourceId(),actor.id(),parent.isEmpty()?null:parent,scope,issn,query,doi,from,to,input.pageSize(),input.maxPages(),mode,maxRecords,input.fromPublicationYear(),input.toPublicationYear(),runnable,cursor,backfillOffset,source.get("configVersion"),now,now,registered?batch:null);
         if(direct!=null) {
             String directJson=json.writeValueAsString(direct),directKey=AuthService.hash("direct\n"+scope+"\n"+directJson);
-            String cursor="*";
             if(!parent.isEmpty()) {
                 var old=db.one("SELECT scope_key,next_cursor,committed_pages FROM crawl_task WHERE id=?",parent);
                 if(!directKey.equals(old.get("scopeKey"))) throw ApiException.bad("接续任务必须保留相同定向范围");
@@ -201,6 +220,8 @@ public class CrawlStore {
             }
             case "RETRY" -> {
                 if(!state.equals("FAILED")||flag(task,"stopRequested")) throw ApiException.conflict("只能重试未放弃的失败任务");
+                if("BACKFILL".equals(task.get("mode"))&&Set.of("CURSOR_EXPIRED","BACKFILL_COUNT_MISMATCH").contains(str(task,"errorCode")))
+                    throw ApiException.conflict("来源断点失效或窗口总量已变化，请创建关联的新任务从窗口起点重新核对");
                 if(num(task,"retryCount")>=3||Set.of("PAGE_LIMIT","LIMIT_REACHED","ACCESS_RESTRICTED","ACCESS_CHALLENGE","ROBOTS_DENIED","NON_JSON","NON_HTML","INVALID_RESPONSE","DOCUMENT_CHANGED","RESPONSE_TOO_LARGE","TLS_VALIDATION_FAILED").contains(str(task,"errorCode"))) throw ApiException.conflict("预算耗尽或需要修正访问/范围条件，请创建关联的新任务");
                 transition(task,"RETRYING","MANUAL_RETRY","管理员请求从已提交断点重试");
                 db.update("UPDATE crawl_task SET retry_count=retry_count+1,runnable=TRUE,next_run_at=? WHERE id=?",Db.now(),id);
@@ -217,7 +238,7 @@ public class CrawlStore {
             if(!flag(source,"enabled")||!flag(source,"scheduleEnabled")||num(source,"nextScheduleAt")>now) continue;
             var admins=db.rows("SELECT * FROM app_user WHERE id=? AND role='ADMIN'",source.get("scheduleUserId"));
             if(admins.isEmpty()) {db.update("UPDATE crawl_source SET schedule_enabled=FALSE,config_version=config_version+1 WHERE id=?",source.get("id"));continue;}
-            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND (state IN ('RUNNING','RETRYING') OR (state='PENDING' AND runnable=TRUE))",source.get("id"))>0) {
+            if(db.count("SELECT COUNT(*) FROM crawl_task WHERE source_id=? AND mode<>'BACKFILL' AND (state IN ('RUNNING','RETRYING') OR (state='PENDING' AND runnable=TRUE))",source.get("id"))>0) {
                 db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+60_000,source.get("id"));continue;
             }
             db.update("UPDATE crawl_source SET next_schedule_at=? WHERE id=?",now+num(source,"scheduleEveryMinutes")*60_000,source.get("id"));
@@ -243,7 +264,13 @@ public class CrawlStore {
     @Transactional
     public Lease claimNext() {
         long now=Db.now();
-        for(var candidate:db.rows("SELECT t.id,t.source_id FROM crawl_task t JOIN crawl_source s ON s.id=t.source_id WHERE ((t.state IN ('PENDING','RETRYING') AND (t.runnable=TRUE OR t.stop_requested=TRUE) AND t.next_run_at<=?) OR (t.state='RUNNING' AND t.lease_until<=?)) AND (t.stop_requested=TRUE OR s.enabled=FALSE OR t.state='RUNNING' OR (s.next_request_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?))) ORDER BY t.created_at,t.id LIMIT 20",now,now,now,now)) {
+        for(var candidate:db.rows("""
+            SELECT t.id,t.source_id FROM crawl_task t JOIN crawl_source s ON s.id=t.source_id
+            WHERE ((t.state IN ('PENDING','RETRYING') AND (t.runnable=TRUE OR t.stop_requested=TRUE) AND t.next_run_at<=?)
+                OR (t.state='RUNNING' AND t.lease_until<=?)) AND (t.stop_requested=TRUE OR s.enabled=FALSE OR t.state='RUNNING'
+                OR (s.next_request_at<=? AND (s.lease_until IS NULL OR s.lease_until<=?)))
+            ORDER BY CASE WHEN t.state='RUNNING' THEN 0 WHEN t.mode='BACKFILL' THEN 2 ELSE 1 END,t.created_at,t.id LIMIT 20
+            """,now,now,now,now)) {
             var source=sourceLock(str(candidate,"sourceId"));var task=taskLock(str(candidate,"id"));String state=str(task,"state");
             if(Set.of("SUCCESS","FAILED","STOPPED").contains(state)) continue;
             if(!CrawlSourceCatalog.source(str(source,"id")).available()) {stop(task,source,"SOURCE_DEPRECATED");continue;}
@@ -377,7 +404,7 @@ public class CrawlStore {
             if(definition.isCrossref()&&str(task,"mode").equals("INCREMENTAL")&&str(task,"doi").isEmpty()) advanceCheckpoint(task);
             db.update("UPDATE crawl_task SET completed_at=?,completion_reason=? WHERE id=?",Db.now(),completion,lease.id());
         } else if(limited) {
-            failLocked(task,source,new CrawlFailure("LIMIT_REACHED","预算已用尽，增量固定窗口尚未完整扫描；保留已提交数据但不推进成功水位",false));return true;
+            failLocked(task,source,new CrawlFailure("LIMIT_REACHED","预算已用尽，固定窗口尚未完整扫描，已保留已提交页面和断点",false));return true;
         } else transition(task,"PENDING","PAGE_COMMITTED","已提交第 "+number+" 页，等待下一页");
         release(task,source);return true;
     }

@@ -221,7 +221,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
       : task.runnable && task.state === 'PENDING' ? '排队中' : states[task.state] || task.state;
     heading.append(element('strong', source?.name || task.sourceId), element('span',state,'state-tag'));
     const scope = task.doi || batch?.label || [task.issn, task.queryText].filter(Boolean).join(' · ') || task.batchId;
-    const range = [!task.doi && task.fromDate ? task.fromDate + ' 至 ' + task.untilDate : '',
+    const dateLabel = task.mode === 'BACKFILL' ? '补采出版日期 ' : '';
+    const range = [!task.doi && task.fromDate ? dateLabel + task.fromDate + ' 至 ' + task.untilDate : '',
       scope, '上限 ' + task.maxRecords + ' 条',new Date(task.createdAt).toLocaleString('zh-CN',{hour12:false})];
     row.append(heading, element('p',range.filter(Boolean).join(' · '),'material-data'));
     const counts = [['已获取','received'],['新增','inserted'],['更新','updated'],['未变','unchanged'],['排除','excluded'],['冲突','conflicts']];

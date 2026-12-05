@@ -39,6 +39,51 @@ GitHub 仓库 `caw111/SoftwareAnalyse` 的 `DEPLOY_HOST`、`DEPLOY_KNOWN_HOSTS` 
 
 ## 维护
 
+### 从 2024 年开始补采论文
+
+在生产机的 root 终端运行。下面的安装命令从 GitHub 取得两个脚本，按发布时记录的 SHA-256 校验，安装到 `/root/academic-paper-backfill`。如果该目录已有这两个版本的脚本，可以跳过安装。
+
+```bash
+(
+  set -eu
+  umask 077
+  stage=$(mktemp -d)
+  trap 'rm -f -- "$stage/backfill-papers.py" "$stage/configure-paper-schedules.py"; rmdir -- "$stage"' EXIT
+  cd "$stage"
+  ref=4c2a721c357fc26b45e6c4e6505150f790d77f65
+  for script in backfill-papers.py configure-paper-schedules.py; do
+    curl -fsSL --retry 3 --connect-timeout 10 -H 'Accept: application/vnd.github.raw+json' \
+      "https://api.github.com/repos/caw111/SoftwareAnalyse/contents/scripts/$script?ref=$ref" -o "$script"
+  done
+  sha256sum -c <<'HASHES'
+a439dbb35011de0518e3098b53c9a220b36a89cbf223d65bc8448ebe12159411  backfill-papers.py
+52471cfc61fdbf369348da1ee97663dd5e3afbad38c233edb5a952926d3d5427  configure-paper-schedules.py
+HASHES
+  install -d -m 700 /root/academic-paper-backfill
+  install -m 600 -- *.py /root/academic-paper-backfill/
+)
+```
+
+进入脚本目录，读取生产数据库卷容量，然后启动 Crossref。截止日期固定，包含当天。
+
+```bash
+cd /root/academic-paper-backfill
+python3 ./backfill-papers.py --source openalex --until-date 2026-12-05 --preflight-only
+systemd-run --collect --unit=academic-backfill-crossref /usr/bin/python3 -u "$PWD/backfill-papers.py" --source crossref --until-date 2026-12-05 --min-free-gib 2
+```
+
+Crossref 按 ISSN `0098-5589` 补采期刊论文。OpenAlex 沿用 `software engineering` 搜索，包含来源标记为 `article` 或 `conference-paper` 的全部匹配。2026 年 12 月 5 日查询时，两个来源分别返回 680 和 1,218,348 条候选。候选会经过现有的查重和公开目录校验。
+
+OpenAlex 容量估算取自一次独立 PostgreSQL 17 实测。2024、2025、2026 年各入库 100 条，数据库从 11,335,347 增至 36,984,499 字节。按候选量线性外推约增长 97 GiB。对这一范围，示例以 150 GiB 可用空间开工，包含样本差异的余量与 15 GiB 运行保留空间。若备份也写入同一个卷，请额外预留备份容量。核实生产卷可用空间后再运行：
+
+```bash
+cd /root/academic-paper-backfill
+systemd-run --collect --unit=academic-backfill-openalex /usr/bin/python3 -u "$PWD/backfill-papers.py" --source openalex --until-date 2026-12-05 --required-free-gib 150 --min-free-gib 15
+journalctl -u academic-backfill-openalex -n 15 --no-pager
+```
+
+每个来源按出版月份运行。日志和网页的管理员采集记录显示实际入库、更新和排除数。OpenAlex 每批开始前核对免费额度，为每日计划和重试预留额度。余额不足时等到来源重置再继续。首次启动核对全量所需空间；运行中空间低于保留值时暂停。终端断开后服务继续，主机重启后可重新执行同一启动命令。脚本会读取数据库中的断点，跳过已完成窗口。若日志提示有失败任务，处理原因后按提示附加 `--resume-failed`。全部月份显示 `SOURCE_EXHAUSTED` 才算遍历完成。
+
 ### 网页入口与现有服务器升级
 
 展示数据可以通过正式业务接口发布。在服务器上从已检出的发布版本执行 `python3 scripts/publish-showcase.py`。脚本读取本机管理员登录配置，依次核对或采集 5 篇软件工程论文、5 项专利、5 个科研项目、5 项获奖成果。已存在且出处匹配的记录会跳过。成功后从公网网页的真实目录按类型查询，或搜索 DOI `10.1109/tse.2019.2945020`。任务状态、未收录记录和来源错误会在终端显示。
