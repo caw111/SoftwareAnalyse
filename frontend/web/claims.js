@@ -1,4 +1,5 @@
 import { specialTypes, renderSpecialForm } from './special-claims.js';
+import { mountCrawl } from './crawl.js';
 
 const kinds = { IDENTITY:'科研人员身份认证', PORTAL:'认领学者门户', OUTCOME:'认领本人贡献', REVOKE:'撤销本人贡献', ...specialTypes };
 const states = { DRAFT:'草稿', PENDING_REVIEW:'待审核', UNDER_REVIEW:'审核中', NEED_MORE_INFO:'待补充', APPROVED:'已通过', REJECTED:'已驳回', WITHDRAWN:'已撤回', NO_DATA:'暂无数据' };
@@ -132,6 +133,10 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
       const admin = user.role === 'ADMIN';
       const actions = node('div', null, 'action-bar');
       actions.append(button('刷新', () => list(true)));
+      if (admin) actions.append(button('来源采集', () => {
+        const view = begin();
+        mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:() => list()});
+      }));
       if (!admin) actions.append(button('新建申请', () => compose(), true));
       heading(v, admin ? '申请审核' : '我的申请', actions);
       const query = new URLSearchParams({page, size:pageSize});
