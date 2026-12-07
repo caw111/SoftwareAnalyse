@@ -9,6 +9,10 @@ const authMessage = document.querySelector('#auth-message');
 const workspaceMessage = document.querySelector('#workspace-message');
 const logout = document.querySelector('#logout');
 const roleNames = { USER: '普通用户', RESEARCHER: '科研人员', ADMIN: '管理员' };
+const sessionKey = 'academic-workspace-session';
+const tabStorage = (() => {
+  try { return window.sessionStorage; } catch { return null; }
+})();
 let token = '';
 let user = null;
 let destroyWorkspace;
@@ -35,6 +39,7 @@ function showAuthForm() {
 }
 
 function clearSession(message) {
+  tabStorage?.removeItem(sessionKey);
   token = '';
   user = null;
   destroyWorkspace?.();
@@ -97,12 +102,32 @@ async function refreshUser() {
 function enterWorkspace(result) {
   if (!result?.token || !result.user?.id) throw new Error('登录响应缺少账号信息，请重试。');
   token = result.token;
+  try { tabStorage?.setItem(sessionKey, token); } catch { /* Keep the current page session if storage is full. */ }
   user = result.user;
   auth.hidden = true;
   workspace.hidden = false;
   renderIdentity();
   destroyWorkspace = mountWorkspace(content, { user, request, refreshUser });
   document.querySelector('#workspace-title').focus();
+}
+
+async function restoreSession() {
+  token = tabStorage?.getItem(sessionKey) || '';
+  if (!token) {
+    showAuthForm();
+    return;
+  }
+  auth.hidden = true;
+  try {
+    const profile = await request('/api/auth/me');
+    enterWorkspace({ token, user: profile });
+  } catch (error) {
+    if (!token) return; // A 401 already displayed the expired-session message.
+    token = '';
+    auth.hidden = false;
+    showAuthForm();
+    authMessage.textContent = error.message;
+  }
 }
 
 async function submit(event) {
@@ -156,4 +181,7 @@ registerForm.addEventListener('submit', submit);
 window.addEventListener('hashchange', () => {
   if (['', '#login', '#register'].includes(location.hash)) showAuthForm();
 });
-showAuthForm();
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+restoreSession();
