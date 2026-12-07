@@ -40,6 +40,15 @@ async function testWorkflows(browser, origin) {
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    for (const label of ['成果检索', '学术成果平台']) {
+      await reviewer.getByRole('link', { name: label, exact: true }).click();
+      await reviewer.getByRole('heading', { name: '学术成果检索' }).waitFor();
+      assert.equal(reviewerSession.pages().length, 1);
+      await reviewer.getByRole('link', { name: '个人工作台' }).click();
+      await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    }
+    await reviewer.reload();
+    await reviewer.locator('#workspace-user').filter({ hasText: '管理员' }).waitFor();
     const [sourcesResponse] = await Promise.all([
       reviewer.waitForResponse('**/api/admin/crawl/sources'),
       button(reviewer, '来源采集').click()
@@ -160,8 +169,11 @@ async function testWorkflows(browser, origin) {
     await applicant.getByRole('button', { name: '查找成果' }).waitFor();
     await button(applicant, '退出登录').click();
     await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
+    await applicant.reload();
+    await applicant.locator('#login-form button').waitFor();
+    assert.equal(await applicant.locator('#workspace-panel').isVisible(), false);
     if (errors.length) throw Error(errors.join('\n'));
-    return 'PASS 管理员启动采集、期刊定时计划启用/修改/关闭、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
+    return 'PASS 同页导航、会话恢复、管理员采集与定时计划、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
   } catch (error) {
     const messages = [];
     for (const page of [applicant, reviewer]) {
