@@ -120,7 +120,7 @@ public class CatalogService {
                 FROM (
                     SELECT word.term FROM (VALUES %s) AS word(term)
                     ORDER BY (SELECT COUNT(*) FROM (
-                        SELECT 1 FROM search_term sample WHERE sample.term=word.term LIMIT 8192
+                        SELECT 1 FROM search_term sample WHERE sample.term=word.term LIMIT 32768
                     ) AS hits),word.term
                     LIMIT 1
                 ) AS anchor
