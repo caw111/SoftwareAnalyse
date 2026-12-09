@@ -66,17 +66,20 @@ systemd-run --collect --unit=academic-backfill-openalex /usr/bin/python3 -u "$PW
 journalctl -u academic-backfill-openalex -n 15 --no-pager
 ```
 
-每个来源按出版月份运行。日志和网页的管理员采集记录显示实际入库、更新和排除数。OpenAlex 每批开始前核对免费额度，为每日计划和重试预留额度。余额不足时等到来源重置再继续。首次启动核对全量所需空间，运行中空间低于保留值时暂停。
+每个来源按出版月份运行。OpenAlex 的开机续采服务使用 `--newest-first`，先处理 2026 年、再处理 2025 年，然后回到 2024 年未完成的月份，原有窗口、断点和容量核验记录可直接复用。日志和网页的管理员采集记录显示实际入库、更新和排除数。OpenAlex 每批开始前核对免费额度，为每日计划和重试预留额度。余额不足时等到来源重置再继续。首次启动核对全量所需空间，运行中空间低于保留值时暂停。
 
 新版脚本遇到 OpenAlex 游标失效、查询超时返回部分结果或末页计数变化时，会将日期区间二分。子区间均通过末页核对后才记录原月份通过。请求重试耗尽时从已提交页自动接续，连续耗尽达到脚本上限后暂停。脚本会读取数据库中的任务链，跳过已完成的区间。处理单日核对异常或反复故障后，可按日志提示用原命令附加 `--resume-failed`。全部月份通过后，最后一行汇总实际处理次数，包含重扫。
 
 需要主机重启后自动接续时，在维护窗口将已发布的 `backfill-papers.py` 更新到 `/root/academic-paper-backfill/`，并安装同一发布中的 systemd 单元。模板沿用本次范围和 150/15 GiB 两个空间门槛。
 
 ```bash
-systemctl stop academic-backfill-openalex.service
+if systemctl is-active --quiet academic-backfill-openalex.service; then
+  systemctl stop academic-backfill-openalex.service
+fi
 install -m 644 deploy/server/academic-backfill-openalex@.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now academic-backfill-openalex@2026-12-05.service
+systemctl enable academic-backfill-openalex@2026-12-05.service
+systemctl restart academic-backfill-openalex@2026-12-05.service
 journalctl -u academic-backfill-openalex@2026-12-05.service -n 20 --no-pager
 ```
 
