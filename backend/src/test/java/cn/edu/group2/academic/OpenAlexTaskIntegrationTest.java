@@ -102,6 +102,15 @@ class OpenAlexTaskIntegrationTest {
         var third=backfill(second.get("id").toString());assertEquals("*",third.get("nextCursor"));
         cursorPage(null,4,List.of());run(third);assertEquals("BACKFILL_COUNT_MISMATCH",state(third).get("errorCode"));
     }
+    @Test void backfillRejectsATimedOutPageEvenWhenItsCountAgrees() {
+        var task=backfill(null);
+        replies.add(OpenAlexClientTest.response(200,"application/json",
+            "{\"meta\":{\"per_page\":2,\"count\":0,\"next_cursor\":null,\"timed_out\":true},\"results\":[]}"));
+        run(task);
+        assertEquals("SOURCE_QUERY_TIMED_OUT",state(task).get("errorCode"));
+        assertEquals(0,CrawlStore.num(state(task),"committedPages"));
+        assertEquals("*",state(task).get("nextCursor"));
+    }
     @Test void backfillValidatesDatesAndQuarantinesRowsBeyondTheRequestedDay() {
         for(String last:List.of("2025-02-28","2025-04-01","2999-03-31")) {
             var input=new CrawlStore.Create("openalex","",scope,"","2025-03-01",last,2,1,null,"BACKFILL",2,null,null);

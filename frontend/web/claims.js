@@ -125,6 +125,32 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
     bar.append(node('h2', title), ...actions);
     view.body.append(bar);
   }
+  async function personalStatistics(dataset = 'real') {
+    const v = begin();
+    heading(v, '本人统计', backButton());
+    const selection = select({real:'真实数据', demo:'演示数据'}, dataset);
+    selection.onchange = () => personalStatistics(selection.value);
+    v.body.append(field('成果数据目录', selection));
+    v.message.textContent = '正在读取本人统计…';
+    try {
+      const data = await v.api('/api/me/statistics?' + new URLSearchParams({dataset}));
+      if (v.signal.aborted) return;
+      const outcomes = data.outcomes;
+      v.body.append(node('h3', '已确认成果'), node('p', '共 ' + outcomes.metrics.total + ' 项'));
+      const lines = [
+        outcomes.types.map(item => (displayValues.type[item.type] || item.type) + ' ' + item.count),
+        outcomes.years.map(item => (item.year ?? '年份未知') + '：' + item.count)
+      ];
+      for (const line of lines) if (line.length) v.body.append(node('p', line.join(' · ')));
+      v.body.append(node('h3', '本人申请'), node('p', '共 ' + data.applicationTotal + ' 项 · 全部目录'));
+      const list = node('ul');
+      for (const item of data.applications) {
+        list.append(node('li', (kinds[item.kind] || item.kind) + ' · ' + (states[item.state] || item.state) + ' · ' + item.count + ' 项'));
+      }
+      if (list.childElementCount) v.body.append(list);
+      v.message.textContent = '';
+    } catch (err) { error(v, err); }
+  }
   async function list(refresh = false, notice = '') {
     const v = begin();
     try {
@@ -137,7 +163,7 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
         const view = begin();
         mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:() => list()});
       }));
-      if (!admin) actions.append(button('新建申请', () => compose(), true));
+      if (!admin) actions.append(button('本人统计', () => personalStatistics()), button('新建申请', () => compose(), true));
       heading(v, admin ? '申请审核' : '我的申请', actions);
       const query = new URLSearchParams({page, size:pageSize});
       if (admin) {

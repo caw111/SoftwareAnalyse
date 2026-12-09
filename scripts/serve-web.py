@@ -19,7 +19,7 @@ CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|tasks(?:/{IDENTIFIER})?)"
 CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/(?:crossref|openalex)/settings)")
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
-    rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes"
+    rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes|me/statistics"
     rf"|(?:institution|portal|outcome|correction)-applications(?:/{IDENTIFIER})?"
     rf"|index-applications(?:/{IDENTIFIER}(?:/precheck|/results|/actions)?)?"
     rf"|works/{IDENTIFIER}/correction-template)"
@@ -83,7 +83,7 @@ class Preview(BaseHTTPRequestHandler):
             return self.fail(404, "预览没有此接口")
         if public and self.command != "GET":
             return self.fail(405, "公开查询仅支持读取")
-        if path == "/api/me/outcomes" and self.command != "GET":
+        if path in ("/api/me/outcomes", "/api/me/statistics") and self.command != "GET":
             return self.fail(405, "成果关系仅支持读取")
         if not public and not self.server.workspace_enabled:
             return self.fail(403, "当前为生产只读预览；账号业务可在本机演示服务中体验")
