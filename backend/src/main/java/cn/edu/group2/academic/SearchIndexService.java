@@ -34,7 +34,11 @@ public class SearchIndexService implements ApplicationRunner {
         double length=Math.max(1,tf.values().stream().mapToDouble(Double::doubleValue).sum());
         db.update("DELETE FROM search_term WHERE work_id=? AND revision=?",workId,revision);
         db.update("DELETE FROM search_document WHERE work_id=? AND revision=?",workId,revision);
-        db.update("INSERT INTO search_document VALUES(?,?,?,?,?)",workId,revision,length,!textTerms.isEmpty(),RULE_VERSION+"/"+SearchTerms.VERSION);
+        db.update("""
+            INSERT INTO search_document(work_id,revision,token_count,text_present,rule_version,simulated,searchable,valid_to)
+            VALUES(?,?,?,?,?,?,?,?)
+            """,workId,revision,length,!textTerms.isEmpty(),RULE_VERSION+"/"+SearchTerms.VERSION,
+            row.get("simulated"),!"DELETED".equals(row.get("lifecycleState")),row.get("validTo"));
         // JDBC batching bounds round-trips; all postings remain in the caller's transaction.
         var batch=tf.entrySet().stream().map(e->new Object[]{workId,revision,e.getKey(),e.getValue(),textTerms.contains(e.getKey())&&SearchTerms.isHotspot(e.getKey())}).toList();
         db.jdbc.batchUpdate("INSERT INTO search_term VALUES(?,?,?,?,?)",batch);
@@ -64,15 +68,15 @@ public class SearchIndexService implements ApplicationRunner {
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
-        String visible="v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)";
+        String visible="d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?) AND d.simulated=? AND d.searchable AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)";
         var scope=List.<Object>of(revision,revision,simulated,revision);
         var population=corpusSizes.get(new CorpusScope(revision,simulated),ignored->{
-            var row=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE "+visible,scope.toArray());
+            var row=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d WHERE "+visible,scope.toArray());
             return new CorpusSize(((Number)row.get("n")).doubleValue(),((Number)row.get("avgLength")).doubleValue());
         });
         var frequencyArgs=new ArrayList<Object>(terms);frequencyArgs.addAll(scope);
         var frequency=new HashMap<String,Long>();
-        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM work_revision v WHERE v.id=t.work_id AND v.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
+        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=t.work_id AND d.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
             frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
         }
         // Compute full-corpus statistics once; H2 otherwise re-expands the grouped CTE per result row.

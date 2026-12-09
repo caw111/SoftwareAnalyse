@@ -113,7 +113,29 @@ public class CatalogService {
         }
         args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
         var terms=SearchTerms.query(q.q());
-        if(!terms.isEmpty()) {
+        if(postgres&&terms.size()>1) {
+            // Limit each posting probe so selecting an anchor stays cheap for common words.
+            sql.append(" UNION ALL ").append("""
+                SELECT lead.work_id,lead.revision
+                FROM (
+                    SELECT word.term FROM (VALUES %s) AS word(term)
+                    ORDER BY (SELECT COUNT(*) FROM (
+                        SELECT 1 FROM search_term sample WHERE sample.term=word.term LIMIT 32768
+                    ) AS hits),word.term
+                    LIMIT 1
+                ) AS anchor
+                CROSS JOIN LATERAL (
+                    SELECT st.work_id,st.revision FROM search_term st
+                    WHERE st.term=anchor.term AND (
+                        SELECT COUNT(*) FROM search_term matched
+                        WHERE matched.work_id=st.work_id AND matched.revision=st.revision
+                            AND matched.term IN (%s)
+                    )=?
+                    OFFSET 0
+                ) AS lead
+                """.formatted(String.join(",",Collections.nCopies(terms.size(),"(CAST(? AS VARCHAR(120)))")),marks(terms)));
+            args.addAll(terms);args.addAll(terms);args.add(terms.size());
+        } else if(!terms.isEmpty()) {
             sql.append(postgres?" UNION ALL ":" OR (w.id,w.revision) IN (")
                 .append("SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (")
                 .append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?");
