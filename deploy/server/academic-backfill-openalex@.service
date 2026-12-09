@@ -10,7 +10,7 @@ StartLimitBurst=4
 Type=exec
 UMask=0077
 WorkingDirectory=/root/academic-paper-backfill
-ExecStart=/usr/bin/python3 -u /root/academic-paper-backfill/backfill-papers.py --source openalex --until-date %i --required-free-gib 150 --min-free-gib 15
+ExecStart=/usr/bin/python3 -u /root/academic-paper-backfill/backfill-papers.py --source openalex --until-date %i --newest-first --required-free-gib 150 --min-free-gib 15
 Restart=on-failure
 RestartSec=2min
 
