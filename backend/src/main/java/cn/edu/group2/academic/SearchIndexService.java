@@ -1,6 +1,8 @@
 package cn.edu.group2.academic;
 
 import java.util.*;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.boot.*;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,9 @@ public class SearchIndexService implements ApplicationRunner {
     private final TransactionTemplate tx;
     private final AdvancedSearchIndex advanced;
     private final CatalogReleaseService releases;
+    private record CorpusScope(long revision,boolean simulated) {}
+    private record CorpusSize(double documents,double averageLength) {}
+    private final Cache<CorpusScope,CorpusSize> corpusSizes=Caffeine.newBuilder().maximumSize(32).build();
     public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;}
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
     public void index(String workId,long revision) {
@@ -61,14 +66,17 @@ public class SearchIndexService implements ApplicationRunner {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
         String visible="v.revision<=? AND (v.valid_to IS NULL OR v.valid_to>?) AND v.simulated=? AND v.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=v.id AND m.revision<=?)";
         var scope=List.<Object>of(revision,revision,simulated,revision);
-        var population=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE "+visible,scope.toArray());
+        var population=corpusSizes.get(new CorpusScope(revision,simulated),ignored->{
+            var row=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d JOIN work_revision v ON v.id=d.work_id AND v.revision=d.revision WHERE "+visible,scope.toArray());
+            return new CorpusSize(((Number)row.get("n")).doubleValue(),((Number)row.get("avgLength")).doubleValue());
+        });
         var frequencyArgs=new ArrayList<Object>(terms);frequencyArgs.addAll(scope);
         var frequency=new HashMap<String,Long>();
         for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM work_revision v WHERE v.id=t.work_id AND v.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
             frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
         }
         // Compute full-corpus statistics once; H2 otherwise re-expands the grouped CTE per result row.
-        double n=((Number)population.get("n")).doubleValue();var cases=new ArrayList<String>();var args=new ArrayList<Object>();
+        double n=population.documents();var cases=new ArrayList<String>();var args=new ArrayList<Object>();
         for(String term:terms) {
             double df=frequency.getOrDefault(term,0L);
             cases.add("WHEN ? THEN CAST(? AS DOUBLE PRECISION)");
@@ -82,7 +90,7 @@ public class SearchIndexService implements ApplicationRunner {
             WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN (%s)
             HAVING COUNT(*)=?
             """.formatted(String.join(" ",cases),marks);
-        args.add(((Number)population.get("avgLength")).doubleValue());
+        args.add(population.averageLength());
         args.addAll(terms);
         args.add(terms.size());
         return new Ranking(sql,args);

@@ -3,6 +3,7 @@ package cn.edu.group2.academic;
 import java.time.Duration;
 import java.util.*;
 import com.github.benmanes.caffeine.cache.*;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
 import tools.jackson.databind.ObjectMapper;
@@ -17,9 +18,14 @@ public class CatalogService {
     private final ScholarDirectoryService scholars;
     private final InstitutionDirectoryService institutionDirectory;
     private final CatalogReleaseService releases;
+    private final boolean postgres;
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases) {this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;}
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases) {
+        this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;
+        this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
+            "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
+    }
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
         Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,excludeRetracted,SearchCriteria.legacy(type,scholar,institution,field));}
@@ -50,17 +56,7 @@ public class CatalogService {
         List<Object> args=new ArrayList<>(List.of(q.revision(),q.revision(),q.dataset().equals("demo")));
         sql.append(" AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?)");args.add(q.revision());
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
-        if(!q.q().isBlank()) {
-            String exact=exactKey(q.q());
-            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) OR (");args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
-            var terms=SearchTerms.query(q.q());
-            if(terms.isEmpty()) sql.append("1=0");
-            else {
-                sql.append("(w.id,w.revision) IN (SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (").append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?)");
-                args.addAll(terms);args.add(terms.size());
-            }
-            sql.append("))");
-        }
+        if(!q.q().isBlank()) appendKeywords(sql,args,q);
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
         var titlePhrases=ResearchTopics.titlePhrases(criteria.topic());
         if(!titlePhrases.isEmpty()) {
@@ -98,6 +94,33 @@ public class CatalogService {
         appendProjection(sql,args,"venue",criteria.venues());appendProjection(sql,args,"publisher",criteria.publishers());
         for(var entry:criteria.attributes().entrySet()) appendProjection(sql,args,entry.getKey(),entry.getValue());
         return new Filter(sql.toString(),args);
+    }
+    private void appendKeywords(StringBuilder sql,List<Object> args,Query q) {
+        String exact=exactKey(q.q());
+        if(postgres) {
+            sql.append("""
+                 AND (w.id,w.revision) IN (
+                    SELECT exact_work.id,exact_work.revision FROM work_revision exact_work
+                    WHERE LOWER(COALESCE(exact_work.doi,''))=? OR LOWER(COALESCE(exact_work.identifier,''))=?
+                    UNION ALL
+                    SELECT alias_work.id,alias_work.revision FROM work_identifier_alias a
+                    JOIN work_revision alias_work ON alias_work.id=a.work_id
+                    WHERE a.revision<=? AND a.identifier_value=?
+                """);
+        } else {
+            // H2's planner handles the broad graph scopes better with the original disjunction.
+            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?)");
+        }
+        args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
+        var terms=SearchTerms.query(q.q());
+        if(!terms.isEmpty()) {
+            sql.append(postgres?" UNION ALL ":" OR (w.id,w.revision) IN (")
+                .append("SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (")
+                .append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?");
+            if(!postgres) sql.append(")");
+            args.addAll(terms);args.add(terms.size());
+        }
+        sql.append(")");
     }
     private static String marks(Collection<?> values) {return String.join(",",Collections.nCopies(values.size(),"?"));}
     private static void appendIn(StringBuilder sql,List<Object> args,String column,List<String> values) {if(values.isEmpty()) return;sql.append(" AND ").append(column).append(" IN (").append(marks(values)).append(")");args.addAll(values);}
