@@ -8,7 +8,8 @@ public class CatalogRevisionStore {
     private final Db db;
     public CatalogRevisionStore(Db db) {this.db=db;}
     public void publish(String workId,long revision) {
-        db.update("UPDATE work_revision SET valid_to=? WHERE id=? AND valid_to IS NULL AND revision<?",revision,workId,revision);
+        int closed=db.update("UPDATE work_revision SET valid_to=? WHERE id=? AND valid_to IS NULL AND revision<?",revision,workId,revision);
+        if(closed>0) db.update("UPDATE search_document SET valid_to=? WHERE work_id=? AND valid_to IS NULL AND revision<?",revision,workId,revision);
         db.update("""
             INSERT INTO work_revision(id,canonical_key,type,title,search_text,date_value,date_kind,date_precision,year,doi,
                 identifier,identifier_type,authority,abstract_text,venue,citation_count,citation_source,oa_status,
