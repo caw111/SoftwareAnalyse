@@ -52,14 +52,23 @@ public class CatalogService {
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) {
             String exact=exactKey(q.q());
-            sql.append(" AND (LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) OR (");args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
+            sql.append("""
+                 AND (w.id,w.revision) IN (
+                    SELECT exact_work.id,exact_work.revision FROM work_revision exact_work
+                    WHERE LOWER(COALESCE(exact_work.doi,''))=? OR LOWER(COALESCE(exact_work.identifier,''))=?
+                    UNION ALL
+                    SELECT alias_work.id,alias_work.revision FROM work_identifier_alias a
+                    JOIN work_revision alias_work ON alias_work.id=a.work_id
+                    WHERE a.revision<=? AND a.identifier_value=?
+                """);
+            args.add(exact);args.add(exact);args.add(q.revision());args.add(exact);
             var terms=SearchTerms.query(q.q());
-            if(terms.isEmpty()) sql.append("1=0");
-            else {
-                sql.append("(w.id,w.revision) IN (SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (").append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?)");
+            if(!terms.isEmpty()) {
+                sql.append(" UNION ALL SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (")
+                    .append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?");
                 args.addAll(terms);args.add(terms.size());
             }
-            sql.append("))");
+            sql.append(")");
         }
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
         var titlePhrases=ResearchTopics.titlePhrases(criteria.topic());
