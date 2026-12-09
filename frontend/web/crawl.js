@@ -94,7 +94,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
       <p>从库内论文已登记的 arXiv 开放版本获取 HTML 或 PDF。每个文件最多 8 MiB。</p>
       <form id="paper-document-form" class="desk-form" aria-labelledby="paper-documents-title">
         <div class="form-grid">
-          <label class="field">论文 DOI 或库内 ID<input name="paper" maxlength="500" required></label>
+          <label class="field">库内论文 ID 或 DOI<input name="paper" maxlength="500" required></label>
           <label class="field">文件格式<select name="format"><option>PDF</option><option>HTML</option></select></label>
         </div>
         <label><input type="checkbox" name="scheduled"> 每天检查该文件是否更新</label>
