@@ -131,7 +131,8 @@ async function testWorkflows(browser, origin) {
     assert.equal((await saveSchedule()).scheduleEveryMinutes, 720);
     await enabled.uncheck();
     assert.equal((await saveSchedule()).scheduleEnabled, false);
-    await reviewer.getByLabel('论文 DOI').fill('10.1038/nphys1170');
+    await reviewer.getByLabel('库内论文 ID 或 DOI', {exact: true}).waitFor();
+    await reviewer.getByLabel('论文 DOI', {exact: true}).fill('10.1038/nphys1170');
     await button(reviewer, '创建任务').click();
     const draft = reviewer.locator('[data-tasks] article').first();
     await draft.filter({hasText:'10.1038/nphys1170'}).getByText('待启动', {exact:true}).waitFor();

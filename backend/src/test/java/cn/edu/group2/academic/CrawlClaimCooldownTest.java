@@ -49,6 +49,14 @@ class CrawlClaimCooldownTest {
         String ready=queued("crossref",100);readyLease(ready);
         for(String id:cold) {var task=store.detail(id);assertEquals("PENDING",task.get("state"));assertEquals(0L,CrawlStore.num(task,"received"));}
     }
+    @Test void workersCanHoldDifferentSourcesButCannotTakeTheSameSourceTwice() {
+        db.update("UPDATE crawl_source SET next_request_at=0 WHERE id='openalex'");
+        String first=queued("openalex",0),blocked=queued("openalex",1),other=queued("crossref",2);
+        var left=store.claimNext();var right=store.claimNext();
+        assertNotNull(left);assertNotNull(right);
+        assertEquals(first,left.id());assertEquals(other,right.id());assertNotEquals(left.token(),right.token());
+        assertEquals("PENDING",store.detail(blocked).get("state"));
+    }
     @Test void stopControlStillRunsWhileItsSourceIsCooling() {
         String cold=queued("openalex",0);db.update("UPDATE crawl_task SET stop_requested=TRUE WHERE id=?",cold);
         readyLease(queued("crossref",100));assertEquals("STOPPED",store.detail(cold).get("state"));
