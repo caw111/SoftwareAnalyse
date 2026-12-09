@@ -62,6 +62,13 @@ public class CatalogService {
             sql.append("))");
         }
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
+        var titlePhrases=ResearchTopics.titlePhrases(criteria.topic());
+        if(!titlePhrases.isEmpty()) {
+            sql.append(" AND w.type='PAPER' AND (");
+            sql.append(String.join(" OR ",Collections.nCopies(titlePhrases.size(),"LOWER(REPLACE(w.title,'-',' ')) LIKE ?")));
+            sql.append(")");
+            titlePhrases.forEach(phrase->args.add("%"+phrase+"%"));
+        }
         var selectedInstitutions=criteria.institutions().stream().map(id->institutionDirectory.canonical(id,q.revision())).distinct().toList();
         if(q.from()!=null) {sql.append(" AND w.year>=?");args.add(q.from());}
         if(q.to()!=null) {sql.append(" AND w.year<=?");args.add(q.to());}

@@ -52,6 +52,15 @@ h1,h2,h3,p {margin:0}
 .primary-button:hover {background:#58202a;color:white}
 .search-line .primary-button {min-width:100px}
 .secondary-button,.page-link {border:1px solid #bcb8ac;background:#fffdf6;color:var(--ink)}
+.topic-search {margin-top:16px;padding:12px 0 14px;border-bottom:1px solid var(--line)}
+.topic-heading,.topic-links {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.topic-heading {justify-content:space-between;margin-bottom:8px}
+.topic-heading h2 {font-size:.95rem}
+.topic-heading a,.topic-search p {color:var(--muted);font-size:.82rem}
+.topic-links a {padding:4px 11px;border:1px solid var(--line);border-radius:3px;background:#faf7ef;text-decoration:none;font-size:.86rem}
+.topic-links a:hover {border-color:var(--accent)}
+.topic-links a[aria-current] {border-color:var(--accent);background:var(--accent);color:white}
+.topic-search p {margin-top:7px}
 .filters,.filters label,.year-range {display:flex;align-items:center;gap:8px}
 .filters {margin-top:15px;flex-wrap:wrap;gap:12px 24px;color:var(--muted);font-size:.84rem}
 .filters select,.filters input {font-size:.85rem;padding:4px 6px;border-color:#d8d4c8;color:var(--ink);height:32px;background:#fff}
