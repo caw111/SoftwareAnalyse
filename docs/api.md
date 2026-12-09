@@ -58,6 +58,8 @@
 
 ## 检索与版本
 
+`GET /api/works` 与 `GET /api/statistics` 支持预设论文主题，例如 `?topic=software-testing`。主题匹配论文题名中的中英文相关术语，可叠加关键词、年份和其他筛选条件。主题只查询论文，未登记主题返回 400。检索、分页与统计共享同一主题和目录版本。
+
 ```text
 GET /api/works?dataset=demo&type=PAPER&q=并发&from=2020&to=2026&scholar=S1&institution=I1&page=0&size=20&sort=year
 GET /api/works/{id}?revision=1

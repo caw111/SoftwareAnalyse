@@ -37,6 +37,22 @@ async function testWorkflows(browser, origin) {
     await state(reviewer, finalState);
   }
   try {
+    const demoCatalog = new URL('?dataset=demo', url).href;
+    await applicant.goto(demoCatalog);
+    const subject = applicant.getByRole('link', { name: '软件架构', exact: true });
+    const [topicResults] = await Promise.all([
+      applicant.waitForResponse(r => r.url().includes('/api/works?') && r.url().includes('topic=software-architecture')),
+      subject.click()
+    ]);
+    assert.equal(topicResults.status(), 200);
+    assert.ok((await topicResults.json()).items.length > 0);
+    await applicant.locator('#result-summary').filter({ hasText: /软件架构.*篇论文/ }).waitFor();
+    assert.equal(await applicant.getByRole('searchbox', { name: '检索关键词' }).inputValue(), '');
+    await applicant.locator('.result-link').first().click();
+    await applicant.getByRole('link', { name: '返回检索结果' }).click();
+    assert.equal(await subject.getAttribute('aria-current'), 'true');
+    await applicant.getByRole('link', { name: '清除主题' }).click();
+    assert.equal(new URL(applicant.url()).searchParams.has('topic'), false);
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();

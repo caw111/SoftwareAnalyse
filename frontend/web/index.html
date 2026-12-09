@@ -32,6 +32,23 @@
         <label class="query-label"><span class="search-icon" aria-hidden="true"></span><span class="sr-only">检索关键词</span><input name="q" type="search" placeholder="输入题名、关键词、DOI 或成果编号" maxlength="500"></label>
         <button class="primary-button" type="submit">检索</button>
       </div>
+      <nav class="topic-search" aria-labelledby="topic-search-heading">
+        <div class="topic-heading">
+          <h2 id="topic-search-heading">按研究主题找论文</h2>
+          <a data-clear-topic data-route href="./" hidden>清除主题</a>
+        </div>
+        <div class="topic-links">
+          <a data-topic="artificial-intelligence" data-route href="?topic=artificial-intelligence&amp;sort=year">人工智能</a>
+          <a data-topic="software-testing" data-route href="?topic=software-testing&amp;sort=year">软件测试</a>
+          <a data-topic="software-architecture" data-route href="?topic=software-architecture&amp;sort=year">软件架构</a>
+          <a data-topic="cybersecurity" data-route href="?topic=cybersecurity&amp;sort=year">信息安全</a>
+          <a data-topic="data-mining" data-route href="?topic=data-mining&amp;sort=year">数据挖掘</a>
+          <a data-topic="human-computer-interaction" data-route href="?topic=human-computer-interaction&amp;sort=year">人机交互</a>
+          <a data-topic="distributed-systems" data-route href="?topic=distributed-systems&amp;sort=year">分布式与云计算</a>
+          <a data-topic="databases" data-route href="?topic=databases&amp;sort=year">数据库</a>
+        </div>
+        <p data-topic-hint hidden>按中英文相关术语匹配论文题名，可再用关键词或年份缩小范围。</p>
+      </nav>
       <div class="filters">
         <label>成果类型 <select name="type"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
         <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>

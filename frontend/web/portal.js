@@ -17,6 +17,8 @@
   const pageSize = 10;
   const advanced = document.querySelector('#advanced-search');
   const advancedKeys = ['institution', 'field', 'scholar', 'venue', 'publisher', 'oa', 'excludeRetracted'];
+  const topicLinks = [...document.querySelectorAll('[data-topic]')];
+  const clearTopic = document.querySelector('[data-clear-topic]');
   let referenceRevision;
   const format = new Intl.NumberFormat('zh-CN');
   let activeRequest;
@@ -71,7 +73,7 @@
   }
 
   function resetFilters() {
-    return { q: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null,
+    return { q: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null,
       ...Object.fromEntries(advancedKeys.map(key => [key, null])) };
   }
 
@@ -99,8 +101,11 @@
   advanced.addEventListener('toggle', referenceOptions);
 
   function renderCatalog(data, state) {
-    const filtered = ['q', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
-    summary.textContent = '共 ' + format.format(data.total) + ' 项成果';
+    const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
+    const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
+    summary.textContent = topic
+      ? topic.textContent + ' · 共 ' + format.format(data.total) + ' 篇论文'
+      : '共 ' + format.format(data.total) + ' 项成果';
     if (!data.items.length) {
       if (data.page > 0) {
         const box = notice('这一页没有成果', '可以回到第一页查看当前检索结果。');
@@ -285,6 +290,19 @@
     }
   }
 
+  function syncTopics(topic) {
+    for (const link of topicLinks) {
+      const active = link.dataset.topic === topic;
+      if (active) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+      link.href = changedUrl({ topic: link.dataset.topic, type: 'PAPER', q: active ? new URL(location.href).searchParams.get('q') : null,
+        sort: 'year', field: null, work: null, view: null, page: null, revision: null });
+    }
+    clearTopic.hidden = !topic;
+    clearTopic.href = changedUrl({ topic: null, work: null, page: null, revision: null });
+    document.querySelector('[data-topic-hint]').hidden = !topic;
+  }
+
   async function render() {
     activeRequest?.abort();
     const request = new AbortController();
@@ -293,6 +311,7 @@
     const workId = state.get('work');
     const view = workId ? 'detail' : state.get('view') === 'statistics' ? 'statistics' : 'catalog';
     const dataset = state.get('dataset') === 'demo' ? 'demo' : 'real';
+    const topic = state.get('topic');
     form.elements.dataset.value = dataset;
     for (const key of advancedKeys) {
       const control = form.elements.namedItem(key);
@@ -306,10 +325,11 @@
     if (advancedKeys.some(key => state.has(key))) advanced.open = true;
     const target = view === 'detail' ? detail : view === 'statistics' ? statistics : results;
     syncNavigation(view);
+    syncTopics(topic);
     showRevision(state.get('revision'));
     for (const node of document.querySelectorAll('[data-dataset-label]')) node.textContent = dataset === 'demo' ? '演示数据' : '真实数据';
     for (const [field, value] of Object.entries({
-      q: state.get('q') || '', type: state.get('type') || '', sort: state.get('sort') || 'relevance',
+      q: state.get('q') || '', type: state.get('type') || (topic ? 'PAPER' : ''), sort: state.get('sort') || 'relevance',
       fromYear: state.get('from') || '', toYear: state.get('to') || ''
     })) form.elements.namedItem(field).value = value;
     form.elements.namedItem('toYear').setCustomValidity('');
@@ -322,7 +342,7 @@
     if (revision !== null) params.set('revision', revision);
     if (!workId) {
       params.set('dataset', dataset);
-      for (const key of ['q', 'type', 'from', 'to', 'sort', ...advancedKeys]) if (state.get(key)) params.set(key, state.get(key));
+      for (const key of ['q', 'topic', 'type', 'from', 'to', 'sort', ...advancedKeys]) if (state.get(key)) params.set(key, state.get(key));
       if (view === 'catalog') {
         params.set('size', pageSize);
         params.set('page', state.get('page') || '0');
@@ -384,6 +404,7 @@
     if (!form.reportValidity()) return;
     navigate(changedUrl({
       q: (values.get('q') || '').trim(), type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
+      topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...Object.fromEntries(advancedKeys.map(key => [key, key === 'excludeRetracted'
         ? (values.has(key) ? 'true' : null) : (values.get(key) || '').trim()])),
       sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null
