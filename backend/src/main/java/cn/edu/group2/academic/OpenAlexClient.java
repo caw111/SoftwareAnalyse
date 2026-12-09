@@ -13,7 +13,7 @@ import tools.jackson.databind.*;
 @Service
 public class OpenAlexClient {
     static final String ENDPOINT="https://api.openalex.org";
-    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,updated_date,is_retracted,is_pulled";
+    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled";
     private final OpenAlexTransport transport;private final CrawlStore store;private final ObjectMapper json;private final Validator validator;private final String apiKey;
     OpenAlexClient(OpenAlexTransport transport,CrawlStore store,ObjectMapper json,Validator validator,
         @Value("${app.crawl.openalex-api-key:}") String apiKey) {
@@ -150,7 +150,8 @@ public class OpenAlexClient {
     ImportService.WorkInput map(JsonNode item) {
         if(!item.isObject()) throw new IllegalArgumentException("INVALID_WORK_OBJECT");
         String sourceId=item.path("id").asText(""),type=item.path("type").asText("");
-        if(!sourceId.matches("https://openalex\\.org/W[0-9]{1,30}")) throw new IllegalArgumentException("INVALID_OPENALEX_ID");
+        String key=workId(sourceId);
+        if(key.isEmpty()) throw new IllegalArgumentException("INVALID_OPENALEX_ID");
         if(!Set.of("article","conference-paper").contains(type)) throw new IllegalArgumentException("UNSUPPORTED_GENRE:"+limit(type,80));
         if(item.path("is_retracted").asBoolean(false)||item.path("is_pulled").asBoolean(false)) throw new IllegalArgumentException("UNSUPPORTED_GENRE:PULLED_WORK");
         String title=clean(item.path("title").asText(""));
@@ -160,7 +161,7 @@ public class OpenAlexClient {
         String doi=ImportService.normalizeDoi(item.path("doi").asText(""));
         if(doi!=null&&doi.length()>300) throw new IllegalArgumentException("INVALID_DOI_LENGTH");
         var details=new LinkedHashMap<String,Object>();
-        details.put("parserVersion","openalex-v2-bibliography");details.put("ruleVersion","openalex-bounded-papers-v1");details.put("sourceType",type);
+        details.put("parserVersion","openalex-v3-references");details.put("ruleVersion","openalex-bounded-papers-v1");details.put("sourceType",type);
         details.putAll(bibliography(item));
         details.put("sourceWorkId",sourceId);details.put("classificationStatus","UNCLASSIFIED");
         details.put("sourceDatePrecision",item.path("publication_date_precision").asText(""));
@@ -192,8 +193,10 @@ public class OpenAlexClient {
         var access=item.path("open_access");String oa="UNKNOWN";
         if(access.path("is_oa").isBoolean()) oa=access.path("is_oa").asBoolean()?"OPEN":"NOT_FOUND";
         details.put("sourceOaStatus",access.path("oa_status").asText(""));
+        var paperAccess=new LinkedHashMap<String,Object>();
+        String evidence=ENDPOINT+"/works/"+key;
         if(!oa.equals("UNKNOWN")) {
-            var paperAccess=new LinkedHashMap<String,Object>();paperAccess.put("oaSource","OpenAlex");paperAccess.put("oaEvidenceUrl",ENDPOINT+"/works/"+sourceId.substring(sourceId.lastIndexOf('/')+1));
+            paperAccess.put("oaSource","OpenAlex");paperAccess.put("oaEvidenceUrl",evidence);
             if(oa.equals("OPEN")) {
                 var location=item.path("best_oa_location");
                 if(location.path("is_oa").asBoolean(false)) {
@@ -202,17 +205,31 @@ public class OpenAlexClient {
                     if(!pdf.isBlank()) paperAccess.put("oaPdfUrl",pdf);
                 }
             }
-            details.put("paperAccess",paperAccess);
         }
+        var referenceList=item.path("referenced_works");
+        if(referenceList.isArray()) {
+            var ids=new LinkedHashSet<String>();
+            for(var reference:referenceList) {
+                String target=workId(reference.asText(""));
+                if(!target.isEmpty()&&!key.equals(target)) ids.add(target);
+                if(ids.size()==100) break;
+            }
+            paperAccess.put("references",ids.stream().map(id->Map.of("openAlexId",id)).toList());
+            paperAccess.put("referenceTotal",Math.max(referenceList.size(),Math.min(1_000_000,item.path("referenced_works_count").asInt(0))));
+            paperAccess.put("referencesSource","OpenAlex");paperAccess.put("referencesEvidenceUrl",evidence);
+        }
+        if(!paperAccess.isEmpty()) details.put("paperAccess",paperAccess);
         Integer cited=null;
         if(!item.path("cited_by_count").isNull()&&!item.path("cited_by_count").isMissingNode()) {
             long value=integer(item.path("cited_by_count"));
             if(value<0||value>Integer.MAX_VALUE) throw new IllegalArgumentException("INVALID_CITATION_COUNT");cited=(int)value;
         }
-        String key=sourceId.substring(sourceId.lastIndexOf('/')+1);
         return new ImportService.WorkInput("PAPER",title,publicationDate(item),doi,null,null,null,
             abstractText(item.path("abstract_inverted_index")),venue,cited,cited==null?null:"OpenAlex",oa,false,
             key,sourceId,contributors,List.of(),List.of(),details,json.convertValue(item,Map.class),updated(item.path("updated_date").asText("")));
+    }
+    private static String workId(String url) {
+        return url.matches("https://openalex\\.org/W[0-9]{1,30}")?url.substring("https://openalex.org/".length()):"";
     }
     static Map<String,String> bibliography(JsonNode item) {
         var biblio=item.path("biblio");

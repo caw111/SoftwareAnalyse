@@ -73,7 +73,7 @@
   }
 
   function resetFilters() {
-    return { q: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null,
+    return { q: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null, keyword: null,
       ...Object.fromEntries(advancedKeys.map(key => [key, null])) };
   }
 
@@ -106,6 +106,10 @@
     summary.textContent = topic
       ? topic.textContent + ' · 共 ' + format.format(data.total) + ' 篇论文'
       : '共 ' + format.format(data.total) + ' 项成果';
+    if (data.exactLookup) {
+      summary.prepend('精确匹配 · ');
+      summary.append(' · ', routeLink('查看关键词匹配', { keyword: 'true', page: null }, 'page-link'));
+    }
     if (!data.items.length) {
       if (data.page > 0) {
         const box = notice('这一页没有成果', '可以回到第一页查看当前检索结果。');
@@ -245,6 +249,33 @@
       detail.append(box);
     }
     if (work.abstractText) section('摘要', el('p', '', work.abstractText));
+    if (work.type === 'PAPER') {
+      const access = work.paperAccess || {};
+      const references = access.references || [];
+      const body = el('div');
+      const status = {
+        UNKNOWN: '来源未提供参考文献清单。',
+        KNOWN_EMPTY: '来源提供的清单为空。',
+        PARTIAL: `已收录 ${references.length} 条，来源报告 ${access.referenceTotal} 条。`,
+        AVAILABLE: `共 ${references.length} 条。`
+      };
+      body.append(el('p', '', status[access.referencesState] || status.UNKNOWN));
+      if (access.referencesEvidenceUrl) body.append(externalLink(access.referencesSource || '参考文献来源', access.referencesEvidenceUrl));
+      if (references.length) {
+        const list = el('ol');
+        for (const reference of references) {
+          const entry = el('li');
+          const label = reference.title || reference.local?.title || reference.doi || reference.openAlexId || reference.citation;
+          if (reference.local) entry.append(routeLink(label, { work: reference.local.id, revision: work.revision, page: null }));
+          else if (reference.publisherUrl || reference.sourceUrl) entry.append(externalLink(label, reference.publisherUrl || reference.sourceUrl));
+          else entry.textContent = label;
+          if (reference.citation && reference.citation !== label) entry.append(' · ' + reference.citation);
+          list.append(entry);
+        }
+        body.append(list);
+      }
+      section('参考文献', body);
+    }
     if (work.contributors?.length) {
       const list = el('ol');
       for (const person of work.contributors) {
@@ -344,6 +375,7 @@
       params.set('dataset', dataset);
       for (const key of ['q', 'topic', 'type', 'from', 'to', 'sort', ...advancedKeys]) if (state.get(key)) params.set(key, state.get(key));
       if (view === 'catalog') {
+        if (state.get('q') && state.get('keyword') !== 'true') params.set('preferExact', 'true');
         params.set('size', pageSize);
         params.set('page', state.get('page') || '0');
       }
@@ -407,7 +439,7 @@
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...Object.fromEntries(advancedKeys.map(key => [key, key === 'excludeRetracted'
         ? (values.has(key) ? 'true' : null) : (values.get(key) || '').trim()])),
-      sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null
+      sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null
     }));
   });
   document.addEventListener('click', event => {

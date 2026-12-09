@@ -138,9 +138,12 @@ public class CatalogService {
         } else if(!terms.isEmpty()) {
             sql.append(postgres?" UNION ALL ":" OR (w.id,w.revision) IN (")
                 .append("SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN (")
-                .append(marks(terms)).append(") GROUP BY st.work_id,st.revision HAVING COUNT(*)=?");
+                .append(marks(terms)).append(")");
+            args.addAll(terms);
+            if(terms.size()>1) {
+                sql.append(" GROUP BY st.work_id,st.revision HAVING COUNT(*)=?");args.add(terms.size());
+            }
             if(!postgres) sql.append(")");
-            args.addAll(terms);args.add(terms.size());
         }
         sql.append(")");
     }
@@ -155,6 +158,33 @@ public class CatalogService {
     void requireAvailable(Query q) {releases.requireAvailable(q.revision());}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> search(Query q) {requireAvailable(q);return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> searchPreferredExact(Query q) {
+        if(q.q().isBlank()) return search(q);
+        requireAvailable(q);
+        var lookup=new Query("",q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),q.page(),q.size(),q.revision(),q.excludeRetracted(),q.criteria());
+        var base=filter(lookup);
+        var args=new ArrayList<>(base.args());
+        String key=exactKey(q.q());
+        String title=postgres?"MD5(LOWER(exact_work.title))=MD5(?) AND LOWER(exact_work.title)=?":"LOWER(exact_work.title)=?";
+        if(postgres) args.add(q.q());
+        Collections.addAll(args,q.q(),key,key,key,q.revision());
+        var exact=new Filter(base.sql()+"""
+             AND (w.id,w.revision) IN (
+                SELECT exact_work.id,exact_work.revision FROM work_revision exact_work
+                WHERE (%s) OR LOWER(COALESCE(exact_work.doi,''))=?
+                    OR LOWER(COALESCE(exact_work.identifier,''))=?
+                UNION ALL SELECT v.id,v.revision FROM work_identifier_alias a JOIN work_revision v ON v.id=a.work_id
+                    WHERE a.identifier_value=? AND a.revision<=?
+             )
+            """.formatted(title),args);
+        var matches=searchCatalog(lookup,exact);
+        if(((Number)matches.get("total")).longValue()==0) return search(q);
+        matches.put("filters",q);
+        matches.put("exactLookup",true);
+        if(q.sort().equals("relevance")) matches.put("orderDescription","精确题名或标识匹配，同组内按最新收录排序");
+        return withCurrentConflicts(q,matches);
+    }
     private Map<String,Object> loadSearch(Query q) {
         return searchCatalog(q,filter(q));
     }
@@ -220,7 +250,14 @@ public class CatalogService {
         row.put("revision",v);row.put("contentRevision",contentRevision);
         if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}
         var contributors=db.rows("SELECT c.* FROM contributor_revision c WHERE c.work_id=? AND c.revision=? ORDER BY c.position",id,contentRevision);attachAffiliationMatches(contributors,v);row.put("contributors",contributors);
-        row.put("sources",db.rows("SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at FROM source_record s WHERE (s.work_id=? OR EXISTS(SELECT 1 FROM work_source_link l WHERE l.source_id=s.id AND l.work_id=? AND l.revision<=?)) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id",id,id,v,v));
+        var sources=db.rows("""
+            SELECT s.id,s.source_name,s.source_key,s.source_url,s.checksum,s.fetched_at,s.source_updated_at
+            FROM source_record s WHERE s.id IN (
+                SELECT own.id FROM source_record own WHERE own.work_id=? AND own.revision<=?
+                UNION ALL SELECT link.source_id FROM work_source_link link WHERE link.work_id=? AND link.revision<=?
+            ) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id
+            """,id,v,id,v,v);
+        row.put("sources",sources);
         row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
         var institutions=new LinkedHashMap<String,Map<String,Object>>();
         for(var source:db.rows("SELECT institution_id FROM work_institution_revision WHERE work_id=? AND revision=? ORDER BY institution_id",id,contentRevision)) {
@@ -228,7 +265,7 @@ public class CatalogService {
             @SuppressWarnings("unchecked") var sourceIds=(List<String>)profile.get("sourceIds");sourceIds.add(raw);
         }
         row.put("institutions",new ArrayList<>(institutions.values()));
-        if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row));
+        if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row,sources));
         return row;
     }
     private void attachAffiliationMatches(List<Map<String,Object>> people,long release) {
@@ -237,14 +274,17 @@ public class CatalogService {
         var args=new ArrayList<Object>();var conditions=new ArrayList<String>();
         for(var person:versions.values()) {conditions.add("(a.work_id=? AND a.revision=?)");args.add(person.get("workId"));args.add(person.get("revision"));}
         var grouped=new HashMap<String,List<Map<String,Object>>>();
+        var profiles=new HashMap<String,Map<String,Object>>();
         for(var row:db.rows("SELECT a.work_id,a.revision,a.position,a.source_text,a.institution_id,i.name AS institution_name FROM contributor_affiliation_revision a JOIN institution i ON i.id=a.institution_id WHERE "+String.join(" OR ",conditions)+" ORDER BY a.position,a.source_hash",args.toArray())) {
             String key=row.get("workId")+"/"+row.get("revision")+"/"+row.get("position");
-            var match=new LinkedHashMap<String,Object>();match.put("sourceText",row.get("sourceText"));match.put("institutionId",row.get("institutionId"));decorateInstitution(match,release);grouped.computeIfAbsent(key,k->new ArrayList<>()).add(match);
+            var match=new LinkedHashMap<String,Object>();match.put("sourceText",row.get("sourceText"));match.put("institutionId",row.get("institutionId"));decorateInstitution(match,release,profiles);grouped.computeIfAbsent(key,k->new ArrayList<>()).add(match);
         }
-        for(var person:people) {decorateInstitution(person,release);person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));}
+        for(var person:people) {decorateInstitution(person,release,profiles);person.put("affiliationMatches",grouped.getOrDefault(person.get("workId")+"/"+person.get("revision")+"/"+person.get("position"),List.of()));}
     }
-    private void decorateInstitution(Map<String,Object> row,long release) {
-        String raw=Objects.toString(row.get("institutionId"),"");if(raw.isBlank()) return;String canonical=institutionDirectory.canonical(raw,release);var profile=institutionDirectory.profile(canonical,release);row.put("institutionName",profile.get("name"));row.put("canonicalInstitutionId",canonical);row.put("institutionState",profile.get("state"));
+    private void decorateInstitution(Map<String,Object> row,long release,Map<String,Map<String,Object>> profiles) {
+        String raw=Objects.toString(row.get("institutionId"),"");if(raw.isBlank()) return;
+        var profile=profiles.computeIfAbsent(raw,key->institutionDirectory.profile(institutionDirectory.canonical(key,release),release));
+        row.put("institutionName",profile.get("name"));row.put("canonicalInstitutionId",profile.get("id"));row.put("institutionState",profile.get("state"));
     }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> stats(Query q) {

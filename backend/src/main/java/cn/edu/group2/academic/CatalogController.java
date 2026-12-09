@@ -15,7 +15,8 @@ public class CatalogController {
     @GetMapping({"/works","/statistics"})
     Object search(jakarta.servlet.http.HttpServletRequest request,@RequestParam MultiValueMap<String,String> parameters) {
         var query=catalog.requestQuery(parameters);
-        return request.getRequestURI().endsWith("statistics")?catalog.stats(query):catalog.search(query);
+        if(request.getRequestURI().endsWith("statistics")) return catalog.stats(query);
+        return SearchCriteria.bool(parameters,"preferExact",false)?catalog.searchPreferredExact(query):catalog.search(query);
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}
     @GetMapping("/scholars") Object scholars(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,

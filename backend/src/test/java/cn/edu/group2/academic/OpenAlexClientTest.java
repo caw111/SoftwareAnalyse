@@ -125,7 +125,10 @@ class OpenAlexClientTest {
         String raw=json.writeValueAsString(work.rawPayload());assertTrue(raw.contains("https://openalex.org/A101")&&raw.contains("https://openalex.org/A102")&&raw.contains("https://openalex.org/I101"));
         assertEquals(true,work.details().get("upstreamAuthorsTruncated"));assertEquals("UNCLASSIFIED",work.details().get("classificationStatus"));assertEquals("Fixture Publisher",work.details().get("publisher"));
         assertEquals(Instant.parse("2025-04-01T12:34:56.123Z").toEpochMilli(),work.sourceUpdatedAt());
-        assertFalse(json.writeValueAsString(work.details()).contains("referencesSource"));assertTrue(validation.getValidator().validate(work).isEmpty());assertDoesNotThrow(()->ImportService.normalize(work,"OpenAlex"));
+        var references=json.valueToTree(work.details()).path("paperAccess");
+        assertEquals("OpenAlex",references.path("referencesSource").asText());
+        assertEquals("W999",references.at("/references/0/openAlexId").asText());
+        assertTrue(validation.getValidator().validate(work).isEmpty());assertDoesNotThrow(()->ImportService.normalize(work,"OpenAlex"));
     }
     @Test void bibliographyPreservesPaginationAndDoesNotGuessWhatAnIsolatedLocatorMeans() {
         var raw=item("1001","10.5555/oa-unit-1","Bibliography");
@@ -160,7 +163,7 @@ class OpenAlexClientTest {
     }
     @SuppressWarnings("unchecked")
     @Test void unknownOaCitationsAndUnsafeLinksAreNotInvented() {
-        var raw=item("1001","10.5555/oa-unit-1","Access");var open=client.map(json.valueToTree(raw));assertEquals("OPEN",open.oaStatus());assertEquals(7,open.citationCount());assertEquals("OpenAlex",open.citationSource());
+        var raw=item("1001","10.5555/oa-unit-1","Access");raw.remove("referenced_works");var open=client.map(json.valueToTree(raw));assertEquals("OPEN",open.oaStatus());assertEquals(7,open.citationCount());assertEquals("OpenAlex",open.citationSource());
         var access=(Map<String,Object>)open.details().get("paperAccess");assertEquals("OpenAlex",access.get("oaSource"));assertEquals("https://example.org/open/1001.pdf",access.get("oaPdfUrl"));assertFalse(access.containsKey("references"));assertDoesNotThrow(()->PaperAccessService.validate(open));
         raw.put("best_oa_location",Map.of("is_oa",true,"landing_page_url","file:///fixture.pdf","pdf_url","https://u:p@example.org/private.pdf"));
         var unsafe=(Map<String,Object>)client.map(json.valueToTree(raw)).details().get("paperAccess");assertFalse(unsafe.containsKey("oaLandingPage"));assertFalse(unsafe.containsKey("oaPdfUrl"));

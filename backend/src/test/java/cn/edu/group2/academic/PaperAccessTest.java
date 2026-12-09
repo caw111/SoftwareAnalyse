@@ -3,11 +3,13 @@ package cn.edu.group2.academic;
 import static org.junit.jupiter.api.Assertions.*;
 import java.net.URI;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.*;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -17,6 +19,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PaperAccessTest {
     @Autowired GovernanceService governance;
     @Autowired Db db;@Autowired AuthService auth;@Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired PaperAccessService papers;@Autowired CrossrefClient crossref;@Autowired ObjectMapper json;
+    @Autowired PlatformTransactionManager transactions;
     @LocalServerPort int port;AuthService.Actor admin;
     @BeforeEach void setup() {admin=new AuthService.Actor(db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString(),"admin","Admin","ADMIN");}
     ImportService.WorkInput paper(String doi,Map<String,Object> details,String status,boolean simulated) {
@@ -41,6 +44,63 @@ class PaperAccessTest {
     @Test void referenceTargetAppearingLaterDoesNotLeakIntoOldCatalog() {
         String targetDoi=doi();String id=publish(paper(doi(),Map.of("paperAccess",references(List.of(Map.of("doi",targetDoi)))),"UNKNOWN",true));long old=((Number)catalog.detail(id,null).get("revision")).longValue();assertTrue(access(id,old).at("/references/0/local").isNull());
         String target=publish(paper(targetDoi,Map.of(),"UNKNOWN",true));assertEquals(target,access(id,null).at("/references/0/local/id").asText());assertTrue(access(id,old).at("/references/0/local").isNull());
+    }
+    @Test void openAlexReferenceUsesTheAcceptedSourceIdAndRelease() {
+        String key="W"+Integer.toUnsignedString(Db.id().hashCode());
+        String citing=publish(paper(doi(),Map.of("paperAccess",references(List.of(Map.of("openAlexId",key)))),"UNKNOWN",false));
+        long old=((Number)catalog.detail(citing,null).get("revision")).longValue();
+        assertEquals("https://openalex.org/"+key,access(citing,old).at("/references/0/sourceUrl").asText());
+        String doi=doi();
+        var target=new ImportService.WorkInput("PAPER","OpenAlex reference target","2026",doi,null,null,null,"","Journal",null,null,"UNKNOWN",false,
+            key,"https://openalex.org/"+key,List.of(),List.of(),List.of(),Map.of());
+        imports.ingest(new ImportService.Batch(Db.id(),"OpenAlex",List.of(target)),admin);
+        assertEquals("OpenAlex reference target",access(citing,null).at("/references/0/local/title").asText());
+        assertTrue(access(citing,old).at("/references/0/local").isNull());
+    }
+    @Test void completeTitleAndDoiUseExactLookupWhileUnmatchedTitleKeepsKeywordResults() {
+        String doi=doi(),id=publish(paper(doi,Map.of(),"UNKNOWN",true));
+        for(String text:List.of("Paper access "+doi,"https://doi.org/"+doi)) {
+            var query=catalog.query(text,"PAPER","","","",2026,2026,"demo","relevance",0,10,null);
+            var response=json.valueToTree(catalog.searchPreferredExact(query));
+            assertTrue(response.path("exactLookup").asBoolean());assertEquals(id,response.at("/items/0/id").asText());
+        }
+        var partial=catalog.query("Paper access","PAPER","","","",null,null,"demo","relevance",0,10,null);
+        assertEquals(catalog.search(partial).get("total"),catalog.searchPreferredExact(partial).get("total"));
+        assertFalse(catalog.searchPreferredExact(partial).containsKey("exactLookup"));
+    }
+    @Test void adminQueuesOnlyArxivFullTextAndTheWorkerRecordsRobotsDenials() {
+        String doi=doi();
+        String id=publish(paper(doi,Map.of("paperAccess",Map.of("oaSource","OpenAlex","oaEvidenceUrl","https://api.openalex.org/works/W1001",
+            "oaLandingPage","https://arxiv.org/abs/2405.15793v2")),"OPEN",false));
+        RegisteredSourceTransport fixture=(uri,headers)->{
+            assertEquals(URI.create("https://arxiv.org/robots.txt"),uri);
+            return new RegisteredSourceTransport.Response(200,Map.of(),"User-agent: *\nDisallow: /pdf".getBytes(StandardCharsets.UTF_8));
+        };
+        var service=new PaperDocuments(db,json,fixture,transactions,true);
+        var select=new PaperDocuments.Selection("https://doi.org/"+doi,"PDF",true,true);
+        assertThrows(ApiException.class,()->service.select(select,new AuthService.Actor("user","user","User","USER")));
+        assertEquals(id,service.select(select,admin).get("workId"));
+        service.tick();
+        var item=service.list().stream().filter(row->id.equals(row.get("workId"))).findFirst().orElseThrow();
+        assertEquals("https://arxiv.org/pdf/2405.15793v2",item.get("sourceUrl"));
+        assertEquals("ROBOTS_DENIED",item.get("state"));assertNotNull(item.get("nextRunAt"));
+        service.select(new PaperDocuments.Selection(id,"PDF",false,false),admin);
+        assertTrue(service.list().stream().filter(row->id.equals(row.get("workId"))).allMatch(row->!CrawlStore.flag(row,"scheduled")&&row.get("nextRunAt")==null));
+        assertFalse(PaperDocuments.allows(URI.create("https://arxiv.org/pdf/2405.15793?url=http://localhost")));
+        assertFalse(PaperDocuments.allows(URI.create("https://arxiv.org.attacker.test/pdf/2405.15793")));
+        assertTrue(PaperDocuments.matches("PDF","application/pdf","%PDF-1.5".getBytes(StandardCharsets.US_ASCII)));
+        assertFalse(PaperDocuments.matches("PDF","text/html","<html>%PDF-".getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(PaperDocuments.matches("HTML","text/html; charset=utf-8","<article class='ltx_document'><h1 class='ltx_title_document'>title</h1></article>".getBytes(StandardCharsets.UTF_8)));
+    }
+    @Test void metadataIsReadFromSavedHtmlAndPdf() throws Exception {
+        var html="<meta name='citation_title' content='Archive Title'><meta name='citation_author' content='Researcher'>".getBytes(StandardCharsets.UTF_8);
+        assertEquals(Map.of("title","Archive Title","author","Researcher"),PaperDocuments.metadata("HTML",html));
+        var output=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.getDocumentInformation().setTitle("Archive Title");
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());pdf.save(output);
+        }
+        assertEquals(Map.of("title","Archive Title","pages",1),PaperDocuments.metadata("PDF",output.toByteArray()));
     }
     @Test void rejectedSourceCannotChangeCitationOrOaObservationEvidence() {
         String doi=doi(),id=publish(paper(doi,Map.of(),"UNKNOWN",true));long observed=access(id,null).get("citationCheckedAt").asLong();
