@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenAlex paper backfill through publication date %i
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+StartLimitIntervalSec=30min
+StartLimitBurst=4
+
+[Service]
+Type=exec
+UMask=0077
+WorkingDirectory=/root/academic-paper-backfill
+ExecStart=/usr/bin/python3 -u /root/academic-paper-backfill/backfill-papers.py --source openalex --until-date %i --required-free-gib 150 --min-free-gib 15
+Restart=on-failure
+RestartSec=2min
+
+[Install]
+WantedBy=multi-user.target

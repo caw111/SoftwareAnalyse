@@ -17,8 +17,8 @@ class FakeApi:
 
     def call(self, path, body=None):
         if path == 'admin/crawl/sources':
-            return [dict(id='crossref', enabled=True, available=True, supportsBackfill=True,
-                         scheduleEnabled=False)]
+            return [dict(id=source, enabled=True, available=True, supportsBackfill=True,
+                         apiKeyConfigured=True, scheduleEnabled=False) for source in ('crossref', 'openalex')]
         if 'tasks?' in path:
             return dict(items=list(reversed(self.tasks.values())), total=len(self.tasks))
         if path == 'admin/crawl/tasks':
@@ -45,10 +45,11 @@ class HistoricalCollectionTest(unittest.TestCase):
         days = list(driver['months'](dt.date(2024, 2, 2), dt.date(2024, 3, 1)))
         self.assertEqual(days, [('2024-02-02', '2024-02-29'), ('2024-03-01', '2024-03-01')])
 
-    def scan(self, api, retry=False):
+    def scan(self, api, retry=False, source='crossref', last='2024-01-31'):
+        target = '0098-5589' if source == 'crossref' else 'software engineering'
         with patch('time.sleep'), patch('builtins.print'):
-            return driver['scan'](api, driver['history'](api, 'crossref'), 'crossref', '0098-5589',
-                                  '2024-01-01', '2024-01-31', 20, lambda: None, retry)
+            return driver['scan'](api, driver['history'](api, source), source, target,
+                                  '2024-01-01', last, 20, lambda: None, retry)
 
     def test_resume_saturated_parent_without_duplicate_tasks(self):
         api = FakeApi([('LIMIT_REACHED', 2000), ('SOURCE_EXHAUSTED', 1)])
@@ -78,6 +79,46 @@ class HistoricalCollectionTest(unittest.TestCase):
             self.scan(api)
         self.assertEqual(self.scan(api, retry=True)['received'], 10)
         self.assertEqual(api.tasks['2']['parentTaskId'], '1')
+
+    def test_openalex_splits_failed_month_into_disjoint_ranges_and_remembers_completion(self):
+        results = [('BACKFILL_COUNT_MISMATCH', 4), ('SOURCE_QUERY_TIMED_OUT', 0),
+                   ('SOURCE_EXHAUSTED', 2), ('SOURCE_EXHAUSTED', 3), ('SOURCE_EXHAUSTED', 4)]
+        api = FakeApi(results)
+        for _ in range(2):
+            self.assertEqual(self.scan(api, source='openalex')['received'], 13)
+        self.assertEqual([(task['fromDate'], task['untilDate']) for task in api.tasks.values()],
+                         [('2024-01-01', '2024-01-31'), ('2024-01-01', '2024-01-16'),
+                          ('2024-01-01', '2024-01-08'), ('2024-01-09', '2024-01-16'),
+                          ('2024-01-17', '2024-01-31')])
+        self.assertEqual(api.starts, ['1', '2', '3', '4', '5'])
+
+    def test_openalex_prefers_existing_recovery_chain(self):
+        api = FakeApi([('BACKFILL_COUNT_MISMATCH', 4), ('SOURCE_EXHAUSTED', 5)])
+        # Simulate a month already resumed on the server before automatic splitting shipped.
+        with patch.dict(driver['scan'].__globals__, OPENALEX_PAGES=1):
+            body = dict(sourceId='openalex', mode='BACKFILL', fromDate='2024-01-01',
+                        untilDate='2024-01-31', query='software engineering', pageSize=20,
+                        maxPages=1, maxRecords=20)
+            for extra in ({}, {'parentTaskId': '1'}):
+                task = api.call('admin/crawl/tasks', {**body, **extra})
+                api.call('admin/crawl/tasks/' + task['id'] + '/actions', {'action': 'START', 'version': 0})
+            self.assertEqual(self.scan(api, source='openalex')['received'], 9)
+        self.assertEqual(api.starts, ['1', '2'])
+
+    def test_openalex_resumes_exhausted_requests_with_a_persisted_limit(self):
+        api = FakeApi([('RETRY_EXHAUSTED', 0)] * 3 + [('SOURCE_EXHAUSTED', 1)])
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, 'resume-failed'):
+                self.scan(api, source='openalex')
+        self.assertEqual(api.starts, ['1', '2', '3'])
+        self.assertEqual(api.tasks['3']['parentTaskId'], '2')
+        self.assertEqual(self.scan(api, True, 'openalex')['received'], 1)
+
+    def test_openalex_single_day_mismatch_remains_incomplete(self):
+        api = FakeApi([('BACKFILL_COUNT_MISMATCH', 2)])
+        with self.assertRaisesRegex(RuntimeError, 'BACKFILL_COUNT_MISMATCH'):
+            self.scan(api, source='openalex', last='2024-01-01')
+        self.assertEqual(api.starts, ['1'])
 
     def test_quota_is_free_only_and_reserves_both_jobs(self):
         quota = dict(daily_budget_usd=1, daily_remaining_usd=0.048, prepaid_balance_usd=0,

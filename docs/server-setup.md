@@ -41,27 +41,11 @@ GitHub 仓库 `caw111/SoftwareAnalyse` 的 `DEPLOY_HOST`、`DEPLOY_KNOWN_HOSTS` 
 
 ### 从 2024 年开始补采论文
 
-在生产机的 root 终端运行。下面的安装命令从 GitHub 取得两个脚本，按发布时记录的 SHA-256 校验，安装到 `/root/academic-paper-backfill`。如果该目录已有这两个版本的脚本，可以跳过安装。
+在生产机的 root 终端运行。先从已核对的发布提交取得脚本，在同一份仓库目录中安装。
 
 ```bash
-(
-  set -eu
-  umask 077
-  stage=$(mktemp -d)
-  trap 'rm -f -- "$stage/backfill-papers.py" "$stage/configure-paper-schedules.py"; rmdir -- "$stage"' EXIT
-  cd "$stage"
-  ref=4c2a721c357fc26b45e6c4e6505150f790d77f65
-  for script in backfill-papers.py configure-paper-schedules.py; do
-    curl -fsSL --retry 3 --connect-timeout 10 -H 'Accept: application/vnd.github.raw+json' \
-      "https://api.github.com/repos/caw111/SoftwareAnalyse/contents/scripts/$script?ref=$ref" -o "$script"
-  done
-  sha256sum -c <<'HASHES'
-a439dbb35011de0518e3098b53c9a220b36a89cbf223d65bc8448ebe12159411  backfill-papers.py
-52471cfc61fdbf369348da1ee97663dd5e3afbad38c233edb5a952926d3d5427  configure-paper-schedules.py
-HASHES
-  install -d -m 700 /root/academic-paper-backfill
-  install -m 600 -- *.py /root/academic-paper-backfill/
-)
+install -d -m 700 /root/academic-paper-backfill
+install -m 600 scripts/backfill-papers.py scripts/configure-paper-schedules.py /root/academic-paper-backfill/
 ```
 
 进入脚本目录，读取生产数据库卷容量，然后启动 Crossref。截止日期固定，包含当天。
@@ -82,7 +66,19 @@ systemd-run --collect --unit=academic-backfill-openalex /usr/bin/python3 -u "$PW
 journalctl -u academic-backfill-openalex -n 15 --no-pager
 ```
 
-每个来源按出版月份运行。日志和网页的管理员采集记录显示实际入库、更新和排除数。OpenAlex 每批开始前核对免费额度，为每日计划和重试预留额度。余额不足时等到来源重置再继续。首次启动核对全量所需空间；运行中空间低于保留值时暂停。终端断开后服务继续，主机重启后可重新执行同一启动命令。脚本会读取数据库中的断点，跳过已完成窗口。若日志提示有失败任务，处理原因后按提示附加 `--resume-failed`。全部月份显示 `SOURCE_EXHAUSTED` 才算遍历完成。
+每个来源按出版月份运行。日志和网页的管理员采集记录显示实际入库、更新和排除数。OpenAlex 每批开始前核对免费额度，为每日计划和重试预留额度。余额不足时等到来源重置再继续。首次启动核对全量所需空间，运行中空间低于保留值时暂停。
+
+新版脚本遇到 OpenAlex 游标失效、查询超时返回部分结果或末页计数变化时，会将日期区间二分。子区间均通过末页核对后才记录原月份通过。请求重试耗尽时从已提交页自动接续，连续耗尽达到脚本上限后暂停。脚本会读取数据库中的任务链，跳过已完成的区间。处理单日核对异常或反复故障后，可按日志提示用原命令附加 `--resume-failed`。全部月份通过后，最后一行汇总实际处理次数，包含重扫。
+
+需要主机重启后自动接续时，在维护窗口将已发布的 `backfill-papers.py` 更新到 `/root/academic-paper-backfill/`，并安装同一发布中的 systemd 单元。模板沿用本次范围和 150/15 GiB 两个空间门槛。
+
+```bash
+systemctl stop academic-backfill-openalex.service
+install -m 644 deploy/server/academic-backfill-openalex@.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now academic-backfill-openalex@2026-12-05.service
+journalctl -u academic-backfill-openalex@2026-12-05.service -n 20 --no-pager
+```
 
 ### 网页入口与现有服务器升级
 
