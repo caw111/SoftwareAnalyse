@@ -51,7 +51,8 @@ public partial class MainWindow
         string evidenceUrl = data.Text("referencesEvidenceUrl"); if (evidenceUrl != "") { var evidence = SecondaryButton("参考清单来源 ↗"); evidence.Click += (_, _) => OpenLink(evidenceUrl); panel.Children.Add(evidence); }
         foreach (var item in references)
         {
-            panel.Children.Add(Text(item.Text("title", item.Text("doi", "未提供题名")), 14, true)); panel.Children.Add(Text(item.Text("citation", "未提供完整引文"), 12));
+            string label = new[] { item.Text("title"), item["local"]?.Text("title"), item.Text("doi"), item.Text("openAlexId") }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "未提供题名";
+            panel.Children.Add(Text(label, 14, true)); panel.Children.Add(Text(item.Text("citation", "未提供完整引文"), 12));
             var buttons = new WrapPanel(); panel.Children.Add(buttons);
             if (item["local"] is JsonObject local)
             {
@@ -59,7 +60,7 @@ public partial class MainWindow
                 open.Click += async (_, _) => { open.IsEnabled = false; try { await ShowIndexPublicResult(id, viewer, work.Number("revision")); } catch (Exception ex) { MessageBox.Show(viewer, ex.Message, "无法查看参考论文"); } finally { open.IsEnabled = true; } }; buttons.Children.Add(open);
             }
             else panel.Children.Add(Text(item.Text("doi") == "" ? "未提供DOI，保留来源文本。" : "该目录版本尚无同数据集库内记录。", 11));
-            string url = item.Text("publisherUrl"); if (url != "") { var publisher = SecondaryButton("DOI 出版社页面 ↗"); publisher.Click += (_, _) => OpenLink(url); buttons.Children.Add(publisher); }
+            string url = item.Text("publisherUrl", item.Text("sourceUrl")); if (url != "") { var publisher = SecondaryButton(item.Text("doi") == "" ? "OpenAlex 来源 ↗" : "DOI 出版社页面 ↗"); publisher.Click += (_, _) => OpenLink(url); buttons.Children.Add(publisher); }
         }
         var back = SecondaryButton("返回"); back.Click += (_, _) => viewer.Close(); panel.Children.Add(back); viewer.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }; viewer.ShowDialog();
     }
@@ -81,12 +82,12 @@ public partial class MainWindow
         var original = work["details"]?["paperAccess"] as JsonObject ?? new JsonObject(); var inputs = new Dictionary<string, TextBox>();
         foreach (var pair in new[] { ("oaSource", "开放状态数据来源"), ("oaEvidenceUrl", "开放状态核验页面"), ("oaLandingPage", "开放版本页面地址（仅已知开放时填写）"), ("oaPdfUrl", "开放版本PDF地址（仅已知开放时填写）"), ("referencesSource", "参考清单来源"), ("referencesEvidenceUrl", "参考清单核验页面") }) inputs[pair.Item1] = editor.TextField(pair.Item2, original.Text(pair.Item1), pair.Item1.EndsWith("Source") ? 200 : 2000, editable);
         var confirmed = new CheckBox { Content = "参考清单已核验（勾选且清单留空表示确认无参考文献）", IsChecked = original["references"] != null, IsEnabled = editable }; editor.AddField("参考清单状态", confirmed);
-        var refs = editor.TextField("参考文献（每行 DOI | 题名 | 引文；DOI可空）", original["references"] is JsonArray list ? string.Join("\n", list.Items().Select(r => r.Text("doi") + " | " + r.Text("title") + " | " + r.Text("citation"))) : "", 14000, editable, true);
+        var refs = editor.TextField("参考文献（每行 DOI 或 OpenAlex 编号 | 题名 | 引文）", original["references"] is JsonArray list ? string.Join("\n", list.Items().Select(r => r.Text("doi", r.Text("openAlexId")) + " | " + r.Text("title") + " | " + r.Text("citation"))) : "", 14000, editable, true);
         var total = editor.TextField("来源报告参考文献总量（空白按下方条数）", original.Text("referenceTotal"), 7, editable);
         return () =>
         {
             var data = new JsonObject(); foreach (var input in inputs) if (!string.IsNullOrWhiteSpace(input.Value.Text)) data[input.Key] = input.Value.Text.Trim();
-            var references = new JsonArray(); foreach (string line in refs.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) { var parts = line.Split('|', 3, StringSplitOptions.TrimEntries); if (parts.Length != 3) throw new InvalidOperationException("参考文献请按 DOI | 题名 | 引文填写。"); references.Add(new JsonObject { ["doi"] = parts[0], ["title"] = parts[1], ["citation"] = parts[2] }); }
+            var references = new JsonArray(); foreach (string line in refs.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) { var parts = line.Split('|', 3, StringSplitOptions.TrimEntries); if (parts.Length != 3) throw new InvalidOperationException("参考文献请按 DOI 或 OpenAlex 编号 | 题名 | 引文填写。"); string identifierKey = System.Text.RegularExpressions.Regex.IsMatch(parts[0], @"^W[0-9]{1,30}$") ? "openAlexId" : "doi"; references.Add(new JsonObject { [identifierKey] = parts[0], ["title"] = parts[1], ["citation"] = parts[2] }); }
             if (confirmed.IsChecked == true || references.Count > 0) { data["references"] = references; if (total.Text.Trim() != "" && (!int.TryParse(total.Text, out int value) || value < references.Count)) throw new InvalidOperationException("来源总量须为不小于清单条数的整数。"); data["referenceTotal"] = total.Text.Trim() == "" ? references.Count : int.Parse(total.Text); }
             if (data.Count == 0) work["details"]!.AsObject().Remove("paperAccess"); else work["details"]!["paperAccess"] = data;
         };

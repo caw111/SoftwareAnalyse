@@ -33,7 +33,7 @@ class RegisteredSourceHttpTransport implements RegisteredSourceTransport {
         return client;
     }
     public Response get(URI uri,Map<String,String> headers) {
-        if(!CrawlSourceCatalog.allows(uri)) throw new CrawlFailure("UNREGISTERED_ENDPOINT","地址不在登记的公告及 robots 路径内",false);
+        if(!CrawlSourceCatalog.allows(uri)&&!PaperDocuments.allows(uri)) throw new CrawlFailure("UNREGISTERED_ENDPOINT","地址不在登记的采集路径内",false);
         var builder=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET();headers.forEach(builder::header);
         var pending=clientFor(uri).sendAsync(builder.build(),info->new LimitedBody());
         try {var response=pending.get(25,TimeUnit.SECONDS);return new Response(response.statusCode(),response.headers().map(),response.body());}

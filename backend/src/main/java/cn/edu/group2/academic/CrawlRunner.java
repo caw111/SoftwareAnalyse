@@ -13,7 +13,7 @@ class CrawlScheduling {}
 public class CrawlRunner {
     private final CrawlStore store;private final CrossrefClient client;private final RegisteredSourceClient registered;private final OpenAlexClient openAlex;private final boolean enabled;
     CrawlRunner(CrawlStore store,CrossrefClient client,RegisteredSourceClient registered,OpenAlexClient openAlex,@Value("${app.crawl.worker-enabled:true}") boolean enabled) {this.store=store;this.client=client;this.registered=registered;this.openAlex=openAlex;this.enabled=enabled;}
-    @Scheduled(fixedDelayString="${app.crawl.poll-ms:2000}")
+    @Scheduled(fixedRateString="${app.crawl.poll-ms:2000}")
     public void tick() {
         if(!enabled) return;
         try {store.scheduleDue();executeOne();}
