@@ -22,6 +22,7 @@ Api, HttpError, ROOT = (setup[name] for name in ('Api', 'HttpError', 'ROOT'))
 COUNTS = ('received', 'inserted', 'updated', 'unchanged', 'excluded', 'conflicts')
 TASKS = 'admin/crawl/tasks'
 OPENALEX_PAGES = 20
+OPENALEX_AUTO_RESUMES = 2
 GIB = 1024 ** 3
 
 
@@ -228,12 +229,14 @@ def report(task):
 
 def transient(code):
     return code in ('RATE_LIMITED', 'NETWORK_ERROR', 'LEASE_EXPIRED', 'HTTP_408', 'RETRY_EXHAUSTED',
-                    'CURSOR_EXPIRED', 'BACKFILL_COUNT_MISMATCH', 'SOURCE_WAIT', 'INTERRUPTED') or code.startswith('HTTP_5')
+                    'CURSOR_EXPIRED', 'BACKFILL_COUNT_MISMATCH', 'SOURCE_QUERY_TIMED_OUT',
+                    'SOURCE_WAIT', 'INTERRUPTED') or code.startswith('HTTP_5')
 
 
 def scan(api, index, source, target, first, last, page_size, prepare, resume_failed=False, monitor=None):
     parent = ''
     totals = Counter()
+    exhausted = 0
     pages = OPENALEX_PAGES if source == 'openalex' else 100
     while True:
         body = dict(sourceId=source, fromDate=first, untilDate=last, mode='BACKFILL',
@@ -253,7 +256,8 @@ def scan(api, index, source, target, first, last, page_size, prepare, resume_fai
         task = wait_task(api, task, source, prepare, monitor)
         error = task.get('errorCode') or ''
         if (task['state'] == 'FAILED' and transient(error) and task['retryCount'] < 3
-                and error not in ('RETRY_EXHAUSTED', 'CURSOR_EXPIRED', 'BACKFILL_COUNT_MISMATCH')):
+                and error not in ('RETRY_EXHAUSTED', 'CURSOR_EXPIRED', 'BACKFILL_COUNT_MISMATCH',
+                                  'SOURCE_QUERY_TIMED_OUT')):
             yield_to_schedule(api, source)
             prepare()
             api.call(f"{TASKS}/{task['id']}/actions", {'action': 'RETRY', 'version': task['version']})
@@ -263,6 +267,7 @@ def scan(api, index, source, target, first, last, page_size, prepare, resume_fai
             return totals
         error = task.get('errorCode') or task.get('completionReason')
         if error == 'LIMIT_REACHED' and task['received'] > 0:
+            exhausted = 0
             parent = task['id']
         elif error == 'RESPONSE_TOO_LARGE':
             if page_size == 1:
@@ -273,6 +278,24 @@ def scan(api, index, source, target, first, last, page_size, prepare, resume_fai
             print(f'单页响应过大，缩至每页 {page_size} 条，从已提交断点继续。', flush=True)
         elif (task['state'] == 'FAILED' and transient(error or '')) or task['state'] == 'STOPPED':
             child = (*identity[:-1], task['id'])
+            if source == 'openalex' and error == 'RETRY_EXHAUSTED':
+                exhausted += 1
+                if child not in index and exhausted <= OPENALEX_AUTO_RESUMES:
+                    print(f'OpenAlex 请求重试耗尽，60 秒后从已提交页接续（{exhausted}/{OPENALEX_AUTO_RESUMES}）。',
+                          flush=True)
+                    time.sleep(60)
+                    parent = task['id']
+                    continue
+            if (source == 'openalex' and error in ('CURSOR_EXPIRED', 'BACKFILL_COUNT_MISMATCH',
+                                                   'SOURCE_QUERY_TIMED_OUT')
+                    and child not in index and first < last):
+                start, end = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+                middle = start + (end - start) // 2
+                print(f'OpenAlex {first} 至 {last} 遇到 {error}，拆为两个连续出版日期区间重新核对。', flush=True)
+                for lower, upper in ((first, middle.isoformat()), ((middle + dt.timedelta(days=1)).isoformat(), last)):
+                    totals.update(scan(api, index, source, target, lower, upper, page_size,
+                                       prepare, resume_failed, monitor))
+                return totals
             if child not in index and not resume_failed:
                 raise RuntimeError(f"{source} {first} 至 {last} 暂停。排查任务 {task['id']} 的 {error} 后，"
                                    '使用相同命令附加 --resume-failed 可接续一次。')
@@ -352,6 +375,7 @@ def main():
                               preflight, args.resume_failed,
                               (lambda: require_space(args.min_free_gib)) if args.min_free_gib else None))
             count += 1
+            print(f'{args.source} {first} 至 {last} 已完成核对。', flush=True)
         print(f'{count} 个窗口均已遍历至来源末页。累计处理次数（含重扫）：'
               + ' '.join(f'{field}={total[field]}' for field in COUNTS), flush=True)
 

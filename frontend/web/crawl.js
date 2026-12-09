@@ -217,8 +217,10 @@ export function mountCrawl(container, {request, onBack, signal}) {
     const batch = source?.batches?.find(item => item.id === task.batchId);
     const row = element('article', null, 'desk-panel');
     const heading = element('div', null, 'desk-heading');
+    const batchLimit = task.mode === 'BACKFILL' && task.errorCode === 'LIMIT_REACHED';
     const state = task.stopRequested && task.state === 'RUNNING' ? '等待停止'
-      : task.runnable && task.state === 'PENDING' ? '排队中' : states[task.state] || task.state;
+      : task.runnable && task.state === 'PENDING' ? '排队中'
+      : batchLimit ? '分批读取完成' : states[task.state] || task.state;
     heading.append(element('strong', source?.name || task.sourceId), element('span',state,'state-tag'));
     const scope = task.doi || batch?.label || [task.issn, task.queryText].filter(Boolean).join(' · ') || task.batchId;
     const dateLabel = task.mode === 'BACKFILL' ? '补采出版日期 ' : '';
@@ -227,7 +229,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
     row.append(heading, element('p',range.filter(Boolean).join(' · '),'material-data'));
     const counts = [['已获取','received'],['新增','inserted'],['更新','updated'],['未变','unchanged'],['排除','excluded'],['冲突','conflicts']];
     row.append(element('p',counts.map(([label,key]) => label + ' ' + (task[key] ?? 0)).join(' · ')));
-    if (task.errorCode || task.errorMessage) row.append(element('p',[task.errorCode,task.errorMessage].filter(Boolean).join(' · '),'notice'));
+    if (batchLimit) row.append(element('p','本批已达到上限，后续批次可从已保存的断点继续。'));
+    else if (task.errorCode || task.errorMessage) row.append(element('p',[task.errorCode,task.errorMessage].filter(Boolean).join(' · '),'notice'));
     else if (task.completionReason) row.append(element('p', completion[task.completionReason] || task.completionReason));
     if (source?.enabled && source.available && !(source.id === 'openalex' && !source.apiKeyConfigured)
         && task.state === 'PENDING' && !task.runnable && !task.stopRequested) {

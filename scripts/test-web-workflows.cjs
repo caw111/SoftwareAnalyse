@@ -40,6 +40,7 @@ async function testWorkflows(browser, origin) {
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
+    assert.equal(await button(reviewer, '本人统计').count(), 0);
     for (const label of ['成果检索', '学术成果平台']) {
       await reviewer.getByRole('link', { name: label, exact: true }).click();
       await reviewer.getByRole('heading', { name: '学术成果检索' }).waitFor();
@@ -164,6 +165,17 @@ async function testWorkflows(browser, origin) {
     await button(applicant, '返回列表').click();
     await button(applicant, '刷新').click();
     await applicant.locator('#workspace-user').filter({ hasText: '科研人员' }).waitFor();
+    await button(applicant, '本人统计').click();
+    await applicant.getByRole('heading', { name: '本人统计', exact: true }).waitFor();
+    const [statistics] = await Promise.all([
+      applicant.waitForResponse('**/api/me/statistics?dataset=demo'),
+      applicant.getByLabel('成果数据目录').selectOption('demo')
+    ]);
+    assert.equal(statistics.status(), 200);
+    assert.equal((await statistics.json()).outcomes.dataset, 'demo');
+    await applicant.getByText('共 1 项 · 全部目录', { exact: true }).waitFor();
+    await applicant.getByText('科研人员身份认证 · 已通过 · 1 项', { exact: true }).waitFor();
+    await button(applicant, '返回列表').click();
     await button(applicant, '新建申请').click();
     await applicant.getByLabel('申请类型').selectOption('CORRECTION');
     await applicant.getByRole('button', { name: '查找成果' }).waitFor();

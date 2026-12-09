@@ -107,6 +107,8 @@ public class OpenAlexClient {
         try {root=json.readTree(body);} catch(RuntimeException ex) {throw invalid("OpenAlex JSON无法解析，未推进断点");}
         if(root==null||!root.path("meta").isObject()||!root.path("results").isArray()) throw invalid("OpenAlex缺少meta/results信封");
         var meta=root.path("meta");var items=root.path("results");long total=integer(meta.path("count"));
+        if(meta.path("timed_out").asBoolean(false))
+            throw new CrawlFailure("SOURCE_QUERY_TIMED_OUT","OpenAlex 查询超时并返回部分结果，本页未提交",false);
         boolean backfill="BACKFILL".equals(task.get("mode")),finished;
         long size=CrawlStore.num(task,"pageSize");
         if(total<0||integer(meta.path("per_page"))!=size||items.size()>size)
