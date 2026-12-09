@@ -57,7 +57,7 @@ class PaperAccessTest {
         assertEquals("OpenAlex reference target",access(citing,null).at("/references/0/local/title").asText());
         assertTrue(access(citing,old).at("/references/0/local").isNull());
     }
-    @Test void completeTitleAndDoiUseExactLookupWhileUnmatchedTitleKeepsKeywordResults() {
+    @Test void completeTitleAndDoiUseExactLookupWhileUnmatchedTitleKeepsKeywordResults() throws Exception {
         String doi=doi(),id=publish(paper(doi,Map.of(),"UNKNOWN",true));
         for(String text:List.of("Paper access "+doi,"https://doi.org/"+doi)) {
             var query=catalog.query(text,"PAPER","","","",2026,2026,"demo","relevance",0,10,null);
@@ -67,6 +67,10 @@ class PaperAccessTest {
         var partial=catalog.query("Paper access","PAPER","","","",null,null,"demo","relevance",0,10,null);
         assertEquals(catalog.search(partial).get("total"),catalog.searchPreferredExact(partial).get("total"));
         assertFalse(catalog.searchPreferredExact(partial).containsKey("exactLookup"));
+        var path=URI.create("http://127.0.0.1:"+port+"/api/works?preferExact=true&dataset=demo&q="+CrossrefClient.encode("Paper access "+doi));
+        var response=HttpClient.newHttpClient().send(HttpRequest.newBuilder(path).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        assertTrue(json.readTree(response.body()).path("exactLookup").asBoolean());
     }
     @Test void adminQueuesOnlyArxivFullTextAndTheWorkerRecordsRobotsDenials() {
         String doi=doi();
