@@ -84,6 +84,29 @@ class AdvancedSearchIntegrationTest {
     JsonNode search(Map<String,List<String>> parameters) throws Exception {return ok("GET","/api/works?"+query(parameters),null,null);}
     List<String> resultIds(JsonNode response) {var found=new ArrayList<String>();for(var item:response.get("items")) found.add(item.get("id").asText());return found;}
     List<String> names(JsonNode response) {var reverse=new HashMap<String,String>();ids.forEach((key,id)->reverse.put(id,key));return resultIds(response).stream().map(id->reverse.getOrDefault(id,"UNEXPECTED:"+id)).toList();}
+    @Test void paperTopicWorksWithoutKeywordsAndKeepsTheSameFixedCatalogScope() throws Exception {
+        var parameters=new LinkedHashMap<String,List<String>>();
+        parameters.put("topic",List.of("artificial-intelligence"));
+        parameters.put("dataset",List.of("demo"));
+        parameters.put("revision",List.of(Long.toString(fixedRelease)));
+        parameters.put("excludeRetracted",List.of("true"));
+        parameters.put("size",List.of("100"));
+        var browse=search(parameters);
+        var matched=resultIds(browse);
+        assertTrue(matched.containsAll(List.of(ids.get("P1"),ids.get("P2"))));
+        assertFalse(matched.contains(ids.get("T1")));
+        assertFalse(matched.contains(ids.get("REAL")));
+        assertFalse(matched.contains(ids.get("R1")));
+        assertEquals("artificial-intelligence",browse.path("effectiveFilters").path("topic").asText());
+        var stats=ok("GET","/api/statistics?"+query(parameters),null,null);
+        assertEquals(browse.path("total").asLong(),stats.path("metrics").path("total").asLong());
+        parameters.put("q",List.of(inputs.get("P1").doi()));
+        assertEquals(List.of(ids.get("P1")),resultIds(search(parameters)));
+        parameters.put("type",List.of("PROJECT"));
+        assertEquals(400,request("GET","/api/works?"+query(parameters),null,null).statusCode());
+        assertEquals(400,request("GET","/api/works?topic=not-a-topic",null,null).statusCode());
+        assertFalse(search(fixedParameters()).path("effectiveFilters").has("topic"));
+    }
     @Test void bootstrapDemoDetailsSurviveNormalImportAndPublicAdvancedFilters() throws Exception {
         String[] people={"林知远","林知远","陈思宁","周予安","李文澜","王清和","赵亦舟","刘星遥","孙嘉禾","吴明川","郑时雨","许予墨"};
         var samples=List.of(150,158,167,159,190,247).stream().map(i->Bootstrap.sample(i,people)).toList();
