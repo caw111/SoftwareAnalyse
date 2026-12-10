@@ -45,6 +45,23 @@ class HistoricalCollectionTest(unittest.TestCase):
         days = list(driver['months'](dt.date(2024, 2, 2), dt.date(2024, 3, 1)))
         self.assertEqual(days, [('2024-02-02', '2024-02-29'), ('2024-03-01', '2024-03-01')])
 
+    def test_newest_first_covers_the_same_windows_and_reuses_their_tasks(self):
+        start, end = dt.date(2024, 1, 1), dt.date(2026, 12, 5)
+        old = driver['months'](start, end)
+        newest = driver['months'](start, end, newest_first=True)
+        self.assertEqual(len(newest), 36)
+        self.assertEqual(newest[0], ('2026-12-01', '2026-12-05'))
+        self.assertEqual(newest[12], ('2025-12-01', '2025-12-31'))
+        self.assertEqual(newest, old[::-1])
+        api = FakeApi([('SOURCE_EXHAUSTED', 1)] * len(newest))
+        with patch('time.sleep'), patch('builtins.print'):
+            for order in (old, newest):
+                index = driver['history'](api, 'openalex')
+                for first, last in order:
+                    self.assertEqual(driver['scan'](api, index, 'openalex', 'software engineering',
+                                                   first, last, 100, lambda: None)['received'], 1)
+        self.assertEqual(len(api.starts), 36)
+
     def scan(self, api, retry=False, source='crossref', last='2024-01-31'):
         target = '0098-5589' if source == 'crossref' else 'software engineering'
         with patch('time.sleep'), patch('builtins.print'):

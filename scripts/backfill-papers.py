@@ -126,11 +126,15 @@ def check_allowance(row, wait, refresh=None):
             row = refresh()
 
 
-def months(first, last):
+def months(first, last, newest_first=False):
+    windows = []
     while first <= last:
         end = min(last, first.replace(day=calendar.monthrange(first.year, first.month)[1]))
-        yield first.isoformat(), end.isoformat()
+        windows.append((first.isoformat(), end.isoformat()))
         first = end + dt.timedelta(days=1)
+    if newest_first:
+        windows.reverse()
+    return windows
 
 
 def read(api, path):
@@ -312,6 +316,7 @@ def main():
     parser.add_argument('--source', choices=('crossref', 'openalex'), default='crossref')
     parser.add_argument('--from-date', type=dt.date.fromisoformat, default=dt.date(2024, 1, 1))
     parser.add_argument('--until-date', type=dt.date.fromisoformat, required=True)
+    parser.add_argument('--newest-first', action='store_true', help='优先扫描最新出版月份')
     parser.add_argument('--issn', default='0098-5589')
     parser.add_argument('--query', default='software engineering')
     parser.add_argument('--resume-failed', action='store_true', help='从已排查的临时故障每窗口额外接续一次')
@@ -338,7 +343,8 @@ def main():
     api = Api()
     api.login()
     target = args.issn.strip().upper() if args.source == 'crossref' else args.query.strip()
-    print(f'{args.source}  {target}  出版日期 {args.from_date} 至 {args.until_date}', flush=True)
+    order = '由近到远' if args.newest_first else '由远到近'
+    print(f'{args.source}  {target}  出版日期 {args.from_date} 至 {args.until_date}  {order}', flush=True)
     if args.preflight_only:
         size = int(setup['compose']('exec', '-T', 'db', 'psql', '-XAt', '-U', 'academic', '-d', 'academic',
                                    '-c', 'SELECT pg_database_size(current_database())'))
@@ -369,7 +375,7 @@ def main():
         index = history(api, args.source)
         total = Counter()
         count = 0
-        for first, last in months(args.from_date, args.until_date):
+        for first, last in months(args.from_date, args.until_date, args.newest_first):
             total.update(scan(api, index, args.source, target, first, last,
                               20 if args.source == 'crossref' else 100,
                               preflight, args.resume_failed,
