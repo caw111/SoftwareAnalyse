@@ -104,6 +104,7 @@ final class SearchExpansion {
     // These related terms are offered for manual selection in federated search.
     private static final Pattern WORD=Pattern.compile("[a-z][a-z0-9+#-]+",Pattern.CASE_INSENSITIVE);
     private static final Set<String> QUESTION_WORDS=Set.of("how","what","why","which","when","can","could","does","should","would","improve","compare","effects","methods");
+    // The first two entries are the Chinese and English equivalents. Later entries are related suggestions.
     private static final List<List<String>> TERMS=List.of(
         List.of("变异测试","mutation testing","mutation analysis"),
         List.of("回归测试","regression testing","regression test selection"),
@@ -126,7 +127,7 @@ final class SearchExpansion {
         if(!validVariant(input)) return List.of();
         String normalized=normalize(input);
         return TERMS.stream().filter(group->group.stream().anyMatch(term->normalize(term).equals(normalized)))
-            .findFirst().map(group->selectAlternatives(SearchTerms.query(input),group).stream().map(Alternative::query).toList())
+            .findFirst().map(group->selectAlternatives(SearchTerms.query(input),group.subList(0,2)).stream().map(Alternative::query).toList())
             .orElse(List.of());
     }
 
