@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 /** Versioned, deterministic bilingual tokenizer; no inferred discipline labels. */
 public final class SearchTerms {
     public static final String VERSION="unicode-cjk-bigram-v1";
+    static final int MAX_QUERY_TERMS=40;
     private static final Pattern PARTS=Pattern.compile("[\\p{IsHan}]+|[\\p{L}\\p{N}]+(?:[+#][+#]?)?");
     private static final Set<String> STOP=Set.of("a","an","the","of","and","or","for","in","on","to","with","by","is","are","as","at","from","this","that","be","we","our","using","study","analysis","based","et","al");
     private SearchTerms() {}
@@ -26,6 +27,11 @@ public final class SearchTerms {
         return result;
     }
     public static List<String> query(String text) {
+        var terms=queryTerms(text);
+        if(terms.size()>MAX_QUERY_TERMS) throw ApiException.bad("检索词项过多，请缩短关键词");
+        return terms;
+    }
+    static List<String> queryTerms(String text) {
         var terms=new LinkedHashSet<String>();
         var matcher=PARTS.matcher(Normalizer.normalize(Objects.toString(text,""),Normalizer.Form.NFKC).toLowerCase(Locale.ROOT));
         while(matcher.find()) {
@@ -34,7 +40,6 @@ public final class SearchTerms {
                 for(int i=0;i+1<chars.length;i++) terms.add(new String(chars,i,2));
             else if(word.length()<=120) terms.add(word);
         }
-        if(terms.size()>40) throw ApiException.bad("检索词项过多，请缩短关键词");
         return List.copyOf(terms);
     }
     public static boolean isHotspot(String term) {

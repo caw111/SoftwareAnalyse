@@ -6,13 +6,18 @@ import org.springframework.util.MultiValueMap;
 
 public record SearchCriteria(List<String> types,List<String> scholars,List<String> institutions,List<String> fields,
     List<String> venues,List<String> publishers,List<String> oa,boolean includeDescendants,String institutionScope,Map<String,List<String>> attributes,
-    @JsonInclude(JsonInclude.Include.NON_EMPTY) String topic) {
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String topic,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> variants) {
     static final Map<String,String> PERSON_FIELDS=Map.of("patentInventor","PATENT","projectLead","PROJECT");
-    static final Set<String> BASE_PARAMETERS=Set.of("q","type","scholar","institution","field","venue","publisher","oa","includeDescendants","institutionScope","from","to","dataset","sort","page","size","revision","excludeRetracted","topic");
+    static final Set<String> BASE_PARAMETERS=Set.of("q","type","scholar","institution","field","venue","publisher","oa","includeDescendants","institutionScope","from","to","dataset","sort","page","size","revision","excludeRetracted","topic","variant");
     public SearchCriteria {
         types=values(types,12);scholars=values(scholars,80);institutions=values(institutions,80);fields=values(fields,100);
         venues=values(venues,300);publishers=values(publishers,200);oa=values(oa,20);
         topic=Objects.toString(topic,"");
+        variants=variants==null?List.of():List.copyOf(variants);
+        if(variants.size()>SearchExpansion.MAX_ALTERNATIVES||variants.stream().anyMatch(value->!SearchExpansion.validVariant(value)))
+            throw ApiException.bad("扩展检索最多 4 组，每组须为 160 字以内的单行关键词");
+        for(String variant:variants) SearchTerms.query(variant);
         if(!ResearchTopics.titlePhrases(topic).isEmpty()&&!types.isEmpty()&&!types.equals(List.of("PAPER")))
             throw ApiException.bad("研究主题仅用于论文检索");
         if(!Set.of("same_contribution","any_contribution").contains(institutionScope)) throw ApiException.bad("机构范围须为指定人物同一署名或成果任一署名");
@@ -36,7 +41,7 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
         }
         if(set.size()>20) throw ApiException.bad("同维度最多20个不同筛选值");return List.copyOf(set);
     }
-    static SearchCriteria legacy(String type,String scholar,String institution,String field) {return new SearchCriteria(List.of(type),List.of(scholar),List.of(institution),List.of(field),List.of(),List.of(),List.of(),true,"same_contribution",Map.of(),"");}
+    static SearchCriteria legacy(String type,String scholar,String institution,String field) {return new SearchCriteria(List.of(type),List.of(scholar),List.of(institution),List.of(field),List.of(),List.of(),List.of(),true,"same_contribution",Map.of(),"",List.of());}
     static SearchCriteria from(MultiValueMap<String,String> parameters) {
         var attributes=new TreeMap<String,List<String>>();
         for(String key:parameters.keySet()) {
@@ -44,7 +49,7 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
             if(!PERSON_FIELDS.containsKey(key)&&!AdvancedSearchIndex.FIELD_TYPES.containsKey(key)) throw ApiException.bad("不支持的检索字段："+key);
             attributes.put(key,parameters.get(key));
         }
-        return new SearchCriteria(parameters.get("type"),parameters.get("scholar"),parameters.get("institution"),parameters.get("field"),parameters.get("venue"),parameters.get("publisher"),parameters.get("oa"),bool(parameters,"includeDescendants",true),scalar(parameters,"institutionScope","same_contribution"),attributes,scalar(parameters,"topic",""));
+        return new SearchCriteria(parameters.get("type"),parameters.get("scholar"),parameters.get("institution"),parameters.get("field"),parameters.get("venue"),parameters.get("publisher"),parameters.get("oa"),bool(parameters,"includeDescendants",true),scalar(parameters,"institutionScope","same_contribution"),attributes,scalar(parameters,"topic",""),parameters.get("variant"));
     }
     static String scalar(MultiValueMap<String,String> parameters,String key,String fallback) {
         var values=parameters.get(key);if(values==null||values.isEmpty()) return fallback;if(values.size()!=1) throw ApiException.bad("参数 "+key+" 不能重复");return values.getFirst();
