@@ -43,6 +43,47 @@ class SearchStatisticsTest {
   var result=catalog.search(q("https://doi.org/"+doi,field,"relevance",0,20,revision));
   assertEquals(doi,rows(result.get("items")).getFirst().get("doi"));assertEquals(1L,((Number)rows(result.get("items")).getFirst().get("exactMatch")).longValue());
  }
+ @Test void bilingualTermsRankOriginalMatchesFirstAndExplainOnlyExpandedMatches() {
+  String field=unique(),english=unique(),chinese=unique(),code=unique();
+  long revision=publish(
+    paper(english,"Microprobe odor detection","","2026",null,List.of(),field),
+    paper(chinese,"气味检测","Microprobe odor detection","2020",null,List.of(),field),
+    paper(code,"Code-smell detection with machine learning","","2025",null,List.of(),field),
+    paper(unique(),"Odour detection using optical sensors","","2025",null,List.of(),field));
+  var first=catalog.search(q("气味检测 microprobe",field,"relevance",0,1,revision));
+  var next=catalog.search(q("气味检测 microprobe",field,"relevance",1,1,revision));
+  var original=rows(first.get("items")).getFirst();
+  var expanded=rows(next.get("items")).getFirst();
+  assertEquals(2L,first.get("total"));
+  assertEquals("10.77777/"+chinese,original.get("doi"));
+  assertFalse(original.containsKey("expandedMatchQuery"));
+  assertEquals("10.77777/"+english,expanded.get("doi"));
+  assertEquals("odor detection microprobe",expanded.get("expandedMatchQuery"));
+  assertFalse(expanded.containsKey("originalScore"));
+  var odor=catalog.search(q("异味检测",field,"relevance",0,20,revision));
+  assertEquals(3L,odor.get("total"));
+  var metrics=(Map<?,?>)catalog.stats(q("异味检测",field,"relevance",0,20,revision)).get("metrics");
+  assertEquals(3L,metrics.get("total"));
+  assertEquals(List.of("气味检测","代码异味检测"),odor.get("searchSuggestions"));
+  assertTrue(rows(odor.get("items")).stream().anyMatch(row->"odour detection".equals(row.get("expandedMatchQuery"))));
+  var software=rows(catalog.search(q("代码异味检测 机器学习",field,"relevance",0,20,revision)).get("items"));
+  assertEquals(1,software.size());
+  assertEquals("10.77777/"+code,software.getFirst().get("doi"));
+  assertEquals("code smell detection machine learning",software.getFirst().get("expandedMatchQuery"));
+  assertEquals(List.of("气味检测","代码异味检测"),catalog.search(q("smell detection",field,"relevance",0,20,revision)).get("searchSuggestions"));
+ }
+ @Test void englishGlossarySearchFindsChineseAndCyrillicRemainsSearchable() {
+  String field=unique();
+  long revision=publish(
+    paper(unique(),"面向安卓的代码坏味道检测","","2025",null,List.of(),field),
+    paper(unique(),"Электронный нос для обнаружения запахов","","2025",null,List.of(),field));
+  var chinese=rows(catalog.search(q("CODE-SMELL DETECTION",field,"title",0,20,revision)).get("items"));
+  assertEquals(1,chinese.size());
+  assertEquals("代码坏味道检测",chinese.getFirst().get("expandedMatchQuery"));
+  var russian=rows(catalog.search(q("Электронный нос",field,"relevance",0,20,revision)).get("items"));
+  assertEquals(1,russian.size());
+  assertFalse(russian.getFirst().containsKey("expandedMatchQuery"));
+ }
  @Test void tokenizerPreservesIndependentSingleCharactersAndTechnicalWords() {
   assertEquals(List.of("甲","graph"),SearchTerms.query("甲 graph"));assertEquals(List.of("r","language"),SearchTerms.query("R language"));
   assertEquals(List.of("机器","器学","学习"),SearchTerms.query("机器学习"));assertEquals(List.of("c++"),SearchTerms.query("C++"));

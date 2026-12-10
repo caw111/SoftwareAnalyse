@@ -60,6 +60,35 @@ async function testWorkflows(browser, origin) {
       button(applicant, '检索').click()
     ]);
     assert.equal(booleanResults.status(), 200);
+    const sourceQuery = 'эволюция архитектуры';
+    const translatedQuery = '软件架构演化';
+    const catalogApi = request => request.pathname === '/api/works';
+    const expansionApi = '**/api/works/expansions';
+    await applicant.route(catalogApi, async route => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({response});
+      return route.fulfill({response,json:{...(await response.json()),searchAgentEnabled:true}});
+    });
+    await applicant.route(expansionApi, route => {
+      assert.deepEqual(route.request().postDataJSON(), {q:sourceQuery});
+      return route.fulfill({json:{queries:[translatedQuery]}});
+    });
+    await applicant.getByRole('searchbox', {name:'检索关键词'}).fill(sourceQuery);
+    await button(applicant,'检索').click();
+    const [expandedResults] = await Promise.all([
+      applicant.waitForResponse(response => {
+        const request = new URL(response.url());
+        return request.pathname === '/api/works' && request.searchParams.get('variant') === translatedQuery;
+      }),
+      button(applicant,'扩展检索').click()
+    ]);
+    const expanded = await expandedResults.json();
+    assert.equal(expandedResults.status(),200);
+    assert.equal(expanded.effectiveFilters.booleanQuery,'软件架构 OR "软件工程"');
+    assert.ok(expanded.items.some(item => item.expandedMatchQuery === translatedQuery));
+    await applicant.locator('.result-match').filter({hasText:translatedQuery}).first().waitFor();
+    await applicant.unroute(catalogApi);
+    await applicant.unroute(expansionApi);
     await applicant.locator('#external-search summary').click();
     await applicant.getByRole('searchbox', {name:'研究问题'}).fill('如何用变异测试评估软件？');
     await applicant.getByRole('checkbox', {name:'mutation testing',exact:true}).waitFor();

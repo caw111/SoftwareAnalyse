@@ -93,7 +93,10 @@
   function changedUrl(changes) {
     const url = new URL(location.href);
     for (const [name, value] of Object.entries(changes)) {
-      if (value == null || value === '') url.searchParams.delete(name);
+      if (Array.isArray(value)) {
+        url.searchParams.delete(name);
+        for (const item of value) url.searchParams.append(name, item);
+      } else if (value == null || value === '') url.searchParams.delete(name);
       else url.searchParams.set(name, value);
     }
     url.hash = '';
@@ -133,7 +136,7 @@
   }
 
   function resetFilters() {
-    return { q: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null, keyword: null,
+    return { q: null, variant: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null, keyword: null,
       ...Object.fromEntries(advancedKeys.map(key => [key, null])) };
   }
 
@@ -160,9 +163,52 @@
   }
   advanced.addEventListener('toggle', referenceOptions);
 
+  function agentControls(data, query) {
+    const controls = el('p', 'search-suggestions');
+    const variants = data.effectiveFilters?.variants || [];
+    if (variants.length) {
+      controls.append(el('span', '', '已加入扩展词 · ' + variants.join(' / ')),
+        routeLink('清除扩展', { variant: null, page: null }, 'page-link'));
+    } else if (data.searchAgentEnabled && query && query.length <= 160) {
+      const button = el('button', 'secondary-button', '扩展检索');
+      const status = el('span');
+      status.setAttribute('role', 'status');
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        const signal = activeRequest.signal;
+        button.disabled = true;
+        status.textContent = '正在生成多语种检索词…';
+        try {
+          const response = await fetch('/api/works/expansions', {
+            method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query })
+          });
+          const plan = await response.json();
+          if (signal.aborted) return;
+          if (!response.ok) throw new Error(plan.message || '扩展检索暂时不可用');
+          if (plan.queries.length) navigate(changedUrl({ variant: plan.queries, page: null }));
+          else status.textContent = '没有可用的扩展词';
+        } catch (error) {
+          if (!signal.aborted) status.textContent = error.message || '扩展检索暂时不可用';
+        } finally {
+          button.disabled = false;
+        }
+      });
+      controls.append(button, status);
+    }
+    return controls.hasChildNodes() ? [controls] : [];
+  }
+
   function renderCatalog(data, state) {
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
     const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
+    const suggestions = agentControls(data, state.get('q'));
+    if (data.searchSuggestions?.length) {
+      const options = el('p', 'search-suggestions', '可进一步检索');
+      for (const query of data.searchSuggestions) {
+        options.append(routeLink(query, { q: query, variant: null, page: null }, 'page-link'));
+      }
+      suggestions.push(options);
+    }
     summary.textContent = topic
       ? topic.textContent + ' · 共 ' + format.format(data.total) + ' 篇论文'
       : '共 ' + format.format(data.total) + ' 项成果';
@@ -174,11 +220,11 @@
       if (data.page > 0) {
         const box = notice('这一页没有成果', '可以回到第一页查看当前检索结果。');
         box.append(routeLink('返回第一页', { page: null }, 'page-link'));
-        results.replaceChildren(box);
+        results.replaceChildren(...suggestions, box);
       } else if (filtered) {
         const box = notice('没有匹配的成果', '试试缩短关键词、调整年份范围，或清除筛选重新检索。');
         box.append(routeLink('清除筛选', resetFilters(), 'page-link'));
-        results.replaceChildren(box);
+        results.replaceChildren(...suggestions, box);
       } else {
         const label = data.dataset === 'demo' ? '该版本的演示目录' : '该版本的真实成果目录';
         const box = notice('暂无已发布成果', label + '暂时为空。成果发布后可重新查看最新目录。');
@@ -197,10 +243,11 @@
       const meta = [people, work.venue, work.dateValue || work.year].filter(Boolean).join(' · ');
       card.append(badge, title);
       if (meta) card.append(el('p', 'result-meta', meta));
+      if (work.expandedMatchQuery) card.append(el('p', 'result-match', '术语扩展命中 · ' + work.expandedMatchQuery));
       if (work.abstractSnippet) card.append(el('p', 'result-description', work.abstractSnippet));
       return card;
     });
-    results.replaceChildren(...cards);
+    results.replaceChildren(...suggestions, ...cards);
     const pages = Math.ceil(data.total / data.size);
     if (pages > 1) {
       if (data.page > 0) pagination.append(routeLink('上一页', { page: data.page === 1 ? null : data.page - 1 }, 'page-link'));
@@ -388,6 +435,7 @@
       if (active) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
       link.href = changedUrl({ topic: link.dataset.topic, type: 'PAPER', q: active ? new URL(location.href).searchParams.get('q') : null,
+        variant: active ? new URL(location.href).searchParams.getAll('variant') : null,
         sort: 'year', field: null, work: null, view: null, page: null, revision: null });
     }
     clearTopic.hidden = !topic;
@@ -435,8 +483,10 @@
     if (!workId) {
       params.set('dataset', dataset);
       for (const key of ['q', 'topic', 'type', 'from', 'to', 'sort', ...advancedKeys]) if (state.get(key)) params.set(key, state.get(key));
+      const variants = state.getAll('variant');
+      for (const variant of variants) params.append('variant', variant);
       if (view === 'catalog') {
-        if (state.get('q') && state.get('keyword') !== 'true') params.set('preferExact', 'true');
+        if (state.get('q') && !variants.length && state.get('keyword') !== 'true') params.set('preferExact', 'true');
         params.set('size', pageSize);
         params.set('page', state.get('page') || '0');
       }
@@ -496,7 +546,7 @@
     toYear.setCustomValidity(from && to && Number(from) > Number(to) ? '结束年份不能早于起始年份。' : '');
     if (!form.reportValidity()) return;
     navigate(changedUrl({
-      q: (values.get('q') || '').trim(), type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
+      q: (values.get('q') || '').trim(), variant: null, type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...Object.fromEntries(advancedKeys.map(key => [key, form.elements.namedItem(key).type === 'checkbox'
         ? (values.has(key) ? 'true' : null) : (values.get(key) || '').trim()])),

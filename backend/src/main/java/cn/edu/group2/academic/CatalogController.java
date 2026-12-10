@@ -1,5 +1,7 @@
 package cn.edu.group2.academic;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -9,8 +11,14 @@ import org.springframework.util.MultiValueMap;
 public class CatalogController {
     private final CatalogService catalog;
     private final PaperAccessService papers;
+    private final SearchAgent searchAgent;
     private final FederatedPaperSearch external;
-    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external) {this.catalog=catalog;this.papers=papers;this.external=external;}
+    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external,SearchAgent searchAgent) {
+        this.catalog=catalog;this.papers=papers;this.external=external;this.searchAgent=searchAgent;
+    }
+    record ExpansionRequest(String q) {}
+    @PostMapping("/works/expansions")
+    Object expand(@RequestBody ExpansionRequest request) {return Map.of("queries",searchAgent.expand(request.q()));}
     @GetMapping("/papers/search-expansions") Object searchExpansions(@RequestParam String q) {return SearchExpansion.suggest(FederatedPaperSearch.validate(q));}
     @PostMapping("/papers/external-search") Object externalSearch(@RequestBody FederatedPaperSearch.Query query) {return external.search(query);}
     @GetMapping("/papers/resolve") Object resolve(@RequestParam String doi,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Long revision) {
@@ -23,7 +31,11 @@ public class CatalogController {
         var filters=new LinkedMultiValueMap<>(parameters);
         filters.remove("preferExact");
         var query=catalog.requestQuery(filters);
-        return preferred?catalog.searchPreferredExact(query):catalog.search(query);
+        var result=preferred?catalog.searchPreferredExact(query):catalog.search(query);
+        if(!searchAgent.enabled()) return result;
+        var enhanced=new LinkedHashMap<>(result);
+        enhanced.put("searchAgentEnabled",true);
+        return enhanced;
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}
     @GetMapping("/scholars") Object scholars(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,

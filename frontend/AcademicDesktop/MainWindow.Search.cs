@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,6 +11,8 @@ public partial class MainWindow
     private int displayedPageSize = 10;
     private string? displayedDataset;
     private string? displayedWorkId;
+    private string variantBaseQuery = "";
+    private string[] searchVariants = [];
     private double searchListOffset, searchDetailOffset;
     private int SearchPageSize => int.TryParse(SelectedTag(WorkPageSize), out int value) && value is 10 or 20 or 50 or 100 ? value : 10;
 
@@ -26,6 +29,8 @@ public partial class MainWindow
             new("includeDescendants", advancedSearch?.IncludeDescendants == false ? "false" : "true"),
             new("institutionScope", advancedSearch?.InstitutionScope ?? "same_contribution")
         };
+        if (variantBaseQuery.Equals(SearchText.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+            foreach (string variant in searchVariants) values.Add(new("variant", variant));
         foreach (var (key, basic) in new[] { ("type", SelectedTag(WorkType)), ("institution", SelectedId(InstitutionFilter)), ("scholar", SelectedId(ScholarFilter)), ("field", SelectedId(FieldFilter)) })
             foreach (string selected in advancedSearch == null ? new[] { basic } : advancedSearch.Values.GetValueOrDefault(key, []))
                 if (selected.Length > 0) values.Add(new(key, selected));
@@ -60,6 +65,7 @@ public partial class MainWindow
         activeQuery = fixedCriteria == null ? SearchQuery(false, page, release) : fixedCriteria + "&revision=" + release;
         WorkList.ItemsSource = works; WorkList.SelectedItem = selected;
         ResultSummary.Text = total == 0 ? "没有符合条件的成果 · 可调整筛选条件" : $"找到 {total:N0} 项成果";
+        UpdateSearchSuggestions(response);
         AppliedFilterSummary.ToolTip = response["effectiveFilters"]?.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) ?? activeQuery;
         ReleaseText.Text = $"目录版本 {release}  ·  {(DataScope == "demo" ? "含模拟资料" : "真实资料")}";
         PageNumber.Text = $"{page + 1} / {Math.Max(1, (total + displayedPageSize - 1) / displayedPageSize)}";
@@ -75,6 +81,70 @@ public partial class MainWindow
         if (!reset && requestedPage == null) RestoreSearchPosition();
         else { SearchListScroll()?.ScrollToTop(); WorkDetailScroll.ScrollToTop(); CaptureSearchPosition(); }
         if (!recoveringCatalog) ClearCatalogUnavailable();
+    }
+    private void UpdateSearchSuggestions(JsonNode response)
+    {
+        SearchSuggestions.Children.Clear();
+        string query = response["filters"]?.Text("q") ?? "";
+        variantBaseQuery = query;
+        searchVariants = response["effectiveFilters"]?["variants"] is JsonArray variants
+            ? variants.Items().Select(item => item.GetValue<string>()).ToArray() : [];
+        if (searchVariants.Length > 0)
+        {
+            SearchSuggestions.Children.Add(new TextBlock
+            {
+                Text = "已加入扩展词 · " + string.Join(" / ", searchVariants),
+                MaxWidth = 500, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            AddSearchAction("清除扩展", () => ApplySearchVariants(query, []));
+        }
+        else if (response.Flag("searchAgentEnabled") && query.Length is > 0 and <= 160)
+        {
+            AddSearchAction("扩展检索", async () =>
+            {
+                RequireDisplayedQuery(query);
+                var plan = await api.Post("api/works/expansions", new { q = query });
+                var rewritten = plan["queries"]!.Items().Select(item => item.GetValue<string>()).ToArray();
+                if (rewritten.Length == 0) throw new InvalidOperationException("没有可用的扩展词。");
+                await ApplySearchVariants(query, rewritten);
+            });
+        }
+        if (response["searchSuggestions"] is JsonArray suggestions)
+            foreach (var item in suggestions.Items())
+            {
+                string suggestion = item.GetValue<string>();
+                AddSearchAction(suggestion, async () =>
+                {
+                    SearchText.Text = suggestion;
+                    await ApplySearchVariants(suggestion, []);
+                });
+            }
+        SearchSuggestions.Visibility = SearchSuggestions.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void AddSearchAction(string label, Func<Task> action)
+    {
+        var button = new Button
+        {
+            Content = label, Style = (Style)FindResource("Secondary"),
+            Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 2, 8, 2)
+        };
+        button.Click += async (_, _) => await Run(action);
+        SearchSuggestions.Children.Add(button);
+    }
+    private void RequireDisplayedQuery(string query)
+    {
+        if (!SearchText.Text.Trim().Equals(query, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请先提交刚编辑的检索词。");
+    }
+    private async Task ApplySearchVariants(string query, string[] variants)
+    {
+        RequireDisplayedQuery(query);
+        var previous = (variantBaseQuery, searchVariants);
+        variantBaseQuery = query;
+        searchVariants = variants;
+        try { await Search(false, 0); }
+        catch { (variantBaseQuery, searchVariants) = previous; throw; }
     }
     private async Task ResumeSearch()
     {
