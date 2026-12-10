@@ -88,7 +88,21 @@ export function mountCrawl(container, {request, onBack, signal}) {
     <p class="notice" role="status" data-notice></p>
     <div class="desk-heading"><h3>采集任务</h3><button type="button" class="secondary-button" data-refresh>刷新任务</button></div>
     <div class="claim-list" data-tasks></div>
-    <div class="desk-pagination" data-pagination></div>`;
+    <div class="desk-pagination" data-pagination></div>
+    <section aria-labelledby="paper-documents-title">
+      <div class="desk-heading"><h3 id="paper-documents-title">开放论文全文</h3><button type="button" class="secondary-button" data-document-refresh>刷新采集状态</button></div>
+      <p>从库内论文已登记的 arXiv 开放版本获取 HTML 或 PDF。每个文件最多 8 MiB。</p>
+      <form id="paper-document-form" class="desk-form" aria-labelledby="paper-documents-title">
+        <div class="form-grid">
+          <label class="field">库内论文 ID 或 DOI<input name="paper" maxlength="500" required></label>
+          <label class="field">文件格式<select name="format"><option>PDF</option><option>HTML</option></select></label>
+        </div>
+        <label><input type="checkbox" name="scheduled"> 每天检查该文件是否更新</label>
+        <button type="submit" class="primary-button">开始采集</button>
+      </form>
+      <p class="notice" role="status" data-document-notice></p>
+      <div class="claim-list" data-documents></div>
+    </section>`;
   const form = container.querySelector('form');
   const inputs = form.elements;
   const submit = form.querySelector('[type="submit"]');
@@ -304,7 +318,68 @@ export function mountCrawl(container, {request, onBack, signal}) {
     } catch (error) { if (active) notice.textContent = error.message; }
     finally { creating = false; if (active) renderSource(); }
   };
+  const documentApi = crawlApi + '/paper-documents';
+  const documentNotice = container.querySelector('[data-document-notice]');
+  const documentList = container.querySelector('[data-documents]');
+  const documentForm = container.querySelector('#paper-document-form');
+  async function loadDocuments() {
+    try {
+      const files = await request(documentApi, {signal});
+      if (!active) return;
+      documentList.replaceChildren();
+      const labels = {QUEUED:'排队中', RUNNING:'采集中', AVAILABLE:'已保存', STOPPED:'已停止',
+        ROBOTS_DENIED:'来源规则限制', SOURCE_BUSY:'来源繁忙', SOURCE_DENIED:'来源拒绝访问',
+        FORMAT_UNAVAILABLE:'来源无此格式', SOURCE_CHANGED:'论文开放状态已变更', RESPONSE_TOO_LARGE:'文件超过上限', NETWORK_ERROR:'来源网络异常'};
+      for (const file of files) {
+        const item = element('article', null, 'claim-card');
+        item.append(element('h4', `${file.title} · ${file.format}`));
+        item.append(element('p', [labels[file.state] || file.state, file.scheduled ? '每天检查' : '单次采集',
+          file.nextRunAt && `下次尝试 ${new Date(file.nextRunAt).toLocaleString()}`,
+          file.fetchedAt && `上次保存 ${new Date(file.fetchedAt).toLocaleString()}`].filter(Boolean).join(' · ')));
+        const extracted = file.metadata;
+        if (extracted) {
+          const properties = [extracted.title, extracted.author, extracted.publicationDate, extracted.pages && `${extracted.pages} 页`].filter(Boolean);
+          if (properties.length) item.append(element('p', `文件元数据 · ${properties.join(' · ')}`));
+        }
+        const source = element('a', 'arXiv 原文');
+        source.href = file.sourceUrl; source.target = '_blank'; source.rel = 'noopener noreferrer';
+        item.append(source);
+        if (file.fetchedAt) item.append(button('下载已保存文件', async () => {
+          try {
+            const data = await request(`${documentApi}/${encodeURIComponent(file.workId)}/${file.format}`, {signal});
+            const bytes = Uint8Array.from(atob(data.contentBase64), character => character.charCodeAt(0));
+            const url = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+            const link = element('a'); link.href = url; link.download = `${file.workId}.${file.format.toLowerCase()}`;
+            link.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
+          } catch (error) { if (active) documentNotice.textContent = error.message; }
+        }));
+        if (file.nextRunAt && file.state !== 'RUNNING') item.append(button('停止后续采集', async () => {
+          try {
+            await request(documentApi, {method:'POST', signal, body:{paper:file.workId, format:file.format, scheduled:false, fetchNow:false}});
+            await loadDocuments();
+          } catch (error) { if (active) documentNotice.textContent = error.message; }
+        }));
+        documentList.append(item);
+      }
+      if (!files.length) documentList.append(element('p', '暂无全文采集记录。'));
+    } catch (error) { if (active) documentNotice.textContent = error.message; }
+  }
+  documentForm.onsubmit = async event => {
+    event.preventDefault();
+    const submitDocument = documentForm.querySelector('button');
+    if (submitDocument.disabled) return;
+    submitDocument.disabled = true;
+    const {paper, format, scheduled} = documentForm.elements;
+    try {
+      await request(documentApi, {method:'POST', signal, body:{paper:paper.value.trim(), format:format.value, scheduled:scheduled.checked, fetchNow:true}});
+      if (active) documentNotice.textContent = '已加入队列，刷新可查看进度。';
+      await loadDocuments();
+    } catch (error) { if (active) documentNotice.textContent = error.message; }
+    finally { submitDocument.disabled = false; }
+  };
+  container.querySelector('[data-document-refresh]').onclick = loadDocuments;
   renderSource();
   loadSources();
+  loadDocuments();
   return dispose;
 }

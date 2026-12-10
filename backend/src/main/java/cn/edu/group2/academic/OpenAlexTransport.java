@@ -22,15 +22,16 @@ class OpenAlexHttpTransport implements OpenAlexTransport {
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NEVER).build();
     static boolean allows(URI uri) {
         if(!"https".equals(uri.getScheme())||!"api.openalex.org".equals(uri.getHost())||uri.getPort()!=-1||uri.getRawUserInfo()!=null||uri.getRawFragment()!=null) return false;
-        if(uri.getRawPath().equals("/robots.txt")) return uri.getRawQuery()==null;
+        if(Set.of("/robots.txt","/rate-limit").contains(uri.getRawPath())) return uri.getRawQuery()==null;
         if(!uri.getRawPath().equals("/works")) return false;
         if(uri.getRawQuery()==null) return true;
-        var allowed=Set.of("search","filter","sort","select","page","per_page","cursor");var seen=new HashSet<String>();
+        var allowed=Set.of("search","search.semantic","rerank","filter","sort","select","page","per_page","cursor");var seen=new HashSet<String>();
         try {
             for(String pair:uri.getRawQuery().split("&",-1)) {
                 String[] parts=pair.split("=",2);String key=URLDecoder.decode(parts[0],StandardCharsets.UTF_8);
                 if(parts.length!=2||!allowed.contains(key)||!seen.add(key)) return false;
             }
+            if(seen.contains("search.semantic")&&(seen.contains("search")||seen.contains("rerank")||seen.contains("page")||seen.contains("cursor"))) return false;
             return !seen.contains("cursor")||!seen.contains("page")&&seen.containsAll(Set.of("search","filter","per_page"));
         } catch(IllegalArgumentException ex) {return false;}
     }

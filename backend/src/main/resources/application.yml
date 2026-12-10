@@ -51,6 +51,8 @@ management:
       slo:
         http.server.requests: 25ms,50ms,100ms,250ms,500ms,1s,2s,3s
 app:
+  search:
+    openalex-daily-limit: ${OPENALEX_SEARCH_DAILY_LIMIT:50}
   demo: ${APP_DEMO:true}
   admin-password: ${ADMIN_PASSWORD:}
   demo-count: ${DEMO_COUNT:64}

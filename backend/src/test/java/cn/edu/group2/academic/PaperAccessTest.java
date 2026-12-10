@@ -1,13 +1,16 @@
 package cn.edu.group2.academic;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import java.net.URI;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.*;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -17,6 +20,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PaperAccessTest {
     @Autowired GovernanceService governance;
     @Autowired Db db;@Autowired AuthService auth;@Autowired ImportService imports;@Autowired CatalogService catalog;@Autowired PaperAccessService papers;@Autowired CrossrefClient crossref;@Autowired ObjectMapper json;
+    @Autowired PlatformTransactionManager transactions;
     @LocalServerPort int port;AuthService.Actor admin;
     @BeforeEach void setup() {admin=new AuthService.Actor(db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString(),"admin","Admin","ADMIN");}
     ImportService.WorkInput paper(String doi,Map<String,Object> details,String status,boolean simulated) {
@@ -26,6 +30,89 @@ class PaperAccessTest {
     JsonNode access(String id,Long revision) {return json.valueToTree(catalog.detail(id,revision)).get("paperAccess");}
     String doi() {return "10.5555/access-"+Db.id();}
     Map<String,Object> references(List<?> refs) {return new LinkedHashMap<>(Map.of("references",refs,"referenceTotal",refs.size(),"referencesSource","Fixture references","referencesEvidenceUrl","https://example.org/references"));}
+    @Test void booleanExpressionsAndDirectFullTextWorkTogetherThroughTheCatalogApi() throws Exception {
+        String marker="probe"+Db.id().replace("-","");
+        var links=Map.of("oaSource","Fixture","oaEvidenceUrl","https://example.org/evidence");
+        var fulltext=new HashMap<>(links);fulltext.put("oaPdfUrl","https://example.org/open.pdf");
+        var landing=new HashMap<>(links);landing.put("oaLandingPage","https://example.org/article");
+        String first=searchFixture(marker+" mutation testing Java",fulltext,"IEEE Transactions on Software Engineering");
+        String second=searchFixture(marker+" fault injection Java",landing);
+        searchFixture(marker+" mutation analysis testing Java",fulltext);
+        searchFixture(marker+" fault injection Java Android",fulltext);
+        String expression=marker+" AND (\"mutation testing\" OR \"fault injection\") AND NOT Android";
+        var all=advancedSearch(expression, "");
+        assertEquals(200,all.statusCode(),all.body());
+        assertEquals(2,json.readTree(all.body()).path("total").asInt());
+        assertEquals(Set.of(first,second),new HashSet<>(json.readTree(all.body()).path("items").valueStream().map(node->node.path("id").asText()).toList()));
+        var open=advancedSearch(expression,"&openFulltext=true&ccfTier=A&from=2026&to=2026");
+        assertEquals(200,open.statusCode(),open.body());
+        assertEquals(1,json.readTree(open.body()).path("total").asInt());
+        assertEquals(first,json.readTree(open.body()).at("/items/0/id").asText());
+        var ccf=advancedSearch(expression,"&ccfTier=A");
+        assertEquals(200,ccf.statusCode(),ccf.body());
+        assertEquals(1,json.readTree(ccf.body()).path("total").asInt());
+        assertEquals("A",json.readTree(ccf.body()).at("/items/0/ccfJournal/tier").asText());
+        var mixed=advancedSearch("(NOT Java OR testing) AND NOT Android AND "+marker,"");
+        assertEquals(200,mixed.statusCode(),mixed.body());
+        assertEquals(2,json.readTree(mixed.body()).path("total").asInt());
+        assertEquals(400,advancedSearch(marker+" AND (\"missing quote)","").statusCode());
+    }
+    private String searchFixture(String title,Map<String,String> access) {
+        return searchFixture(title,access,"Journal");
+    }
+    private String searchFixture(String title,Map<String,String> access,String venue) {
+        String doi=doi();
+        return publish(new ImportService.WorkInput("PAPER",title,"2026",doi,null,null,null,"",venue,null,null,"OPEN",true,
+            doi,"https://example.org/paper",List.of(),List.of(),List.of(),Map.of("paperAccess",access)));
+    }
+    private HttpResponse<String> advancedSearch(String expression,String suffix) throws Exception {
+        var uri=URI.create("http://127.0.0.1:"+port+"/api/works?dataset=demo&type=PAPER&booleanQuery="+CrossrefClient.encode(expression)+suffix);
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).build(),HttpResponse.BodyHandlers.ofString());
+    }
+    @Test void naturalLanguageSearchCombinesVerifiedVersionsAndRetainsResultsWhenOneSourceIsBusy() throws Exception {
+        String question="如何使用变异测试评估单元测试？";
+        var suggestions=SearchExpansion.suggest(question);
+        assertTrue(suggestions.containsAll(List.of("mutation testing","unit testing")));
+        var source=mock(OpenAlexClient.class);when(source.keyConfigured()).thenReturn(true);when(source.headers()).thenReturn(Map.of());
+        var arxivCalls=new java.util.concurrent.atomic.AtomicInteger();
+        OpenAlexTransport open=(uri,headers)->{
+            if(uri.getPath().equals("/rate-limit")) return new OpenAlexTransport.Response(200,Map.of(),
+                "{\"rate_limit\":{\"daily_remaining_usd\":0.9,\"endpoint_costs_usd\":{\"semantic\":0.001}}}");
+            assertTrue(OpenAlexHttpTransport.allows(uri));assertTrue(uri.getRawQuery().contains("search.semantic="));
+            assertTrue(java.net.URLDecoder.decode(uri.getRawQuery(),StandardCharsets.UTF_8).contains("mutation testing"));
+            return new OpenAlexTransport.Response(200,Map.of(),"""
+                {"results":[{"id":"https://openalex.org/W123","title":"Published software testing","doi":"https://doi.org/10.5555/paired","publication_year":2026,
+                   "primary_location":{"version":"publishedVersion","source":{"display_name":"TSE"}}}]}
+                """);
+        };
+        RegisteredSourceTransport arxiv=(uri,headers)->{
+            assertTrue(FederatedPaperSearch.allowsArxiv(uri));
+            arxivCalls.incrementAndGet();
+            return new RegisteredSourceTransport.Response(200,Map.of(),"""
+                <feed><entry><id>http://arxiv.org/abs/2405.15793v2</id><title>Early title version</title><published>2024-05-01T00:00:00Z</published>
+                <arxiv:doi>10.5555/paired</arxiv:doi></entry></feed>
+                """.getBytes(StandardCharsets.UTF_8));
+        };
+        var search=new FederatedPaperSearch(db,json,source,open,arxiv,1);
+        try {
+            var query=new FederatedPaperSearch.Query(question,"semantic",true,List.of("mutation testing"),true);
+            var result=json.valueToTree(search.search(query));
+            assertEquals(1,result.path("items").size());
+            assertEquals("Published software testing",result.at("/items/0/title").asText());
+            assertEquals(2,result.at("/items/0/versions").size());
+            assertEquals("2405.15793",result.at("/items/0/versions/1/arxivId").asText());
+            assertEquals("https://arxiv.org/pdf/2405.15793",result.at("/items/0/versions/1/fulltextUrl").asText());
+            db.update("UPDATE federated_search_budget SET next_request_at=0 WHERE source='arXiv'");
+            var remaining=json.valueToTree(search.search(query));
+            assertEquals("LIMITED",remaining.at("/sources/OpenAlex").asText());
+            assertEquals("Early title version",remaining.at("/items/0/title").asText());
+            assertEquals(2,arxivCalls.get());
+        } finally {search.close();}
+        var request=URI.create("http://127.0.0.1:"+port+"/api/papers/search-expansions?q="+CrossrefClient.encode(question));
+        var answer=HttpClient.newHttpClient().send(HttpRequest.newBuilder(request).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,answer.statusCode(),answer.body());
+        assertTrue(json.readTree(answer.body()).toString().contains("mutation testing"));
+    }
     @Test void knownOaAndReferenceLinksHaveEvidenceAndVersionScopedLocalTargets() {
         String targetDoi=doi(),target=publish(paper(targetDoi,Map.of(),"UNKNOWN",true));String real=publish(paper(targetDoi,Map.of(),"UNKNOWN",false));
         var data=references(List.of(Map.of("doi",targetDoi,"title","Referenced title"),Map.of("citation","Unidentified reference text")));data.putAll(Map.of("oaSource","Repository fixture","oaEvidenceUrl","https://example.org/oa-evidence","oaLandingPage","https://example.org/open","oaPdfUrl","https://example.org/open.pdf"));
@@ -41,6 +128,67 @@ class PaperAccessTest {
     @Test void referenceTargetAppearingLaterDoesNotLeakIntoOldCatalog() {
         String targetDoi=doi();String id=publish(paper(doi(),Map.of("paperAccess",references(List.of(Map.of("doi",targetDoi)))),"UNKNOWN",true));long old=((Number)catalog.detail(id,null).get("revision")).longValue();assertTrue(access(id,old).at("/references/0/local").isNull());
         String target=publish(paper(targetDoi,Map.of(),"UNKNOWN",true));assertEquals(target,access(id,null).at("/references/0/local/id").asText());assertTrue(access(id,old).at("/references/0/local").isNull());
+    }
+    @Test void openAlexReferenceUsesTheAcceptedSourceIdAndRelease() {
+        String key="W"+Integer.toUnsignedString(Db.id().hashCode());
+        String citing=publish(paper(doi(),Map.of("paperAccess",references(List.of(Map.of("openAlexId",key)))),"UNKNOWN",false));
+        long old=((Number)catalog.detail(citing,null).get("revision")).longValue();
+        assertEquals("https://openalex.org/"+key,access(citing,old).at("/references/0/sourceUrl").asText());
+        String doi=doi();
+        var target=new ImportService.WorkInput("PAPER","OpenAlex reference target","2026",doi,null,null,null,"","Journal",null,null,"UNKNOWN",false,
+            key,"https://openalex.org/"+key,List.of(),List.of(),List.of(),Map.of());
+        imports.ingest(new ImportService.Batch(Db.id(),"OpenAlex",List.of(target)),admin);
+        assertEquals("OpenAlex reference target",access(citing,null).at("/references/0/local/title").asText());
+        assertTrue(access(citing,old).at("/references/0/local").isNull());
+    }
+    @Test void completeTitleAndDoiUseExactLookupWhileUnmatchedTitleKeepsKeywordResults() throws Exception {
+        String doi=doi(),id=publish(paper(doi,Map.of(),"UNKNOWN",true));
+        for(String text:List.of("Paper access "+doi,"https://doi.org/"+doi)) {
+            var query=catalog.query(text,"PAPER","","","",2026,2026,"demo","relevance",0,10,null);
+            var response=json.valueToTree(catalog.searchPreferredExact(query));
+            assertTrue(response.path("exactLookup").asBoolean());assertEquals(id,response.at("/items/0/id").asText());
+        }
+        var partial=catalog.query("Paper access","PAPER","","","",null,null,"demo","relevance",0,10,null);
+        assertEquals(catalog.search(partial).get("total"),catalog.searchPreferredExact(partial).get("total"));
+        assertFalse(catalog.searchPreferredExact(partial).containsKey("exactLookup"));
+        var path=URI.create("http://127.0.0.1:"+port+"/api/works?preferExact=true&dataset=demo&q="+CrossrefClient.encode("Paper access "+doi));
+        var response=HttpClient.newHttpClient().send(HttpRequest.newBuilder(path).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,response.statusCode(),response.body());
+        assertTrue(json.readTree(response.body()).path("exactLookup").asBoolean());
+    }
+    @Test void adminQueuesOnlyArxivFullTextAndTheWorkerRecordsRobotsDenials() {
+        String doi=doi();
+        String id=publish(paper(doi,Map.of("paperAccess",Map.of("oaSource","OpenAlex","oaEvidenceUrl","https://api.openalex.org/works/W1001",
+            "oaLandingPage","https://arxiv.org/abs/2405.15793v2")),"OPEN",false));
+        RegisteredSourceTransport fixture=(uri,headers)->{
+            assertEquals(URI.create("https://arxiv.org/robots.txt"),uri);
+            return new RegisteredSourceTransport.Response(200,Map.of(),"User-agent: *\nDisallow: /pdf".getBytes(StandardCharsets.UTF_8));
+        };
+        var service=new PaperDocuments(db,json,fixture,transactions,true);
+        var select=new PaperDocuments.Selection("https://doi.org/"+doi,"PDF",true,true);
+        assertThrows(ApiException.class,()->service.select(select,new AuthService.Actor("user","user","User","USER")));
+        assertEquals(id,service.select(select,admin).get("workId"));
+        service.tick();
+        var item=service.list().stream().filter(row->id.equals(row.get("workId"))).findFirst().orElseThrow();
+        assertEquals("https://arxiv.org/pdf/2405.15793v2",item.get("sourceUrl"));
+        assertEquals("ROBOTS_DENIED",item.get("state"));assertNotNull(item.get("nextRunAt"));
+        service.select(new PaperDocuments.Selection(id,"PDF",false,false),admin);
+        assertTrue(service.list().stream().filter(row->id.equals(row.get("workId"))).allMatch(row->!CrawlStore.flag(row,"scheduled")&&row.get("nextRunAt")==null));
+        assertFalse(PaperDocuments.allows(URI.create("https://arxiv.org/pdf/2405.15793?url=http://localhost")));
+        assertFalse(PaperDocuments.allows(URI.create("https://arxiv.org.attacker.test/pdf/2405.15793")));
+        assertTrue(PaperDocuments.matches("PDF","application/pdf","%PDF-1.5".getBytes(StandardCharsets.US_ASCII)));
+        assertFalse(PaperDocuments.matches("PDF","text/html","<html>%PDF-".getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(PaperDocuments.matches("HTML","text/html; charset=utf-8","<article class='ltx_document'><h1 class='ltx_title_document'>title</h1></article>".getBytes(StandardCharsets.UTF_8)));
+    }
+    @Test void metadataIsReadFromSavedHtmlAndPdf() throws Exception {
+        var html="<meta name='citation_title' content='Archive Title'><meta name='citation_author' content='Researcher'>".getBytes(StandardCharsets.UTF_8);
+        assertEquals(Map.of("title","Archive Title","author","Researcher"),PaperDocuments.metadata("HTML",html));
+        var output=new java.io.ByteArrayOutputStream();
+        try(var pdf=new org.apache.pdfbox.pdmodel.PDDocument()) {
+            pdf.getDocumentInformation().setTitle("Archive Title");
+            pdf.addPage(new org.apache.pdfbox.pdmodel.PDPage());pdf.save(output);
+        }
+        assertEquals(Map.of("title","Archive Title","pages",1),PaperDocuments.metadata("PDF",output.toByteArray()));
     }
     @Test void rejectedSourceCannotChangeCitationOrOaObservationEvidence() {
         String doi=doi(),id=publish(paper(doi,Map.of(),"UNKNOWN",true));long observed=access(id,null).get("citationCheckedAt").asLong();

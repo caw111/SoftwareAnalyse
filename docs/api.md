@@ -63,6 +63,8 @@
 
 配置百度翻译或 Ollama 后，目录响应带 `searchAgentEnabled: true`。`POST /api/works/expansions` 接收 160 字以内的单行 `q`，返回至多四组可用词。客户端带原 `q` 和重复的 `variant` 参数调用检索或统计，例如 `q=固态电池&variant=solid%20state%20battery&variant=твердотельная%20батарея`。每组词独立匹配，结果在现有目录版本和过滤条件下合并去重。扩展命中返回 `expandedMatchQuery`。同一组 `variant` 随分页和统计传递，服务只在显式请求扩展词时调用。
 
+`booleanQuery` 与原词和扩展词的合并结果求交。带 `variant` 的请求直接使用关键词检索，因此即使同时设置 `preferExact=true`，也会展示扩展结果。外部论文检索通过 `POST /api/papers/external-search` 接收研究问题和用户选定的扩展词。
+
 ```text
 GET /api/works?dataset=demo&type=PAPER&q=并发&from=2020&to=2026&scholar=S1&institution=I1&page=0&size=20&sort=year
 GET /api/works/{id}?revision=1

@@ -53,6 +53,55 @@ async function testWorkflows(browser, origin) {
     assert.equal(await subject.getAttribute('aria-current'), 'true');
     await applicant.getByRole('link', { name: '清除主题' }).click();
     assert.equal(new URL(applicant.url()).searchParams.has('topic'), false);
+    await applicant.locator('#advanced-search summary').click();
+    await applicant.getByLabel('布尔表达式', {exact:true}).fill('软件架构 OR "软件工程"');
+    const [booleanResults] = await Promise.all([
+      applicant.waitForResponse(r => r.url().includes('/api/works?') && new URL(r.url()).searchParams.has('booleanQuery')),
+      button(applicant, '检索').click()
+    ]);
+    assert.equal(booleanResults.status(), 200);
+    const sourceQuery = 'эволюция архитектуры';
+    const translatedQuery = '软件架构演化';
+    const catalogApi = request => request.pathname === '/api/works';
+    const expansionApi = '**/api/works/expansions';
+    await applicant.route(catalogApi, async route => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({response});
+      return route.fulfill({response,json:{...(await response.json()),searchAgentEnabled:true}});
+    });
+    await applicant.route(expansionApi, route => {
+      assert.deepEqual(route.request().postDataJSON(), {q:sourceQuery});
+      return route.fulfill({json:{queries:[translatedQuery]}});
+    });
+    await applicant.getByRole('searchbox', {name:'检索关键词'}).fill(sourceQuery);
+    await button(applicant,'检索').click();
+    const [expandedResults] = await Promise.all([
+      applicant.waitForResponse(response => {
+        const request = new URL(response.url());
+        return request.pathname === '/api/works' && request.searchParams.get('variant') === translatedQuery;
+      }),
+      button(applicant,'扩展检索').click()
+    ]);
+    const expanded = await expandedResults.json();
+    assert.equal(expandedResults.status(),200);
+    assert.equal(expanded.effectiveFilters.booleanQuery,'软件架构 OR "软件工程"');
+    assert.ok(expanded.items.some(item => item.expandedMatchQuery === translatedQuery));
+    await applicant.locator('.result-match').filter({hasText:translatedQuery}).first().waitFor();
+    await applicant.unroute(catalogApi);
+    await applicant.unroute(expansionApi);
+    await applicant.locator('#external-search summary').click();
+    await applicant.getByRole('searchbox', {name:'研究问题'}).fill('如何用变异测试评估软件？');
+    await applicant.getByRole('checkbox', {name:'mutation testing',exact:true}).waitFor();
+    await applicant.route('**/api/papers/external-search',route=>{
+      const body=route.request().postDataJSON();
+      assert.equal(body.mode,'semantic');assert.equal(body.arxiv,true);assert.ok(body.terms.includes('mutation testing'));
+      return route.fulfill({json:{sources:{OpenAlex:'OK',arXiv:'LIMITED'},items:[{
+        title:'Mutation Testing Example',year:2025,versions:[{source:'OpenAlex',published:true,url:'https://openalex.org/W123'}]
+      }]}});
+    });
+    await button(applicant,'查找外部论文').click();
+    await applicant.getByRole('heading',{name:'Mutation Testing Example'}).waitFor();
+    await applicant.locator('#external-search-status').filter({hasText:'arXiv 达到额度或频率限制'}).waitFor();
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
@@ -131,7 +180,8 @@ async function testWorkflows(browser, origin) {
     assert.equal((await saveSchedule()).scheduleEveryMinutes, 720);
     await enabled.uncheck();
     assert.equal((await saveSchedule()).scheduleEnabled, false);
-    await reviewer.getByLabel('论文 DOI').fill('10.1038/nphys1170');
+    await reviewer.getByLabel('库内论文 ID 或 DOI', {exact: true}).waitFor();
+    await reviewer.getByLabel('论文 DOI', {exact: true}).fill('10.1038/nphys1170');
     await button(reviewer, '创建任务').click();
     const draft = reviewer.locator('[data-tasks] article').first();
     await draft.filter({hasText:'10.1038/nphys1170'}).getByText('待启动', {exact:true}).waitFor();

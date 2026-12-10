@@ -98,11 +98,31 @@ class AdvancedSearchIntegrationTest {
         parameters.put("page",List.of("1"));
         assertTrue(Collections.disjoint(resultIds(first),resultIds(search(parameters))));
         assertEquals(5,ok("GET","/api/statistics?"+query(parameters),null,null).at("/metrics/total").asInt());
+        parameters.remove("page");
+        parameters.put("booleanQuery",List.of("(p1 OR p2 OR r1) AND NOT r1"));
+        assertEquals(Set.of(ids.get("P1"),ids.get("P2")),Set.copyOf(resultIds(search(parameters))));
+        assertEquals(2,ok("GET","/api/statistics?"+query(parameters),null,null).at("/metrics/total").asInt());
         parameters.put("variant",List.of("one","two","three","four","five"));
         assertEquals(400,request("GET","/api/works?"+query(parameters),null,null).statusCode());
         parameters.put("variant",List.of("neural network"));
         parameters.remove("q");
         assertEquals(400,request("GET","/api/works?"+query(parameters),null,null).statusCode());
+    }
+    @Test void explicitExpansionAndExactLookupUseTheSameCatalogWithoutDroppingExpandedMatches() throws Exception {
+        var parameters=fixedParameters();
+        parameters.put("type",List.of("PAPER"));
+        parameters.put("q",List.of(inputs.get("P1").title()));
+        parameters.put("preferExact",List.of("true"));
+        var exact=search(parameters);
+        assertTrue(exact.path("exactLookup").asBoolean());
+        assertEquals(List.of(ids.get("P1")),resultIds(exact));
+
+        String translated=scope+" p2";
+        parameters.put("variant",List.of(translated));
+        var expanded=search(parameters);
+        assertEquals(List.of(ids.get("P1"),ids.get("P2")),resultIds(expanded));
+        assertEquals(translated,expanded.at("/items/1/expandedMatchQuery").asText());
+        assertEquals(fixedRelease,expanded.path("revision").asLong());
     }
     @Test void paperTopicWorksWithoutKeywordsAndKeepsTheSameFixedCatalogScope() throws Exception {
         var parameters=new LinkedHashMap<String,List<String>>();
