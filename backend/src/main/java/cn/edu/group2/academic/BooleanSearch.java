@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 final class BooleanSearch {
     private static final Pattern TOKEN=Pattern.compile("\"[^\"]*\"|[()]|[^\\s()\"]+",Pattern.UNICODE_CHARACTER_CLASS);
-    record Match(String sql,List<Object> arguments,List<String> positiveTerms) {}
+    record Match(String sql,List<Object> arguments,List<String> positiveTerms,boolean complement) {}
     private record Clause(String sql,List<Object> arguments,boolean complement) {}
 
     static Match parse(String expression) {return parse(expression,false);}
@@ -23,11 +23,8 @@ final class BooleanSearch {
         var expressionScope=parser.or(false,0);
         if(parser.at!=tokens.size()) throw syntax("请在检索项之间加 AND 或 OR，并检查括号");
         String sql=expressionScope.sql();
-        if(postgres) {
-            if(expressionScope.complement()) sql="SELECT work_id,revision FROM search_document EXCEPT ("+sql+")";
-            sql="(w.id,w.revision) IN ("+sql+")";
-        }
-        return new Match(sql,List.copyOf(expressionScope.arguments()),List.copyOf(parser.positive));
+        if(postgres&&expressionScope.complement()) sql="SELECT work_id,revision FROM search_document EXCEPT ("+sql+")";
+        return new Match(sql,List.copyOf(expressionScope.arguments()),List.copyOf(parser.positive),expressionScope.complement());
     }
 
     private final List<String> tokens;

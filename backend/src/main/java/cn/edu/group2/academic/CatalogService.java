@@ -58,11 +58,27 @@ public class CatalogService {
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) appendKeywords(sql,args,q);
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
+        boolean fulltext=Boolean.TRUE.equals(criteria.openFulltext());
         if(!criteria.booleanQuery().isEmpty()) {
             var expression=BooleanSearch.parse(criteria.booleanQuery(),postgres);
-            sql.append(" AND ").append(expression.sql());args.addAll(expression.arguments());
+            String predicate=expression.sql();
+            if(postgres) {
+                if(fulltext&&!expression.complement()) {
+                    // For selective Boolean matches, check the link after the posting set narrows the candidates.
+                    predicate="""
+                        SELECT hit.work_id,hit.revision FROM (%s) hit
+                        CROSS JOIN LATERAL (
+                            SELECT 1 FROM work_revision link WHERE link.id=hit.work_id AND link.revision=hit.revision
+                                AND %s OFFSET 0
+                        ) verified
+                        """.formatted(predicate,PaperAccessService.postgresFulltextPredicate("link."));
+                    fulltext=false;
+                }
+                predicate="(w.id,w.revision) IN ("+predicate+")";
+            }
+            sql.append(" AND ").append(predicate);args.addAll(expression.arguments());
         }
-        if(Boolean.TRUE.equals(criteria.openFulltext())) sql.append(" AND ").append(postgres?PaperAccessService.postgresFulltextPredicate("w."):"w.oa_fulltext=TRUE");
+        if(fulltext) sql.append(" AND ").append(postgres?PaperAccessService.postgresFulltextPredicate("w."):"w.oa_fulltext=TRUE");
         if(!criteria.ccfTier().isEmpty()) {
             var venues=CcfSoftwareJournals.venues(criteria.ccfTier());
             sql.append(" AND w.type='PAPER' AND (w.id,w.revision) IN (SELECT v.work_id,v.revision FROM work_search_value v WHERE v.field_name='venue' AND v.value_key IN (").append(marks(venues)).append("))");
