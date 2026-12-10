@@ -81,6 +81,37 @@ class OpenAlexTaskIntegrationTest {
         var meta=new LinkedHashMap<String,Object>();meta.put("per_page",2);meta.put("count",total);meta.put("next_cursor",cursor);
         replies.add(OpenAlexClientTest.response(200,"application/json",json.writeValueAsString(Map.of("meta",meta,"results",items))));
     }
+    @Test void fieldBackfillUsesListPricingAndStoresOnlyInScopePapersAcrossNativeTasks() throws Exception {
+        var params=new LinkedHashMap<String,Object>(Map.of("sourceId","openalex","mode","BACKFILL","openAlexFieldId",17,
+            "fromDate","2025-03-01","untilDate","2025-03-31","pageSize",2,"maxPages",1));
+        String token=auth.login(admin.username(),"OpenAlexFixture2026!").get("token").toString();
+        var one=paper("CS journal");one.put("primary_topic",Map.of("field",Map.of("id","https://openalex.org/fields/17")));
+        var two=paper("CS conference");two.put("primary_topic",one.get("primary_topic"));two.put("type","conference-paper");
+        var outside=paper("Other field");outside.put("primary_topic",Map.of("field",Map.of("id","https://openalex.org/fields/27")));
+        int page=0;
+        for(var items:List.of(List.of(one,two),List.of(outside))) {
+            var response=request("POST","api/admin/crawl/tasks",params,token);
+            assertEquals(200,response.statusCode(),response.body());
+            var created=json.readTree(response.body());String id=created.path("id").asText();tasks.add(id);
+            assertEquals(17,created.path("openAlexFieldId").asInt());
+            var task=store.detail(id);
+            store.action(id,new CrawlStore.Action((int)CrawlStore.num(task,"version"),"START"),admin);
+            cursorPage(++page==1?"opaque/+==":null,3,items);run(task);
+            String query=requests.getLast().getQuery();
+            assertFalse(query.contains("search="));assertTrue(query.contains("primary_topic.field.id:17"));
+            assertTrue(query.contains("type:article|conference-paper"));assertTrue(query.contains("primary_topic"));
+            if(page==1) {
+                assertEquals("LIMIT_REACHED",state(task).get("errorCode"));
+                assertEquals(2,CrawlStore.num(state(task),"inserted"));
+                params.put("parentTaskId",id);
+                var wrong=new LinkedHashMap<>(params);wrong.remove("openAlexFieldId");wrong.put("query","computer science");
+                assertEquals(400,request("POST","api/admin/crawl/tasks",wrong,token).statusCode());
+            } else {
+                assertTrue(query.contains("cursor=opaque/+=="));assertEquals("SUCCESS",state(task).get("state"));
+                assertEquals(1,CrawlStore.num(state(task),"excluded"));
+            }
+        }
+    }
     @Test void backfillPreservesPublicationWindowAndResumesOpaqueCursorBeyondTheNumberedPageLimit() {
         var first=backfill(null);String cursor="opaque/+==";
         cursorPage(cursor,10001,List.of(paper("first"),paper("second")));run(first);
@@ -93,6 +124,36 @@ class OpenAlexTaskIntegrationTest {
         assertEquals("SUCCESS",state(second).get("state"));assertEquals("SOURCE_EXHAUSTED",state(second).get("completionReason"));
         String query=requests.getLast().getQuery();assertTrue(query.contains("&cursor="+cursor));assertFalse(query.contains("&page="));
         assertTrue(query.contains("type:article|conference-paper,from_publication_date:2025-03-01,to_publication_date:2025-03-31"));
+    }
+    @Test void priorityAndRemainingSubfieldsUseSeparateCursorsAndRejectOutOfPartitionRecords() throws Exception {
+        String token=auth.login(admin.username(),"OpenAlexFixture2026!").get("token").toString();
+        var params=new LinkedHashMap<String,Object>(Map.of("sourceId","openalex","mode","BACKFILL","openAlexFieldId",17,
+            "fromDate","2025-03-01","untilDate","2025-03-31","pageSize",2,"maxPages",1));
+        String priorityParent=null;
+        for(String partition:List.of("AI_SOFTWARE","OTHER_CS")) {
+            params.put("openAlexPartition",partition);
+            if(priorityParent!=null) {
+                params.put("parentTaskId",priorityParent);
+                assertEquals(400,request("POST","api/admin/crawl/tasks",params,token).statusCode());
+                params.remove("parentTaskId");
+            }
+            var response=request("POST","api/admin/crawl/tasks",params,token);
+            assertEquals(200,response.statusCode(),response.body());
+            var saved=json.readTree(response.body());assertEquals(partition,saved.path("openAlexPartition").asText());
+            String id=saved.path("id").asText();tasks.add(id);
+            var task=store.detail(id);
+            store.action(id,new CrawlStore.Action((int)CrawlStore.num(task,"version"),"START"),admin);
+            var authorPaper=paper("software");var networks=paper("networks");var field=Map.of("id","https://openalex.org/fields/17");
+            authorPaper.put("primary_topic",Map.of("field",field,"subfield",Map.of("id","https://openalex.org/subfields/1712")));
+            networks.put("primary_topic",Map.of("field",field,"subfield",Map.of("id","https://openalex.org/subfields/1705")));
+            cursorPage("next-partition",4,List.of(authorPaper,networks));run(task);
+            assertEquals(1,CrawlStore.num(state(task),"inserted"));assertEquals(1,CrawlStore.num(state(task),"excluded"));
+            boolean priority=partition.equals("AI_SOFTWARE");
+            assertEquals(1L,db.count("SELECT COUNT(*) FROM work WHERE doi=?",(priority?authorPaper:networks).get("doi")));
+            String ids=priority?"1702|1712":"1703|1704|1705|1706|1707|1708|1709|1710|1711";
+            assertTrue(requests.getLast().getQuery().contains("primary_topic.subfield.id:"+ids+","));
+            if(priority) priorityParent=id;
+        }
     }
     @Test void backfillRestartsExpiredCursorOnlyWhenAnotherTaskIsCreated() {
         var first=backfill(null);cursorPage("outdated",4,List.of(paper("one"),paper("two")));run(first);

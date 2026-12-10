@@ -158,6 +158,14 @@
 .claim-history { padding-inline-start: 1.4rem; }
 .claim-history li { margin-block: .6rem; overflow-wrap: anywhere; }
 .material-data { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quota-table-wrap { overflow-x: auto; }
+.quota-table { width: 100%; border-collapse: collapse; font-size: .9rem; text-align: left; }
+.quota-table th, .quota-table td { border-bottom: 1px solid var(--line, #d9d5cb); padding: .7rem .5rem; }
+.quota-table thead th { color: var(--muted, #66675e); white-space: nowrap; }
+.quota-table tbody th { overflow-wrap: anywhere; min-width: 5rem; }
+.quota-table button { white-space: nowrap; }
+.quota-facts { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1rem; }
+.quota-facts dd { margin: 0; }
 .claim-form > .primary-button, .desk-form > button { justify-self: start; }
 @media (max-width: 640px) {
   .account-header, .account-main { width: calc(100% - 32px); }

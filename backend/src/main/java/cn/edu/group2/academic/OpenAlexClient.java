@@ -13,6 +13,27 @@ import tools.jackson.databind.*;
 @Service
 public class OpenAlexClient {
     static final String ENDPOINT="https://api.openalex.org";
+    static final String CS_SCOPE="openalex:primary_topic.field.id:17";
+    // OpenAlex /fields/17 lists these eleven primary subfields. Keep each cursor's filter stable.
+    public enum FieldPartition {
+        ALL(CS_SCOPE),
+        AI_SOFTWARE("openalex:cs:ai-software:v1","1702","1712"),
+        OTHER_CS("openalex:cs:other:v1","1703","1704","1705","1706","1707","1708","1709","1710","1711");
+        final String scopeKey;
+        final List<String> subfields;
+        FieldPartition(String key,String... ids) {scopeKey=key;subfields=List.of(ids);}
+        static FieldPartition forTask(Map<String,Object> task) {
+            for(var partition:values()) if(partition.scopeKey.equals(task.get("scopeKey"))) return partition;
+            return null;
+        }
+        boolean includes(JsonNode work) {
+            if(!"https://openalex.org/fields/17".equals(work.at("/primary_topic/field/id").asText(""))) return false;
+            if(this==ALL) return true;
+            String id=work.at("/primary_topic/subfield/id").asText("");
+            String prefix="https://openalex.org/subfields/";
+            return id.startsWith(prefix)&&subfields.contains(id.substring(prefix.length()));
+        }
+    }
     static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled";
     private final OpenAlexTransport transport;private final CrawlStore store;private final ObjectMapper json;private final Validator validator;private final String apiKey;
     OpenAlexClient(OpenAlexTransport transport,CrawlStore store,ObjectMapper json,Validator validator,
@@ -34,12 +55,15 @@ public class OpenAlexClient {
         if(size<1||size>100||pages<1||pages>100) throw ApiException.bad("OpenAlex每页条数和页预算须为1至100");
         int records=input.maxRecords()==null?size*pages:input.maxRecords();
         String query=CrawlStore.blank(input.query()),mode=CrawlStore.blank(input.mode());
-        if(query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)) throw ApiException.bad("OpenAlex须填写1至200字的单行关键词");
         boolean backfill=mode.equals("BACKFILL");
+        if(input.openAlexPartition()!=null&&input.openAlexFieldId()==null) throw ApiException.bad("子领域分组需要指定计算机科学学科");
+        if(input.openAlexFieldId()!=null) {
+            if(input.openAlexFieldId()!=17||!backfill||!query.isEmpty()) throw ApiException.bad("OpenAlex 学科补采支持计算机科学（17），请使用独立的出版日期窗口");
+        } else if(query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)) throw ApiException.bad("OpenAlex须填写1至200字的单行关键词");
         if(!mode.isEmpty()&&!mode.equals("BOUNDED")&&!backfill||records<1||records>10000||records%size!=0) throw ApiException.bad("OpenAlex支持有界采集和出版日期补采，条数预算须为每页条数的整数倍且不超过10000");
         if(!CrawlStore.blank(input.issn()).isEmpty()||!CrawlStore.blank(input.doi()).isEmpty()||!CrawlStore.blank(input.batchId()).isEmpty()
             ||!backfill&&(!CrawlStore.blank(input.fromDate()).isEmpty()||!CrawlStore.blank(input.untilDate()).isEmpty())||input.directScope()!=null)
-            throw ApiException.bad("OpenAlex按关键词检索；仅补采模式使用出版日期窗口");
+            throw ApiException.bad("OpenAlex 补采支持关键词或学科，出版日期窗口仅适用于补采模式");
         if(!validYear(input.fromPublicationYear())||!validYear(input.toPublicationYear())||input.fromPublicationYear()!=null&&input.toPublicationYear()!=null&&input.fromPublicationYear()>input.toPublicationYear()) throw ApiException.bad("OpenAlex出版年范围不合法");
     }
     private static boolean validYear(Integer value) {return value==null||value>=1000&&value<=2200;}
@@ -54,15 +78,20 @@ public class OpenAlexClient {
         boolean backfill="BACKFILL".equals(task.get("mode"));
         int page=backfill?0:page(task);
         String query=CrawlStore.str(task,"queryText");
-        if(!backfill&&!CrawlStore.str(task,"mode").equals("BOUNDED")||query.isBlank()||query.length()>200||query.codePoints().anyMatch(Character::isISOControl)
+        var partition=FieldPartition.forTask(task);boolean field=partition!=null;
+        boolean validScope=field?backfill&&query.isEmpty():!query.isBlank()&&query.length()<=200&&query.codePoints().noneMatch(Character::isISOControl);
+        if(!validScope||!backfill&&!CrawlStore.str(task,"mode").equals("BOUNDED")
             ||size<1||size>100||records<1||records>10000||records%size!=0||!backfill&&received!=(page-1L)*size||received>=records||page*size>10000)
             throw invalid("OpenAlex任务范围、固定页大小或已提交断点不一致");
         String filter="type:article|conference-paper";
+        if(field) filter+=",primary_topic.field.id:17";
+        if(field&&!partition.subfields.isEmpty()) filter+=",primary_topic.subfield.id:"+String.join("|",partition.subfields);
         if(backfill) filter+=",from_publication_date:"+task.get("fromDate")+",to_publication_date:"+task.get("untilDate");
         if(task.get("fromPublicationYear")!=null) filter+=",from_publication_date:"+task.get("fromPublicationYear")+"-01-01";
         if(task.get("toPublicationYear")!=null) filter+=",to_publication_date:"+task.get("toPublicationYear")+"-12-31";
-        return URI.create(ENDPOINT+"/works?search="+CrossrefClient.encode(query)+"&filter="+CrossrefClient.encode(filter)
-            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(SELECT)
+        String search=field?"":"search="+CrossrefClient.encode(query)+"&";
+        return URI.create(ENDPOINT+"/works?"+search+"filter="+CrossrefClient.encode(filter)
+            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(field?SELECT+",primary_topic":SELECT)
             +(backfill?"&cursor="+CrossrefClient.encode(CrawlStore.str(task,"nextCursor")):"&page="+page)+"&per_page="+Math.min(size,records-received));
     }
     CrawlPage fetch(CrawlStore.Lease lease) {
@@ -130,9 +159,12 @@ public class OpenAlexClient {
             finished=offset+items.size()>=total;next=Integer.toString(page+1);
         }
         var works=new ArrayList<ImportService.WorkInput>();var exclusions=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();int index=0;
+        var partition=FieldPartition.forTask(task);
         for(var item:items) {
             try {
                 if(backfill&&!CrawlStore.inPublicationWindow(task,item.path("publication_date").asText(""))) throw new IllegalArgumentException("BACKFILL_SCOPE_MISMATCH");
+                if(partition!=null&&!partition.includes(item))
+                    throw new IllegalArgumentException("DIRECT_SCOPE_MISMATCH:OPENALEX_FIELD");
                 var work=map(item);
                 if(!seen.add(work.sourceKey())) throw new IllegalArgumentException("DUPLICATE_SOURCE_IDENTIFIER");
                 if(!validator.validate(work).isEmpty()||json.writeValueAsString(work.details()).length()>16000||item.toString().length()>1_000_000) throw new IllegalArgumentException("INVALID_RECORD_LIMITS");

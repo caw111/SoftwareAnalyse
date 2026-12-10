@@ -19,7 +19,9 @@ public class CrawlController {
     @GetMapping("/checkpoints") Object checkpoints(HttpServletRequest request) {auth.require(request).admin();return store.checkpoints();}
     @GetMapping("/tasks") Object tasks(HttpServletRequest request,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {auth.require(request).admin();return store.list(page,size);}
     @PostMapping("/tasks") Object create(HttpServletRequest request,@Valid @RequestBody CrawlStore.Create body) {return store.create(body,auth.require(request));}
-    @GetMapping("/tasks/{id}") Object detail(HttpServletRequest request,@PathVariable String id) {auth.require(request).admin();return store.detail(id);}
+    @GetMapping("/tasks/{id}") Object detail(HttpServletRequest request,@PathVariable String id,@RequestParam(defaultValue="false") boolean summary) {
+        auth.require(request).admin();return summary?store.taskSummary(id):store.detail(id);
+    }
     @GetMapping("/tasks/{id}/pages/{page}") Object page(HttpServletRequest request,@PathVariable String id,@PathVariable int page) {auth.require(request).admin();return store.rawPage(id,page);}
     @PostMapping("/tasks/{id}/actions") Object action(HttpServletRequest request,@PathVariable String id,@Valid @RequestBody CrawlStore.Action body) {return store.action(id,body,auth.require(request));}
     @GetMapping("/paper-documents") Object documents(HttpServletRequest request) {auth.require(request).admin();return documents.list();}

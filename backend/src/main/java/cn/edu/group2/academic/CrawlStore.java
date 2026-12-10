@@ -20,7 +20,15 @@ public class CrawlStore {
     public record Create(@NotBlank String sourceId,@Size(max=9) String issn,@Size(max=200) String query,
         @Size(max=300) String doi,String fromDate,String untilDate,@Min(1) @Max(100) int pageSize,
         @Min(1) @Max(100) int maxPages,String parentTaskId,String mode,@Min(1) @Max(10000) Integer maxRecords,
-        @Min(1000) @Max(2200) Integer fromPublicationYear,@Min(1000) @Max(2200) Integer toPublicationYear,@Size(max=80) String batchId,@Valid CrossrefScope directScope) {
+        @Min(1000) @Max(2200) Integer fromPublicationYear,@Min(1000) @Max(2200) Integer toPublicationYear,@Size(max=80) String batchId,@Valid CrossrefScope directScope,Integer openAlexFieldId,OpenAlexClient.FieldPartition openAlexPartition) {
+        public Create(String sourceId,String issn,String query,String doi,String fromDate,String untilDate,int pageSize,int maxPages,
+            String parentTaskId,String mode,Integer maxRecords,Integer fromPublicationYear,Integer toPublicationYear,String batchId,CrossrefScope directScope,Integer openAlexFieldId) {
+            this(sourceId,issn,query,doi,fromDate,untilDate,pageSize,maxPages,parentTaskId,mode,maxRecords,fromPublicationYear,toPublicationYear,batchId,directScope,openAlexFieldId,null);
+        }
+        public Create(String sourceId,String issn,String query,String doi,String fromDate,String untilDate,int pageSize,int maxPages,
+            String parentTaskId,String mode,Integer maxRecords,Integer fromPublicationYear,Integer toPublicationYear,String batchId,CrossrefScope directScope) {
+            this(sourceId,issn,query,doi,fromDate,untilDate,pageSize,maxPages,parentTaskId,mode,maxRecords,fromPublicationYear,toPublicationYear,batchId,directScope,null,null);
+        }
         public Create(String sourceId,String issn,String query,String doi,String fromDate,String untilDate,int pageSize,int maxPages,
             String parentTaskId,String mode,Integer maxRecords,Integer fromPublicationYear,Integer toPublicationYear,String batchId) {
             this(sourceId,issn,query,doi,fromDate,untilDate,pageSize,maxPages,parentTaskId,mode,maxRecords,fromPublicationYear,toPublicationYear,batchId,null);
@@ -73,11 +81,12 @@ public class CrawlStore {
         if(!flag(source,"enabled")) throw ApiException.conflict("来源已停用");
         boolean registered=definition.isBatch(),openAlex=definition.isOpenAlex();
         if(openAlex) OpenAlexClient.validateScope(input);
+        else if(input.openAlexFieldId()!=null||input.openAlexPartition()!=null) throw ApiException.bad("学科编号仅适用于 OpenAlex 补采");
         String batch=blank(input.batchId());
         String issn=blank(input.issn()).toUpperCase(Locale.ROOT),query=blank(input.query()),doi=blank(input.doi());
         if(!issn.isEmpty()&&!issn.matches("[0-9]{4}-[0-9]{3}[0-9X]")) throw ApiException.bad("ISSN 格式不正确");
         if(!doi.isEmpty()) {doi=ImportService.normalizeDoi(doi);if(!issn.isEmpty()||!query.isEmpty()) throw ApiException.bad("DOI 定向采集不能同时设置 ISSN 或关键词");}
-        if(!registered&&doi.isEmpty()&&issn.isEmpty()&&query.isEmpty()&&input.directScope()==null) throw ApiException.bad("请指定 ISSN、关键词或单条 DOI，避免无范围采集");
+        if(!registered&&doi.isEmpty()&&issn.isEmpty()&&query.isEmpty()&&input.directScope()==null&&input.openAlexFieldId()==null) throw ApiException.bad("请指定论文采集范围");
         if(input.pageSize()<1||input.pageSize()>100||input.maxPages()<1||input.maxPages()>100) throw ApiException.bad("每页条数和页预算应为 1–100");
         String mode=blank(input.mode()).isEmpty()?"BOUNDED":input.mode();
         int maxRecords=input.maxRecords()==null?input.pageSize()*input.maxPages():input.maxRecords();
@@ -108,12 +117,14 @@ public class CrawlStore {
                 from=first.toString();to=last.toString();
             } catch(DateTimeException|NullPointerException e) {throw ApiException.bad("固定窗口日期须为 YYYY-MM-DD");}
         }
+        String scope=registered?AuthService.hash("batch:"+input.sourceId()+":"+batch):scopeKey(issn,query,doi,input.fromPublicationYear(),input.toPublicationYear());
+        if(input.openAlexFieldId()!=null) scope=Objects.requireNonNullElse(input.openAlexPartition(),OpenAlexClient.FieldPartition.ALL).scopeKey;
         String parent=blank(input.parentTaskId()),cursor="*";long backfillOffset=0;
         if(!parent.isEmpty()) {
             var old=db.one("SELECT * FROM crawl_task WHERE id=?",parent);
             if(!old.get("sourceId").equals(input.sourceId())||!Set.of("SUCCESS","STOPPED","FAILED").contains(old.get("state"))) throw ApiException.bad("前序任务须为同来源的已结束任务");
             if(backfill) {
-                if(!mode.equals(old.get("mode"))||"SUCCESS".equals(old.get("state"))||!issn.equals(old.get("issn"))||!query.equals(old.get("queryText"))
+                if(!mode.equals(old.get("mode"))||"SUCCESS".equals(old.get("state"))||!scope.equals(old.get("scopeKey"))||!issn.equals(old.get("issn"))||!query.equals(old.get("queryText"))
                     ||!from.equals(old.get("fromDate"))||!to.equals(old.get("untilDate"))) throw ApiException.bad("补采接续任务须保留未完成任务的来源范围及出版日期窗口");
                 if(db.count("SELECT COUNT(*) FROM crawl_task WHERE parent_task_id=? AND mode='BACKFILL'",parent)>0)
                     throw ApiException.conflict("该断点已有补采接续任务，请查看该任务的进度");
@@ -124,7 +135,7 @@ public class CrawlStore {
                 if(cursor.isBlank()) throw ApiException.bad("补采前序任务缺少已提交断点");
             }
         }
-        String scope=registered?AuthService.hash("batch:"+input.sourceId()+":"+batch):scopeKey(issn,query,doi,input.fromPublicationYear(),input.toPublicationYear()),id=Db.id();long now=Db.now();
+        String id=Db.id();long now=Db.now();
         db.update("""
             INSERT INTO crawl_task(id,source_id,created_by,parent_task_id,scope_key,issn,query_text,doi,from_date,until_date,page_size,max_pages,mode,max_records,from_publication_year,to_publication_year,state,runnable,next_cursor,backfill_offset,source_config_version,created_at,updated_at,batch_id)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?,?,?,?,?)
@@ -138,7 +149,7 @@ public class CrawlStore {
             }
             db.update("UPDATE crawl_task SET direct_scope_json=?,scope_key=?,next_cursor=? WHERE id=?",directJson,directKey,cursor,id);
         }
-        var result=db.one("SELECT * FROM crawl_task WHERE id=?",id);event(result,"CREATE","PENDING",runnable?"服务器定时计划创建任务":"管理员创建任务，等待明确启动");
+        var result=taskSummary(id);event(result,"CREATE","PENDING",runnable?"服务器定时计划创建任务":"管理员创建任务，等待明确启动");
         return result;
     }
     CrossrefScope directScope(Map<String,Object> task) {String value=str(task,"directScopeJson");return value.isBlank()||value.equals("{}")?null:json.readValue(value,CrossrefScope.class);}
@@ -146,10 +157,21 @@ public class CrawlStore {
     public Object checkpoints() {return db.rows("SELECT * FROM crawl_checkpoint ORDER BY source_id,scope_key");}
     public Object list(int page,int size) {
         if(page<0||size<1||size>100) throw ApiException.bad("页码或每页数量不合法");
-        return Map.of("items",db.rows("SELECT * FROM crawl_task ORDER BY created_at DESC,id LIMIT ? OFFSET ?",size,(long)page*size),"total",db.count("SELECT COUNT(*) FROM crawl_task"),"page",page,"size",size);
+        var tasks=db.rows("SELECT * FROM crawl_task ORDER BY created_at DESC,id LIMIT ? OFFSET ?",size,(long)page*size);
+        tasks.forEach(CrawlStore::describeField);return Map.of("items",tasks,"total",db.count("SELECT COUNT(*) FROM crawl_task"),"page",page,"size",size);
+    }
+    private static void describeField(Map<String,Object> task) {
+        var partition=OpenAlexClient.FieldPartition.forTask(task);
+        if(partition!=null) {
+            task.put("openAlexFieldId",17);
+            if(partition!=OpenAlexClient.FieldPartition.ALL) task.put("openAlexPartition",partition.name());
+        }
+    }
+    public Map<String,Object> taskSummary(String id) {
+        var task=db.one("SELECT * FROM crawl_task WHERE id=?",id);describeField(task);return task;
     }
     public Map<String,Object> detail(String id) {
-        var task=db.one("SELECT * FROM crawl_task WHERE id=?",id);
+        var task=taskSummary(id);
         task.put("logs",db.rows("SELECT * FROM crawl_task_log WHERE task_id=? ORDER BY sequence_no",id));
         task.put("pages",db.rows("SELECT task_id,page_no,attempt,http_status,response_checksum,exclusions_json,import_task_id,revision,received,accepted,excluded,created_at FROM crawl_page WHERE task_id=? ORDER BY page_no",id));return task;
     }
