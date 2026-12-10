@@ -3,6 +3,7 @@ import datetime as dt
 from decimal import Decimal
 from pathlib import Path
 import runpy
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
@@ -37,7 +38,7 @@ class FakeApi:
             task.update(state='SUCCESS' if ok else 'FAILED', errorCode=None if ok else code,
                         completionReason=code if ok else None, received=received, inserted=received)
             return task.copy()
-        return self.tasks[path.split('/')[-1]].copy()
+        return self.tasks[path.split('/')[-1].split('?')[0]].copy()
 
 
 class HistoricalCollectionTest(unittest.TestCase):
@@ -146,6 +147,65 @@ class HistoricalCollectionTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 driver['free_allowance']({**quota, **change}, 22)
 
+    def test_field_list_budget_prices_scheduled_search_separately(self):
+        quota = dict(daily_budget_usd=1, daily_remaining_usd=0.01, prepaid_balance_usd=0,
+                     endpoint_costs_usd={'list': 0.0001, 'search': 0.001}, resets_in_seconds=90)
+        self.assertEqual(driver['free_allowance'](quota, 2, 'list'),
+                         (Decimal('0.01'), Decimal('0.0073'), 90))
+        with self.assertRaises(RuntimeError):
+            driver['free_allowance']({**quota, 'endpoint_costs_usd': {'search': 0.001}}, 2, 'list')
+
+    def test_field_backfill_stops_after_counted_batch_and_preserves_cursor_on_resume(self):
+        api = FakeApi([('LIMIT_REACHED', 2000), ('SOURCE_EXHAUSTED', 2)])
+        scan = driver['scan']
+        def run(check):
+            return scan(api, driver['history'](api, 'openalex'), 'openalex', 17,
+                        '2024-01-01', '2024-01-31', 100, lambda: None, after_batch=check)
+        with patch('time.sleep'), patch('builtins.print'):
+            with self.assertRaises(driver['TargetReached']):
+                run(Mock(side_effect=driver['TargetReached']()))
+            self.assertEqual(api.starts, ['1'])
+            self.assertEqual(api.tasks['1']['openAlexFieldId'], 17)
+            self.assertNotIn('query', api.tasks['1'])
+            checked = Mock()
+            self.assertEqual(run(checked)['received'], 2002)
+            checked.assert_called_once_with()
+        self.assertEqual(api.tasks['2']['parentTaskId'], '1')
+
+    def test_target_counts_only_live_canonical_real_papers(self):
+        count = driver['check_real_papers']
+        with sqlite3.connect(':memory:') as db:
+            db.executescript("""
+                CREATE TABLE work (id TEXT, type TEXT, simulated BOOLEAN, lifecycle_state TEXT);
+                INSERT INTO work VALUES ('a','PAPER',FALSE,'PUBLISHED'), ('b','PAPER',FALSE,'PUBLISHED'),
+                    ('c','PAPER',FALSE,'DELETED'), ('d','PAPER',TRUE,'PUBLISHED'), ('e','PATENT',FALSE,'PUBLISHED');
+                CREATE TABLE work_redirect_current (source_id TEXT);
+                INSERT INTO work_redirect_current VALUES ('b');
+            """)
+            def execute(*args):
+                return str(db.execute(args[-1]).fetchone()[0])
+            with patch.dict(count.__globals__, setup={'compose': execute}), patch('builtins.print'):
+                count(2)
+                with self.assertRaises(driver['TargetReached']):
+                    count(1)
+
+    def test_priority_walks_disjoint_partitions_per_month_and_recovers_each_chain(self):
+        api = FakeApi([('LIMIT_REACHED', 2000), ('SOURCE_EXHAUSTED', 100),
+                       ('SOURCE_EXHAUSTED', 2), ('SOURCE_EXHAUSTED', 2), ('SOURCE_EXHAUSTED', 2)])
+        with patch('time.sleep'), patch('builtins.print'):
+            for _ in range(2):
+                index = driver['history'](api, 'openalex')
+                for first, last, partition in driver['segments'](
+                        dt.date(2025, 1, 1), dt.date(2025, 2, 28), True, True):
+                    driver['scan'](api, index, 'openalex', 17, first, last, 100, lambda: None, partition=partition)
+        tasks = list(api.tasks.values())
+        self.assertEqual([(t['fromDate'], t['openAlexPartition']) for t in tasks],
+                         [('2025-02-01', 'AI_SOFTWARE'), ('2025-02-01', 'AI_SOFTWARE'),
+                          ('2025-02-01', 'OTHER_CS'), ('2025-01-01', 'AI_SOFTWARE'),
+                          ('2025-01-01', 'OTHER_CS')])
+        self.assertEqual(tasks[1]['parentTaskId'], tasks[0]['id'])
+        self.assertNotIn('parentTaskId', tasks[2])
+
     def test_quota_shortfall_waits_for_reset_without_searching(self):
         check = driver['check_allowance']
         quota = dict(daily_budget_usd=1, prepaid_balance_usd=0, endpoint_costs_usd={'search': 0.001},
@@ -175,6 +235,17 @@ class HistoricalCollectionTest(unittest.TestCase):
             wait(api, task, 'openalex', lambda: order.append('preflight'), None)
         self.assertEqual(order, ['daily', 'preflight'])
         self.assertEqual(api.call.call_args_list[0].args[1], {'version': 3, 'action': 'START'})
+
+    def test_native_rate_cooldown_polls_summary_and_still_checks_disk(self):
+        task = dict(id='1', state='RETRYING', runnable=True, stopRequested=False, nextRunAt=700_000)
+        api = Mock()
+        api.call.return_value = {**task, 'state': 'SUCCESS'}
+        monitor = Mock()
+        with patch('time.sleep') as sleep, patch('time.time', return_value=100):
+            driver['wait_task'](api, task, 'openalex', lambda: None, monitor)
+        sleep.assert_called_once_with(60)
+        api.call.assert_called_once_with('admin/crawl/tasks/1?summary=true')
+        monitor.assert_called_once_with()
 
     def test_low_space_stops_running_task_at_native_boundary_even_after_version_race(self):
         task = dict(id='1', state='RUNNING', runnable=True, stopRequested=False, version=4)

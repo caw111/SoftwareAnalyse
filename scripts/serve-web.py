@@ -18,6 +18,9 @@ PUBLIC = re.compile(rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?|pape
 SEARCH_POST = {"/api/works/expansions", "/api/papers/external-search"}
 CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|tasks(?:/{IDENTIFIER})?)")
 CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/(?:crossref|openalex)/settings)")
+QUOTA_MINE = "/api/me/openalex-quota"
+QUOTA_ADMIN = "/api/admin/crawl/openalex-quotas"
+QUOTA_REFRESH = re.compile(rf"{QUOTA_ADMIN}/{IDENTIFIER}/refresh")
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
     rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes|me/statistics"
@@ -76,12 +79,20 @@ class Preview(BaseHTTPRequestHandler):
         return self.reply(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
 
     do_POST = do_GET
+    do_PUT = do_GET
+    do_DELETE = do_GET
 
     def forward(self, path):
+        quota = (path == QUOTA_MINE and self.command in {"GET", "PUT", "DELETE"}
+                 or path == QUOTA_MINE + "/refresh" and self.command == "POST"
+                 or path == QUOTA_ADMIN and self.command == "GET"
+                 or QUOTA_REFRESH.fullmatch(path) and self.command == "POST")
+        if self.command in {"PUT", "DELETE"} and not quota:
+            return self.fail(405, "该预览接口不支持此操作")
         public = PUBLIC.fullmatch(path) is not None
         public_search = path in SEARCH_POST and self.command == "POST" and self.server.workspace_enabled
         crawl = (CRAWL_READ if self.command == "GET" else CRAWL_WRITE).fullmatch(path)
-        if not public and not crawl and not WORKSPACE.fullmatch(path):
+        if not public and not crawl and not quota and not WORKSPACE.fullmatch(path):
             return self.fail(404, "预览没有此接口")
         if public and self.command != "GET" and not public_search:
             return self.fail(405, "当前预览仅支持读取此公开接口")
@@ -94,10 +105,11 @@ class Preview(BaseHTTPRequestHandler):
             headers["Authorization"] = self.headers["Authorization"]
         body = None
         if self.command != "GET":
-            length = self.headers.get("Content-Length", "")
+            empty_quota_action = quota and self.command in {"POST", "DELETE"}
+            length = self.headers.get("Content-Length", "0" if empty_quota_action else "")
             if self.headers.get("Transfer-Encoding") or not length.isdecimal() or int(length) > 1_000_000:
                 return self.fail(413, "无效的请求长度")
-            if self.headers.get_content_type() != "application/json":
+            if self.headers.get_content_type() != "application/json" and not (empty_quota_action and int(length) == 0):
                 return self.fail(415, "请使用 JSON")
             headers["Content-Type"] = "application/json"
             body = self.rfile.read(int(length))

@@ -32,7 +32,7 @@ class OpenAlexHttpTransport implements OpenAlexTransport {
                 if(parts.length!=2||!allowed.contains(key)||!seen.add(key)) return false;
             }
             if(seen.contains("search.semantic")&&(seen.contains("search")||seen.contains("rerank")||seen.contains("page")||seen.contains("cursor"))) return false;
-            return !seen.contains("cursor")||!seen.contains("page")&&seen.containsAll(Set.of("search","filter","per_page"));
+            return !seen.contains("cursor")||!seen.contains("page")&&seen.containsAll(Set.of("filter","per_page"));
         } catch(IllegalArgumentException ex) {return false;}
     }
     public Response get(URI uri,Map<String,String> headers) {

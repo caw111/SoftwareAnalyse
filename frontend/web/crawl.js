@@ -1,3 +1,5 @@
+import { mountQuotaAccounts } from './openalex-quota.js';
+
 const crawlApi = '/api/admin/crawl';
 const states = {PENDING:'待启动', RUNNING:'采集中', RETRYING:'等待重试', SUCCESS:'已完成', FAILED:'失败', STOPPED:'已停止'};
 const completion = {SOURCE_EXHAUSTED:'已读完指定范围', LIMIT_REACHED:'已达到采集上限'};
@@ -68,6 +70,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
       </div>
       <button type="submit" class="primary-button" disabled>创建任务</button>
     </form>
+    <section aria-label="OpenAlex 账户额度" data-quota-accounts></section>
     <section id="crawl-schedule" hidden aria-labelledby="crawl-schedule-title">
       <h3 id="crawl-schedule-title">期刊定时更新</h3>
       <p id="crawl-schedule-state"></p>
@@ -104,6 +107,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
       <div class="claim-list" data-documents></div>
     </section>`;
   const form = container.querySelector('form');
+  mountQuotaAccounts(container.querySelector('[data-quota-accounts]'),request,signal);
   const inputs = form.elements;
   const submit = form.querySelector('[type="submit"]');
   const notice = container.querySelector('[data-notice]');
@@ -236,7 +240,10 @@ export function mountCrawl(container, {request, onBack, signal}) {
       : task.runnable && task.state === 'PENDING' ? '排队中'
       : batchLimit ? '分批读取完成' : states[task.state] || task.state;
     heading.append(element('strong', source?.name || task.sourceId), element('span',state,'state-tag'));
-    const scope = task.doi || batch?.label || [task.issn, task.queryText].filter(Boolean).join(' · ') || task.batchId;
+    const cs = task.openAlexFieldId === 17 || task.scopeKey === 'openalex:primary_topic.field.id:17';
+    const partitions = {AI_SOFTWARE:'人工智能与软件', OTHER_CS:'其他子领域'};
+    const field = cs ? ['计算机科学',partitions[task.openAlexPartition]].filter(Boolean).join(' · ') : '';
+    const scope = task.doi || batch?.label || [task.issn, task.queryText || field].filter(Boolean).join(' · ') || task.batchId;
     const dateLabel = task.mode === 'BACKFILL' ? '补采出版日期 ' : '';
     const range = [!task.doi && task.fromDate ? dateLabel + task.fromDate + ' 至 ' + task.untilDate : '',
       scope, '上限 ' + task.maxRecords + ' 条',new Date(task.createdAt).toLocaleString('zh-CN',{hour12:false})];
