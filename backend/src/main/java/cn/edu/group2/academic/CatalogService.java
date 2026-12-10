@@ -58,6 +58,16 @@ public class CatalogService {
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) appendKeywords(sql,args,q);
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
+        if(!criteria.booleanQuery().isEmpty()) {
+            var expression=BooleanSearch.parse(criteria.booleanQuery());
+            sql.append(" AND ").append(expression.sql());args.addAll(expression.arguments());
+        }
+        if(Boolean.TRUE.equals(criteria.openFulltext())) sql.append(" AND w.oa_fulltext=TRUE");
+        if(!criteria.ccfTier().isEmpty()) {
+            var venues=CcfSoftwareJournals.venues(criteria.ccfTier());
+            sql.append(" AND w.type='PAPER' AND (w.id,w.revision) IN (SELECT v.work_id,v.revision FROM work_search_value v WHERE v.field_name='venue' AND v.value_key IN (").append(marks(venues)).append("))");
+            args.addAll(venues);
+        }
         var titlePhrases=ResearchTopics.titlePhrases(criteria.topic());
         if(!titlePhrases.isEmpty()) {
             sql.append(" AND w.type='PAPER' AND (");
@@ -193,11 +203,13 @@ public class CatalogService {
         var facets=db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
         long total=facets.stream().mapToLong(row->((Number)row.get("count")).longValue()).sum();
         var terms=SearchTerms.query(q.q());
+        boolean expressionOnly=q.q().isEmpty()&&!q.criteria().booleanQuery().isEmpty();
+        if(expressionOnly) terms=BooleanSearch.parse(q.criteria().booleanQuery()).positiveTerms();
         boolean ranked=!terms.isEmpty();
         String score="0.0",exact="0";
         var args=new ArrayList<Object>();
         if(ranked&&total>0) {
-            var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms);
+            var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms,!expressionOnly);
             score="COALESCE(("+ranking.sql()+"),0.0)";args.addAll(ranking.args());
         }
         if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));args.add(q.revision());args.add(exactKey(q.q()));}
@@ -210,7 +222,11 @@ public class CatalogService {
         };
         args.addAll(f.args());args.add(q.size());args.add((long)q.page()*q.size());
         var rows=total==0?new ArrayList<Map<String,Object>>():db.rows("SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision,"+score+" AS relevance_score,"+exact+" AS exact_match FROM work_revision w WHERE "+f.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
-        for(var row:rows) {String abstractText=Objects.toString(row.remove("abstractText"),"");row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));}
+        for(var row:rows) {
+            String abstractText=Objects.toString(row.remove("abstractText"),"");
+            row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));
+            attachCcfJournal(row);
+        }
         if(!rows.isEmpty()) {
             var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
             for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
@@ -223,9 +239,14 @@ public class CatalogService {
         result.put("effectiveFilters",q.criteria());
         result.put("facets",facets);
         result.put("ranking",Map.of("algorithm",SearchIndexService.RULE_VERSION,"tokenizer",SearchTerms.VERSION,"k1",1.2,"b",0.75,"weightsStatus","baseline-needs-server-evaluation","exactIdentifierFirst",true));
-        result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()?"最新收录：原始created_at降序，修订不改变收录时间；并列按独立ID":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
+        result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()&&!ranked?"按最新收录排序":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
         result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));
         return result;
+    }
+    private static void attachCcfJournal(Map<String,Object> row) {
+        if(!"PAPER".equals(row.get("type"))) return;
+        String tier=CcfSoftwareJournals.tier(Objects.toString(row.get("venue"),""));
+        if(!tier.isEmpty()) row.put("ccfJournal",Map.of("tier",tier,"sourceUrl",CcfSoftwareJournals.SOURCE));
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> withCurrentConflicts(Query query,Map<String,Object> cached) {
@@ -266,6 +287,7 @@ public class CatalogService {
         }
         row.put("institutions",new ArrayList<>(institutions.values()));
         if(row.get("type").equals("PAPER")) row.put("paperAccess",papers.read(row,sources));
+        attachCcfJournal(row);
         return row;
     }
     private void attachAffiliationMatches(List<Map<String,Object>> people,long release) {

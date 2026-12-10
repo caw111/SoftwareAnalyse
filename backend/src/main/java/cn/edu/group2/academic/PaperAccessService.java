@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -59,6 +60,17 @@ public class PaperAccessService {
     static final Set<String> FIELDS=Set.of("oaSource","oaEvidenceUrl","oaLandingPage","oaPdfUrl","referencesSource","referencesEvidenceUrl","references","referenceTotal");
     static String text(Map<?,?> map,String key) {return Objects.toString(map.get(key),"").strip();}
     static String doiUrl(String doi) {return "https://doi.org/"+URLEncoder.encode(doi,StandardCharsets.UTF_8).replace("+","%20");}
+    public static boolean hasDirectFullText(JsonNode details) {
+        var access=details.path("paperAccess");
+        String pdf=access.path("oaPdfUrl").asText("");
+        try {
+            var uri=URI.create(pdf);
+            if(Set.of("http","https").contains(Objects.toString(uri.getScheme(),""))&&uri.getHost()!=null&&uri.getUserInfo()==null) return true;
+        } catch(IllegalArgumentException ignored) { /* Imported access values are normally validated. */ }
+        String html=access.path("oaLandingPage").asText("");
+        try {return html.startsWith("https://arxiv.org/html/")&&PaperDocuments.allows(URI.create(html));}
+        catch(IllegalArgumentException ignored) {return false;}
+    }
     static void validate(ImportService.WorkInput work) {
         if(!work.details().containsKey("paperAccess")) return;
         if(!work.type().equals("PAPER")||!(work.details().get("paperAccess") instanceof Map<?,?> data)) throw ApiException.bad("论文访问资料须为论文结构化字段");
