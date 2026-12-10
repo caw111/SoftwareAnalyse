@@ -78,11 +78,12 @@ class Preview(BaseHTTPRequestHandler):
 
     def forward(self, path):
         public = PUBLIC.fullmatch(path) is not None
+        expansion = path == "/api/works/expansions" and self.command == "POST" and self.server.workspace_enabled
         crawl = (CRAWL_READ if self.command == "GET" else CRAWL_WRITE).fullmatch(path)
         if not public and not crawl and not WORKSPACE.fullmatch(path):
             return self.fail(404, "预览没有此接口")
-        if public and self.command != "GET":
-            return self.fail(405, "公开查询仅支持读取")
+        if public and self.command != "GET" and not expansion:
+            return self.fail(405, "当前预览仅支持读取此公开接口")
         if path in ("/api/me/outcomes", "/api/me/statistics") and self.command != "GET":
             return self.fail(405, "成果关系仅支持读取")
         if not public and not self.server.workspace_enabled:

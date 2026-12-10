@@ -37,6 +37,29 @@
 
 仅开发网页时，可在本机 API 已运行的情况下执行 `python scripts/serve-web.py --upstream http://127.0.0.1:8080 --port 18785`，打开 [本机开发预览](http://127.0.0.1:18785/)。页面更新后刷新即可。正式发布时，Gradle 会把同一份网页文件打入 API JAR。
 
+### 启用本地扩展检索
+
+**百度翻译开放平台。** 如果凭据是从「API Keys 管理」生成的 API Key，在启动本地后端的 PowerShell 7 窗口中输入下面的命令。输入提示会隐藏 Key。
+
+```powershell
+$env:BAIDU_TRANSLATE_API_KEY = Read-Host -MaskInput '百度翻译 API Key'
+.\scripts\start-local.ps1
+```
+
+如果开通的是通用文本翻译，使用 `BAIDU_TRANSLATE_APP_ID` 和 `BAIDU_TRANSLATE_SECRET_KEY` 两个环境变量。两种百度凭据都配置时优先使用 API Key。百度凭据齐备时，扩展检索把显式提交的关键词发给百度翻译。已有本地后端需先停止再重新启动，以读取新环境变量。[百度 API Keys 管理](https://fanyi-api.baidu.com/manage/apiKey)
+
+**Ollama。** 未配置百度凭据时，可使用本地模型。
+
+启动 Ollama 并准备一个支持结构化输出的多语种模型。例如先运行 `ollama pull qwen3:4b`，再在启动后端的 PowerShell 窗口设置以下环境变量。
+
+```powershell
+$env:APP_SEARCH_AGENT_MODEL = 'qwen3:4b'
+$env:APP_SEARCH_AGENT_LANGUAGES = 'en,zh-Hans,ru'
+.\scripts\start-local.ps1
+```
+
+使用远端 Ollama 时，通过 `APP_SEARCH_AGENT_URL` 指定服务地址。默认地址为 `http://127.0.0.1:11434`。目标语言可配置为最多四个标签，例如 `en,zh-Hans,ru,de`。提交普通查询后，点选「扩展检索」生成多语种检索词。结果页会展示采用的扩展词，分页和统计沿用同一组词。普通检索直接使用目录索引。
+
 桌面 v0.5.1 默认进入独立登录/注册界面，可点击灰色“以访客模式进入”。登录和主窗口均默认最大化启动，保留 Windows 原生最小化、最大化/还原、关闭按钮；还原大小按当前显示器工作区与 DPI 计算，可拖动和调整尺寸。自绘“书页 + 知识节点”图标已嵌入 EXE、标题栏、任务栏和侧栏。窗口操作历史验证见 [v0.5记录](docs/verification/server-v0.5.md)，当前连接结果见 [v0.5.1记录](docs/verification/direct-v0.5.1.md)。
 
 本地默认 H2 文件库保存在 `backend/data/`，首启生成 64 条明确标注的模拟成果。已有数据库不重复初始化。本机开发 API 默认为 `http://127.0.0.1:8080`，管理端口为 `127.0.0.1:8081`。切换服务器可在登录页展开“服务器设置”输入 HTTPS 地址，或设置环境变量 `ACADEMIC_API_URL`。登录令牌仅驻留内存。

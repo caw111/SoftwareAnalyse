@@ -81,6 +81,8 @@ h1,h2,h3,p {margin:0}
 .result-type[data-type="PROJECT"] {color:#285b58;border-color:#a2bbb4}.result-type[data-type="PATENT"] {color:#745321;border-color:#cebd8f}.result-type[data-type="AWARD"] {color:#584c77;border-color:#bdb2cf}
 .result-title {font:700 22px/1.5 var(--serif);margin:7px 0 3px}.result-link {text-decoration:none}.result-link:hover {text-decoration:underline}
 .result-meta,.loading-state,.detail-actions {color:var(--muted);font-size:.88rem}.result-description {margin-top:8px;color:#4d5149;line-height:1.7}
+.result-match {margin-top:4px;color:#285b58;font-size:.85rem}
+.search-suggestions {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0;color:var(--muted);font-size:.85rem}
 .empty-state,.error-state {padding:38px 12px;text-align:center;border-bottom:1px solid var(--line)}.empty-state p,.error-state p {color:var(--muted);margin:7px 0}.error-state h3 {color:var(--accent)}
 #pagination,.detail-actions {display:flex;align-items:center;gap:12px;margin:16px 0}.page-link {font-size:.85rem}
 .stat-grid {display:grid;grid-template-columns:repeat(4,1fr);margin:22px 0;gap:12px}
