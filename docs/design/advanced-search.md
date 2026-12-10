@@ -4,7 +4,7 @@
 
 ## 布尔表达式、开放全文和等级
 
-网页版在「更多筛选」打开布尔表达式。例 `("mutation testing" OR "fault injection") AND Java AND NOT Android`。运算顺序为 `NOT`、`AND`、`OR`，括号可以改写顺序。引号要求题名或摘要包含连续的原短语。布尔表达式和年份、数据集、目录版本等条件同时生效。`/api/works` 接受可选参数 `booleanQuery`、`openFulltext=true` 和 `ccfTier=A|B|C`。
+网页版在「更多筛选」打开布尔表达式。例 `("mutation testing" OR "fault injection") AND Java AND NOT Android`。运算顺序为 `NOT`、`AND`、`OR`，括号可以改写顺序。引号要求题名或摘要包含连续的原短语。布尔表达式和年份、数据集、目录版本等条件同时生效。PostgreSQL 用倒排索引计算交集、并集和差集，之后再读取命中的成果。只填布尔表达式时，相关度按命中的正向词项权重计算。`/api/works` 接受可选参数 `booleanQuery`、`openFulltext=true` 和 `ccfTier=A|B|C`。
 
 「有免费全文直达链接」使用目录中开放论文的来源记录，接受标注为 PDF 的公开链接或可直接打开的 arXiv HTML。仅有出版首页的论文仍可通过原开放状态筛选。CCF 目前按公开目录的软件工程、系统软件和程序设计语言期刊全名匹配，结果详情显示来源。JCR 和中科院分区接入依赖获准对外展示的数据。 [CCF 官方目录](https://www.ccf.org.cn/Academic_Evaluation/TCSE_SS_PDL/)
 

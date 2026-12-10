@@ -59,7 +59,7 @@ public class CatalogService {
         if(!q.q().isBlank()) appendKeywords(sql,args,q);
         var criteria=q.criteria();appendIn(sql,args,"w.type",criteria.types());
         if(!criteria.booleanQuery().isEmpty()) {
-            var expression=BooleanSearch.parse(criteria.booleanQuery());
+            var expression=BooleanSearch.parse(criteria.booleanQuery(),postgres);
             sql.append(" AND ").append(expression.sql());args.addAll(expression.arguments());
         }
         if(Boolean.TRUE.equals(criteria.openFulltext())) sql.append(" AND ").append(postgres?PaperAccessService.postgresFulltextPredicate("w."):"w.oa_fulltext=TRUE");
@@ -209,8 +209,13 @@ public class CatalogService {
         String score="0.0",exact="0";
         var args=new ArrayList<Object>();
         if(ranked&&total>0) {
-            var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms,!expressionOnly);
-            score="COALESCE(("+ranking.sql()+"),0.0)";args.addAll(ranking.args());
+            if(expressionOnly) {
+                score="COALESCE((SELECT SUM(t.weighted_tf) FROM search_term t WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN ("+marks(terms)+")),0.0)";
+                args.addAll(terms);
+            } else {
+                var ranking=index.ranking(q.revision(),q.dataset().equals("demo"),terms);
+                score="COALESCE(("+ranking.sql()+"),0.0)";args.addAll(ranking.args());
+            }
         }
         if(!q.q().isEmpty()) {exact="CASE WHEN LOWER(COALESCE(w.doi,''))=? OR LOWER(COALESCE(w.identifier,''))=? OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=? AND a.identifier_value=?) THEN 1 ELSE 0 END";args.add(exactKey(q.q()));args.add(exactKey(q.q()));args.add(q.revision());args.add(exactKey(q.q()));}
         String order=switch(q.sort()) {
@@ -238,7 +243,8 @@ public class CatalogService {
         result.put("items",rows);result.put("total",total);result.put("page",q.page());result.put("size",q.size());result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("filters",q);
         result.put("effectiveFilters",q.criteria());
         result.put("facets",facets);
-        result.put("ranking",Map.of("algorithm",SearchIndexService.RULE_VERSION,"tokenizer",SearchTerms.VERSION,"k1",1.2,"b",0.75,"weightsStatus","baseline-needs-server-evaluation","exactIdentifierFirst",true));
+        result.put("ranking",expressionOnly?Map.of("algorithm","weighted-term-frequency","tokenizer",SearchTerms.VERSION):
+            Map.of("algorithm",SearchIndexService.RULE_VERSION,"tokenizer",SearchTerms.VERSION,"k1",1.2,"b",0.75,"weightsStatus","baseline-needs-server-evaluation","exactIdentifierFirst",true));
         result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()&&!ranked?"按最新收录排序":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
         result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));
         return result;
