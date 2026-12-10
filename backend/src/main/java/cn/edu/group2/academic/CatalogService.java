@@ -62,7 +62,7 @@ public class CatalogService {
             var expression=BooleanSearch.parse(criteria.booleanQuery());
             sql.append(" AND ").append(expression.sql());args.addAll(expression.arguments());
         }
-        if(Boolean.TRUE.equals(criteria.openFulltext())) sql.append(" AND w.oa_fulltext=TRUE");
+        if(Boolean.TRUE.equals(criteria.openFulltext())) sql.append(" AND ").append(postgres?PaperAccessService.postgresFulltextPredicate("w."):"w.oa_fulltext=TRUE");
         if(!criteria.ccfTier().isEmpty()) {
             var venues=CcfSoftwareJournals.venues(criteria.ccfTier());
             sql.append(" AND w.type='PAPER' AND (w.id,w.revision) IN (SELECT v.work_id,v.revision FROM work_search_value v WHERE v.field_name='venue' AND v.value_key IN (").append(marks(venues)).append("))");
@@ -266,7 +266,7 @@ public class CatalogService {
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?)",id,v,v);
         if(row.get("lifecycleState").equals("DELETED")) throw new ApiException(410,"WORK_REMOVED","该成果已软删除；可重新检索或查看此前目录版本");
         long contentRevision=((Number)row.get("revision")).longValue();
-        row.remove("canonicalKey");row.remove("searchText");row.remove("validTo");
+        row.remove("canonicalKey");row.remove("searchText");row.remove("validTo");row.remove("oaFulltext");
         row.put("details",json.readValue(row.remove("detailsJson").toString(),Map.class));
         row.put("revision",v);row.put("contentRevision",contentRevision);
         if(!requestedId.equals(id)) {row.put("requestedId",requestedId);row.put("canonicalId",id);row.put("merged",true);}

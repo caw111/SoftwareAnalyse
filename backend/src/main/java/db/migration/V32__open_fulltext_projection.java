@@ -14,6 +14,8 @@ public class V32__open_fulltext_projection extends BaseJavaMigration {
         try(var ddl=connection.createStatement()) {
             ddl.execute("ALTER TABLE work_revision ADD COLUMN oa_fulltext BOOLEAN NOT NULL DEFAULT FALSE");
         }
+        // PostgreSQL uses the V35 predicate index, so old revisions need no row updates.
+        if("PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())) return;
         var json=new ObjectMapper();
         try(var read=connection.prepareStatement("SELECT id,revision,details_json FROM work_revision WHERE type='PAPER' AND oa_status='OPEN'");
             var write=connection.prepareStatement("UPDATE work_revision SET oa_fulltext=TRUE WHERE id=? AND revision=?")) {
