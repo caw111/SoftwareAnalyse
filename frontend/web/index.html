@@ -58,6 +58,12 @@
       <details class="advanced" id="advanced-search">
         <summary>更多筛选</summary>
         <div class="filters">
+          <label>布尔表达式 <input name="booleanQuery" maxlength="500" aria-describedby="boolean-search-help" placeholder='"software testing" AND NOT Android'></label>
+          <label><input type="checkbox" name="openFulltext"> 有免费全文直达链接</label>
+          <label>CCF 软件工程期刊 <select name="ccfTier"><option value="">全部类别</option><option value="A">A 类</option><option value="B">B 类</option><option value="C">C 类</option></select></label>
+        </div>
+        <small id="boolean-search-help">支持 AND、OR、NOT、括号和英文双引号。短语按题名和摘要匹配。</small>
+        <div class="filters">
           <label>数据目录 <select name="dataset"><option value="real">真实数据</option><option value="demo">演示数据</option></select></label>
           <label>历史署名机构 <select name="institution"><option value="">全部机构</option></select></label>
           <label>研究领域 <input name="field" list="field-names" maxlength="100" placeholder="领域名称"></label><datalist id="field-names"></datalist>
@@ -73,6 +79,22 @@
     <section data-section="catalog" aria-labelledby="results-heading">
       <header class="section-heading"><div><h2 id="results-heading">检索结果</h2><span id="result-summary" role="status"></span></div><span class="catalog-label"><i></i><span data-dataset-label></span><span aria-hidden="true"> / </span><span data-revision-label></span></span></header>
       <div id="results" aria-live="polite"></div><nav id="pagination" aria-label="结果分页"></nav>
+      <details class="advanced" id="external-search">
+        <summary>扩展数据源 · 中文问题找论文</summary>
+        <form id="external-search-form" class="search-panel" aria-label="扩展数据源检索">
+          <div class="filters">
+            <label>研究问题 <input name="problem" type="search" maxlength="500" required placeholder="如何用变异测试评估 Java 单元测试？"></label>
+            <label>检索方式 <select name="mode"><option value="semantic">语义检索</option><option value="keyword">关键词检索</option></select></label>
+            <label><input type="checkbox" name="arxiv" checked> 同时查 arXiv</label>
+            <label><input type="checkbox" name="openFulltext"> 仅显示有免费全文的外部结果</label>
+            <button class="primary-button" type="submit">查找外部论文</button>
+          </div>
+          <div id="external-expansions" class="filters" aria-label="可选扩展词"></div>
+          <small>问题会发送到所选数据源。OpenAlex 查询使用服务器的 API 额度。</small>
+        </form>
+        <p id="external-search-status" role="status"></p>
+        <ol id="external-search-results" class="result-list" aria-label="外部论文结果"></ol>
+      </details>
     </section>
     <section data-section="statistics" hidden aria-labelledby="stats-heading">
       <header class="section-heading"><div><h1 id="stats-heading">数据统计</h1></div><span class="catalog-label"><i></i><span data-dataset-label></span> / <span data-revision-label></span></span></header>

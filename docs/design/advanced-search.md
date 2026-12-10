@@ -2,6 +2,18 @@
 
 对应FR-SEARCH-001～010、SPEC-SEARCH-01。保留BM25、精确标识优先和目录版本，补多选、子树、独立出版/OA条件、专属字段及日期升序；当前默认每页10，支持10/20/50/100，按SRS覆盖此前E02默认20的阶段约定。
 
+## 布尔表达式、开放全文和等级
+
+网页版在「更多筛选」打开布尔表达式。例 `("mutation testing" OR "fault injection") AND Java AND NOT Android`。运算顺序为 `NOT`、`AND`、`OR`，括号可以改写顺序。引号要求题名或摘要包含连续的原短语。布尔表达式和年份、数据集、目录版本等条件同时生效。`/api/works` 接受可选参数 `booleanQuery`、`openFulltext=true` 和 `ccfTier=A|B|C`。
+
+「有免费全文直达链接」使用目录中开放论文的来源记录，接受标注为 PDF 的公开链接或可直接打开的 arXiv HTML。仅有出版首页的论文仍可通过原开放状态筛选。CCF 目前按公开目录的软件工程、系统软件和程序设计语言期刊全名匹配，结果详情显示来源。JCR 和中科院分区接入依赖获准对外展示的数据。 [CCF 官方目录](https://www.ccf.org.cn/Academic_Evaluation/TCSE_SS_PDL/)
+
+## 扩展数据源
+
+「扩展数据源」接受中文科研问题。系统在用户确认前提供软件工程中英文术语扩展，选中的扩展词随显式搜索发送。OpenAlex 语义接口以多语言模型匹配，关键词模式启用来源重排序。勾选 arXiv 后并行调取，两方结果按排名融合。同 DOI、同 arXiv 编号或来源提供的正式版本链接可合组，正式版优先展示并保留版本入口。
+
+外部检索独立返回来源状态。各来源请求数和租约保存在数据库。OpenAlex 默认每天最多 50 次显式外部查询，可通过 `OPENALEX_SEARCH_DAILY_LIMIT` 配置，发出搜索前查询当天免费额度。arXiv 查询使用官方 Atom API，至少间隔三秒并维持单连接。某一来源达到限额时仍可显示另一来源返回的论文。 [OpenAlex 语义检索](https://help.openalex.org/api/semantic-search/) · [arXiv API 规则](https://info.arxiv.org/help/api/tou.html)
+
 GET /api/works与/statistics共用SearchCriteria。type、scholar、institution、field、venue、publisher、oa用重复参数传多值，同维度OR、跨维度AND，各维度去重后最多20项，不拆实体名中的逗号。人物手选独立ID；默认institutionScope=same_contribution把人物和机构落到同一署名及V18多机构映射，any_contribution明确改为成果包含人物与任一机构。未选人物时均按成果机构集合。
 
 领域默认includeDescendants=true，可改精确标签；__UNCLASSIFIED__专指无任何领域关系。树外原标签仍可精确检索，标明未登记分类层级。出版商/OA只筛论文，显式类型不含论文时返回400。

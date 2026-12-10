@@ -53,6 +53,26 @@ async function testWorkflows(browser, origin) {
     assert.equal(await subject.getAttribute('aria-current'), 'true');
     await applicant.getByRole('link', { name: '清除主题' }).click();
     assert.equal(new URL(applicant.url()).searchParams.has('topic'), false);
+    await applicant.locator('#advanced-search summary').click();
+    await applicant.getByLabel('布尔表达式', {exact:true}).fill('软件架构 OR "软件工程"');
+    const [booleanResults] = await Promise.all([
+      applicant.waitForResponse(r => r.url().includes('/api/works?') && new URL(r.url()).searchParams.has('booleanQuery')),
+      button(applicant, '检索').click()
+    ]);
+    assert.equal(booleanResults.status(), 200);
+    await applicant.locator('#external-search summary').click();
+    await applicant.getByRole('searchbox', {name:'研究问题'}).fill('如何用变异测试评估软件？');
+    await applicant.getByRole('checkbox', {name:'mutation testing',exact:true}).waitFor();
+    await applicant.route('**/api/papers/external-search',route=>{
+      const body=route.request().postDataJSON();
+      assert.equal(body.mode,'semantic');assert.equal(body.arxiv,true);assert.ok(body.terms.includes('mutation testing'));
+      return route.fulfill({json:{sources:{OpenAlex:'OK',arXiv:'LIMITED'},items:[{
+        title:'Mutation Testing Example',year:2025,versions:[{source:'OpenAlex',published:true,url:'https://openalex.org/W123'}]
+      }]}});
+    });
+    await button(applicant,'查找外部论文').click();
+    await applicant.getByRole('heading',{name:'Mutation Testing Example'}).waitFor();
+    await applicant.locator('#external-search-status').filter({hasText:'arXiv 达到额度或频率限制'}).waitFor();
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();

@@ -16,7 +16,67 @@
   };
   const pageSize = 10;
   const advanced = document.querySelector('#advanced-search');
-  const advancedKeys = ['institution', 'field', 'scholar', 'venue', 'publisher', 'oa', 'excludeRetracted'];
+  const advancedKeys = ['institution', 'field', 'scholar', 'venue', 'publisher', 'oa', 'excludeRetracted', 'booleanQuery', 'openFulltext', 'ccfTier'];
+  const externalForm = document.querySelector('#external-search-form');
+  const expansions = document.querySelector('#external-expansions');
+  const externalStatus = document.querySelector('#external-search-status');
+  const outsideResults = document.querySelector('#external-search-results');
+  let expandTimer;
+  externalForm.elements.problem.addEventListener('input', () => {
+    clearTimeout(expandTimer);
+    expansions.replaceChildren();
+    const query = externalForm.elements.problem.value.trim();
+    if (!query) return;
+    expandTimer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/papers/search-expansions?' + new URLSearchParams({q:query}));
+        if (!response.ok) return;
+        const terms = await response.json();
+        if (externalForm.elements.problem.value.trim() !== query || !terms.length) return;
+        expansions.append(el('span', '', '扩展词'));
+        for (const value of terms) {
+          const label = el('label');
+          const item = document.createElement('input');
+          item.type = 'checkbox'; item.name = 'terms'; item.value = value; item.checked = true;
+          label.append(item, ' ' + value);expansions.append(label);
+        }
+      } catch { /* Suggestions are optional. */ }
+    }, 300);
+  });
+  externalForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = externalForm.querySelector('button[type=submit]');
+    if (submit.disabled) return;
+    const values = new FormData(externalForm);
+    const body = {query:String(values.get('problem') || '').trim(), mode:values.get('mode'), arxiv:values.has('arxiv'),
+      openFulltext:values.has('openFulltext'), terms:values.getAll('terms')};
+    submit.disabled = true;
+    outsideResults.replaceChildren();externalStatus.textContent = '正在查询外部论文…';
+    try {
+      const response = await fetch('/api/papers/external-search', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.message || '外部检索暂时不可用。');
+      const state = {OK:'已返回', PARTIAL:'仅返回部分结果', LIMITED:'达到额度或频率限制', FAILED:'暂时不可用', UNAVAILABLE:'未启用'};
+      const summaries = Object.entries(data.sources).filter(([,value]) => value !== 'SKIPPED').map(([name,value]) => `${name} ${state[value] || value}`);
+      externalStatus.textContent = [`${data.items.length} 项外部结果`, ...summaries].join(' · ');
+      for (const work of data.items) {
+        const row = el('li', 'result-card');
+        row.append(el('h3', '', work.title));
+        const info = [work.year, work.venue, work.doi].filter(Boolean).join(' · ');
+        if (info) row.append(el('p', '', info));
+        const versions = el('ul');
+        for (const version of work.versions) {
+          const entry = el('li');
+          const title = version.published ? '正式发表版' : version.source === 'arXiv' ? '预印本' : '来源记录';
+          entry.append(externalLink(`${version.source} · ${title}`, version.url));
+          if (version.fulltextUrl) entry.append(' · ', externalLink('免费全文', version.fulltextUrl));
+          versions.append(entry);
+        }
+        row.append(versions);outsideResults.append(row);
+      }
+    } catch (error) { externalStatus.textContent = error.message || '外部检索暂时不可用。'; }
+    finally { submit.disabled = false; }
+  });
   const topicLinks = [...document.querySelectorAll('[data-topic]')];
   const clearTopic = document.querySelector('[data-clear-topic]');
   let referenceRevision;
@@ -231,6 +291,7 @@
     for (const [key, label] of Object.entries(detailLabels)) fact(label, fields[key]);
     fact('获奖对象类型', ({ PERSON: '个人', ORGANIZATION: '机构' })[fields.recipientType] || fields.recipientType);
     if (work.type === 'PAPER') {
+      if (work.ccfJournal) fact('CCF 软件工程期刊', externalLink(`${work.ccfJournal.tier} 类`, work.ccfJournal.sourceUrl));
       fact('被引次数', work.citationCount == null ? '未知' : format.format(work.citationCount));
       fact('引用数据来源', work.citationSource);
       fact('开放获取', ({ OPEN: '已知开放', NOT_FOUND: '未发现', UNKNOWN: '未知' })[work.oaStatus] || '未知');
@@ -385,7 +446,7 @@
       const response = await fetch(endpoint + '?' + params, { signal: request.signal, headers: { Accept: 'application/json' } });
       if (!response.ok) {
         const problem = await response.json().catch(() => ({}));
-        throw Object.assign(new Error(), { status: response.status, code: problem.code });
+        throw Object.assign(new Error(problem.message), { status: response.status, code: problem.code });
       }
       const data = await response.json();
       if (request.signal.aborted) return;
@@ -402,7 +463,7 @@
     } catch (error) {
       if (request.signal.aborted) return;
       const messages = {
-        400: ['检索参数无效', '请检查检索词和年份范围后重新检索。'],
+        400: ['检索参数无效', error.message || '请检查检索词和年份范围后重新检索。'],
         404: ['未找到这项成果', '这项成果在当前数据集和目录版本中不可用。'],
         410: ['目录版本已过期', '请切换至最新版本，再查看相同条件下的成果。']
       };
@@ -437,7 +498,7 @@
     navigate(changedUrl({
       q: (values.get('q') || '').trim(), type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
-      ...Object.fromEntries(advancedKeys.map(key => [key, key === 'excludeRetracted'
+      ...Object.fromEntries(advancedKeys.map(key => [key, form.elements.namedItem(key).type === 'checkbox'
         ? (values.has(key) ? 'true' : null) : (values.get(key) || '').trim()])),
       sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null
     }));
