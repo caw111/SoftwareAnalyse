@@ -345,8 +345,27 @@ async function testWorkflows(browser, origin) {
     await applicant.reload();
     await applicant.locator('#login-form button').waitFor();
     assert.equal(await applicant.locator('#workspace-panel').isVisible(), false);
+    assert.ok(!(await applicantSession.cookies()).some(cookie => cookie.name === '__Secure-academic-remember'));
+    await applicant.getByLabel('在此浏览器记住登录 30 天').check();
+    await login(applicant, username, password);
+    const stored = await applicantSession.storageState();
+    const remembered = stored.cookies.find(cookie => cookie.name === '__Secure-academic-remember');
+    assert.ok(remembered?.httpOnly && remembered.secure && remembered.expires > Date.now()/1000);
+    const reopened = await browser.newContext({storageState:stored});
+    try {
+      const fresh = await reopened.newPage();
+      fresh.setDefaultTimeout(10000);
+      await fresh.goto(home);
+      await fresh.locator('#workspace-user').filter({hasText:displayName}).waitFor();
+      await button(fresh,'退出登录').click();
+      await fresh.locator('#auth-message').filter({hasText:'已退出登录'}).waitFor();
+      assert.ok(!(await reopened.cookies()).some(cookie => cookie.name === '__Secure-academic-remember'));
+      await applicant.reload();
+      await applicant.locator('#login-form button').waitFor();
+      assert.equal(await applicant.locator('#workspace-panel').isVisible(),false);
+    } finally { await reopened.close(); }
     if (errors.length) throw Error(errors.join('\n'));
-    return 'PASS 学者门户、共著路径与同版证据、反馈、会话、个人资料、采集启停、申请审核、生命周期与统计任务';
+    return 'PASS 学者门户、共著路径与同版证据、反馈、会话、记住登录与退出撤销、个人资料、采集启停、申请审核、生命周期与统计任务';
   } catch (error) {
     const messages = [];
     for (const page of [applicant, reviewer]) {

@@ -10,6 +10,7 @@ const workspaceMessage = document.querySelector('#workspace-message');
 const logout = document.querySelector('#logout');
 const roleNames = { USER: '普通用户', RESEARCHER: '科研人员', ADMIN: '管理员' };
 const sessionKey = 'academic-workspace-session';
+const cookieRoutes = new Set(['/api/auth/login', '/api/auth/restore', '/api/auth/logout']);
 const tabStorage = (() => {
   try { return window.sessionStorage; } catch { return null; }
 })();
@@ -57,7 +58,7 @@ function clearSession(message) {
   document.querySelector('#login-name').focus();
 }
 
-async function request(path, { method = 'GET', body, signal } = {}) {
+async function request(path, { method = 'GET', body, signal, recovering = false } = {}) {
   const url = new URL(path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) {
     throw new Error('无效的接口地址');
@@ -70,7 +71,8 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   try {
     response = await fetch(url, {
       method, headers, signal, body: JSON.stringify(body),
-      credentials: 'omit', redirect: 'error', cache: 'no-store'
+      credentials: cookieRoutes.has(url.pathname) ? 'same-origin' : 'omit',
+      redirect: 'error', cache: 'no-store'
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
@@ -79,7 +81,10 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   const data = await response.json().catch(() => null);
   if (sessionToken && sessionToken !== token) throw new DOMException('会话已结束', 'AbortError');
   if (!response.ok) {
-    if (response.status === 401 && sessionToken) clearSession('登录已过期，请重新登录。');
+    if (response.status === 401 && sessionToken && !recovering) {
+      clearSession('登录已过期，请重新登录。');
+      if (url.pathname !== '/api/auth/logout') void restoreSession('登录已过期，请重新登录。');
+    }
     const error = new Error(data?.message || '请求未完成（HTTP ' + response.status + '）');
     error.status = response.status;
     error.code = data?.code;
@@ -113,23 +118,38 @@ function enterWorkspace(result) {
   document.querySelector('#workspace-title').focus();
 }
 
-async function restoreSession() {
-  token = tabStorage?.getItem(sessionKey) || '';
-  if (!token) {
+async function restoreSession(expiredMessage = '') {
+  if (location.hash === '#register' && !tabStorage?.getItem(sessionKey)) {
     showAuthForm();
     return;
   }
+  token = tabStorage?.getItem(sessionKey) || '';
   auth.hidden = true;
   try {
-    const profile = await request('/api/auth/me');
-    enterWorkspace({ token, user: profile });
+    if (token) {
+      try {
+        const profile = await request('/api/auth/me', { recovering:true });
+        enterWorkspace({ token, user:profile });
+        return;
+      } catch (error) {
+        if (error.status !== 401) throw error;
+        tabStorage?.removeItem(sessionKey);
+        token = '';
+        expiredMessage = '登录已过期，请重新登录。';
+      }
+    }
+    const restored = await request('/api/auth/restore', { method:'POST', body:{}, recovering:true });
+    if (restored) {
+      enterWorkspace(restored);
+      return;
+    }
   } catch (error) {
-    if (!token) return; // A 401 already displayed the expired-session message.
     token = '';
-    auth.hidden = false;
-    showAuthForm();
-    authMessage.textContent = error.message;
+    expiredMessage = error.message;
   }
+  auth.hidden = false;
+  showAuthForm();
+  authMessage.textContent = expiredMessage;
 }
 
 async function submit(event) {
@@ -138,6 +158,7 @@ async function submit(event) {
   const registration = form === registerForm;
   const body = { username: form.elements.username.value.trim(), password: form.elements.password.value };
   if (registration) body.displayName = form.elements.displayName.value.trim();
+  else body.remember = form.elements.remember.checked;
   authAttempt?.abort();
   const attempt = new AbortController();
   authAttempt = attempt;

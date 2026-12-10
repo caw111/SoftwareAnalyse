@@ -20,8 +20,12 @@ class HttpContractTest {
     @Autowired Db db;
     final HttpClient client=HttpClient.newHttpClient();
     HttpResponse<String> request(String method,String path,String body,String token) throws Exception {
+        return request(method,path,body,token,null);
+    }
+    HttpResponse<String> request(String method,String path,String body,String token,String cookie) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).header("Content-Type","application/json");
         if(token!=null) builder.header("Authorization","Bearer "+token);
+        if(cookie!=null) builder.header("Cookie",cookie);
         builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
         return client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
     }
@@ -59,6 +63,29 @@ class HttpContractTest {
         var me=request("GET","/api/auth/me",null,token);assertEquals("USER",json.readTree(me.body()).get("role").asText());
         assertEquals(200,request("POST","/api/auth/logout","{}",token).statusCode());
         assertEquals(401,request("GET","/api/auth/me",null,token).statusCode());
+    }
+    @Test void rememberedBrowserRestoresWithAnHttpOnlyCookieAndLogoutRevokesItsSessions() throws Exception {
+        assertEquals(204,request("POST","/api/auth/restore","{}",null).statusCode());
+        var login=request("POST","/api/auth/login",json.writeValueAsString(Map.of(
+            "username","reader","password","DemoPass2026!","remember",true)),null);
+        assertEquals(200,login.statusCode());
+        String header=login.headers().firstValue("set-cookie").orElseThrow();
+        for(String flag:List.of("Secure","HttpOnly","SameSite=Strict","Path=/api/auth","Max-Age=2592000"))
+            assertTrue(header.contains(flag),flag);
+        String cookie=header.split(";",2)[0];
+        String original=json.readTree(login.body()).get("token").asText();
+        assertEquals(401,request("GET","/api/auth/me",null,null,cookie).statusCode());
+        var resume=request("POST","/api/auth/restore","{}",null,cookie);
+        assertEquals(200,resume.statusCode());
+        var resumed=json.readTree(resume.body());
+        assertEquals("reader",resumed.at("/user/username").asText());
+        String replacement=resumed.get("token").asText();
+        assertNotEquals(original,replacement);
+        var logout=request("POST","/api/auth/logout","{}",replacement,cookie);
+        assertEquals(200,logout.statusCode());
+        assertTrue(logout.headers().firstValue("set-cookie").orElseThrow().contains("Max-Age=0"));
+        for(String token:List.of(original,replacement)) assertEquals(401,request("GET","/api/auth/me",null,token).statusCode());
+        assertEquals(204,request("POST","/api/auth/restore","{}",null,cookie).statusCode());
     }
     @Test void oversizedAndInvalidPayloadsAreRejected() throws Exception {
         assertEquals(400,request("POST","/api/auth/login","{broken",null).statusCode());

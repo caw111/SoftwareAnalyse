@@ -24,8 +24,9 @@ CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|
 QUOTA_MINE = "/api/me/openalex-quota"
 QUOTA_ADMIN = "/api/admin/crawl/openalex-quotas"
 QUOTA_REFRESH = re.compile(rf"{QUOTA_ADMIN}/{IDENTIFIER}/refresh")
+AUTH_COOKIE_ROUTES = {"/api/auth/login", "/api/auth/restore", "/api/auth/logout"}
 WORKSPACE = re.compile(
-    rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
+    rf"/api/(?:auth/(?:login|register|logout|me|restore)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
     rf"|admin/dashboard(?:/claims|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
     rf"|me/outcome-archives|me/outcome-merge-archives|me/feedback|feedback(?:/challenge|/{IDENTIFIER}(?:/status|/supplement)?)?"
     rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts/{IDENTIFIER})?)"
@@ -45,12 +46,14 @@ class Preview(BaseHTTPRequestHandler):
         # Search terms, user names, private request IDs and tokens need no preview log.
         pass
 
-    def reply(self, status, data, content_type):
+    def reply(self, status, data, content_type, cookies=()):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         try:
             self.wfile.write(data)
@@ -113,6 +116,9 @@ class Preview(BaseHTTPRequestHandler):
         headers = {"Accept": "application/json"}
         if not public and self.headers.get("Authorization"):
             headers["Authorization"] = self.headers["Authorization"]
+        cookie_route = path in AUTH_COOKIE_ROUTES
+        if cookie_route and self.headers.get("Cookie"):
+            headers["Cookie"] = self.headers["Cookie"]
         body = None
         if self.command != "GET":
             empty_quota_action = quota and self.command in {"POST", "DELETE"}
@@ -133,11 +139,13 @@ class Preview(BaseHTTPRequestHandler):
             response = conn.getresponse()
             if 300 <= response.status < 400:
                 return self.fail(502, "上游 API 返回意外重定向")
+            cookies = [value for name, value in response.getheaders()
+                       if cookie_route and name.lower() == "set-cookie"]
             if response.status == 204:
-                return self.reply(204, b"", "application/json")
+                return self.reply(204, b"", "application/json", cookies)
             if response.headers.get_content_type() != "application/json":
                 return self.fail(response.status if response.status >= 400 else 502, "上游 API 未返回 JSON")
-            return self.reply(response.status, response.read(), "application/json")
+            return self.reply(response.status, response.read(), "application/json", cookies)
         except (OSError, http.client.HTTPException):
             return self.fail(502, "无法连接上游 API，请检查服务地址及 HTTPS 证书")
         finally:
