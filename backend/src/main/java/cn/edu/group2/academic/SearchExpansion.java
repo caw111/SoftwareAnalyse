@@ -122,6 +122,14 @@ final class SearchExpansion {
         List.of("程序分析","program analysis","static analysis"),
         List.of("持续集成","continuous integration","CI/CD"));
 
+    static List<String> glossaryVariants(String input) {
+        if(!validVariant(input)) return List.of();
+        String normalized=normalize(input);
+        return TERMS.stream().filter(group->group.stream().anyMatch(term->normalize(term).equals(normalized)))
+            .findFirst().map(group->selectAlternatives(SearchTerms.query(input),group).stream().map(Alternative::query).toList())
+            .orElse(List.of());
+    }
+
     static List<String> suggest(String input) {
         String text=AdvancedSearchIndex.key(input);
         var result=new LinkedHashSet<String>();

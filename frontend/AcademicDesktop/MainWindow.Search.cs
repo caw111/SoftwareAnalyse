@@ -99,6 +99,11 @@ public partial class MainWindow
             });
             AddSearchAction("清除扩展", () => ApplySearchVariants(query, []));
         }
+        else if (response["searchGlossaryVariants"] is JsonArray glossaryVariants && glossaryVariants.Count > 0)
+        {
+            var expanded = glossaryVariants.Items().Select(item => item.GetValue<string>()).ToArray();
+            AddSearchAction("扩展检索", () => ApplySearchVariants(query, expanded));
+        }
         else if (response.Flag("searchAgentEnabled") && query.Length is > 0 and <= 160)
         {
             AddSearchAction("扩展检索", async () =>

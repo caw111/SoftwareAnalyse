@@ -169,6 +169,8 @@
     if (variants.length) {
       controls.append(el('span', '', '已加入扩展词 · ' + variants.join(' / ')),
         routeLink('清除扩展', { variant: null, page: null }, 'page-link'));
+    } else if (data.searchGlossaryVariants?.length) {
+      controls.append(routeLink('扩展检索', { variant: data.searchGlossaryVariants, page: null }, 'page-link'));
     } else if (data.searchAgentEnabled && query && query.length <= 160) {
       const button = el('button', 'secondary-button', '扩展检索');
       const status = el('span');

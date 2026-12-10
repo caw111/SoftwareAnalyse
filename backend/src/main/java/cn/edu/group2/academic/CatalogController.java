@@ -32,9 +32,16 @@ public class CatalogController {
         filters.remove("preferExact");
         var query=catalog.requestQuery(filters);
         var result=preferred?catalog.searchPreferredExact(query):catalog.search(query);
-        if(!searchAgent.enabled()) return result;
+        if(searchAgent.enabled()) {
+            var enhanced=new LinkedHashMap<>(result);
+            enhanced.put("searchAgentEnabled",true);
+            return enhanced;
+        }
+        if(!query.criteria().variants().isEmpty()) return result;
+        var variants=SearchExpansion.glossaryVariants(query.q());
+        if(variants.isEmpty()) return result;
         var enhanced=new LinkedHashMap<>(result);
-        enhanced.put("searchAgentEnabled",true);
+        enhanced.put("searchGlossaryVariants",variants);
         return enhanced;
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}
