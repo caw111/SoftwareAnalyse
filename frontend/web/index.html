@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>学术成果检索与分享平台</title>
   <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="migration.css">
   <script defer src="portal.js"></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
       <nav aria-label="主导航">
         <a href="./" data-view="catalog" aria-current="page">成果检索</a>
         <a href="?view=statistics" data-view="statistics">数据统计</a>
+        <a href="directory.html">学者与合作</a>
         <a class="workspace-link" href="account.html">个人工作台</a>
       </nav>
     </div>
@@ -53,6 +55,7 @@
         <label>成果类型 <select name="type"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
         <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
         <label>排序 <select name="sort"><option value="relevance">相关度</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
+        <label>每页 <select name="size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
         <button class="reset-button" type="button" data-reset-search>重置</button>
       </div>
       <details class="advanced" id="advanced-search">
@@ -74,6 +77,10 @@
           <label><input type="checkbox" name="excludeRetracted">排除已撤回成果</label>
         </div>
         <small id="reference-status" role="status"></small>
+        <details class="advanced">
+          <summary>组合筛选与类型专属字段</summary>
+          <div class="filters" id="desktop-filters"></div>
+        </details>
       </details>
     </form>
     <section data-section="catalog" aria-labelledby="results-heading">
@@ -103,6 +110,6 @@
     <section data-section="detail" hidden aria-label="成果详情"><div id="detail" aria-live="polite"></div></section>
     <noscript>请在浏览器中启用 JavaScript 以查询学术成果。</noscript>
   </main>
-  <footer class="site-footer"><span>学术成果检索与分享平台</span><a href="account.html">登录与申报</a></footer>
+  <footer class="site-footer"><span>学术成果检索与分享平台</span><a href="directory.html?view=resolve">DOI 解析</a><a href="directory.html?view=feedback">数据反馈</a><a href="account.html">登录与申报</a></footer>
 </body>
 </html>

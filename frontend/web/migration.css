@@ -1,0 +1,19 @@
+.migration-page { padding-top: 1.5rem; }
+.migration-page > .action-bar { margin-bottom: 1rem; }
+.migration-form { display: grid; gap: .7rem; margin: .75rem 0; }
+.migration-form > button { justify-self: start; }
+.migration-form .field { max-width: 40rem; }
+.migration-facts { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: .4rem 1rem; }
+.migration-facts dd { margin: 0; overflow-wrap: anywhere; }
+.migration-stack { display: grid; gap: .75rem; margin-block: .75rem; }
+.migration-stack > article { border-bottom: 1px solid #d9e2dc; padding-block: .55rem; overflow-wrap: anywhere; }
+.migration-stack h3 { margin-block: .1rem; }
+.migration-page details, .migration-tools details { padding-block: .45rem; }
+.migration-page summary, .migration-tools summary { cursor: pointer; }
+.migration-tools pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
+.migration-network { width: 100%; height: min(60vw, 31rem); min-height: 15rem; border: 1px solid #cbd7cf; background: #f8faf8; border-radius: .6rem; touch-action: none; }
+.migration-network:focus-visible { outline: 3px solid #367662; }
+.migration-bars { display: grid; gap: .28rem; padding: 0; list-style: none; }
+.migration-bars li { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr auto; gap: .6rem; align-items: center; }
+.migration-bars meter { width: 100%; }
+@media (max-width: 540px) { .migration-facts { grid-template-columns: 1fr; gap: .25rem; } .migration-facts dd { margin-bottom: .4rem; } }

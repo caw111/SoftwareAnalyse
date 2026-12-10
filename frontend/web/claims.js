@@ -1,6 +1,9 @@
 import { specialTypes, renderSpecialForm } from './special-claims.js';
 import { mountCrawl } from './crawl.js';
 import { mountMyQuota } from './openalex-quota.js';
+import { mountAdmin } from './management.js';
+import { mountFeedback } from './feedback.js';
+import { mountProfile, mountOutcomes } from './personal.js';
 
 const kinds = { IDENTITY:'科研人员身份认证', PORTAL:'认领学者门户', OUTCOME:'认领本人贡献', REVOKE:'撤销本人贡献', ...specialTypes };
 const states = { DRAFT:'草稿', PENDING_REVIEW:'待审核', UNDER_REVIEW:'审核中', NEED_MORE_INFO:'待补充', APPROVED:'已通过', REJECTED:'已驳回', WITHDRAWN:'已撤回', NO_DATA:'暂无数据' };
@@ -126,6 +129,16 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
     bar.append(node('h2', title), ...actions);
     view.body.append(bar);
   }
+  async function openTool(title, mount) {
+    const view = begin();
+    heading(view,title,backButton());
+    const host = node('div',null,'migration-tools');
+    view.body.append(host);
+    try {
+      await mount(host,{api:view.api,status:view.message,signal:view.signal,user,refreshUser});
+    } catch (err) { error(view,err); }
+  }
+  const tool = (title,mount) => button(title,() => openTool(title,mount));
   async function personalStatistics(dataset = 'real') {
     const v = begin();
     heading(v, '本人统计', backButton());
@@ -149,6 +162,11 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
         list.append(node('li', (kinds[item.kind] || item.kind) + ' · ' + (states[item.state] || item.state) + ' · ' + item.count + ' 项'));
       }
       if (list.childElementCount) v.body.append(list);
+      if (data.feedback?.length) {
+        const feedback = node('ul');
+        for (const row of data.feedback) feedback.append(node('li',row.state + ' · ' + row.count + ' 项'));
+        v.body.append(node('h3','本人反馈'),feedback);
+      }
       v.message.textContent = '';
     } catch (err) { error(v, err); }
   }
@@ -171,6 +189,9 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
         const view = begin();
         mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:() => list()});
       }));
+      actions.append(tool('个人资料',mountProfile),tool(admin ? '公众反馈审核' : '我的反馈',mountFeedback));
+      if (admin) actions.append(tool('管理与治理',(host,view) => mountAdmin(host,view,detail)));
+      if (!admin) actions.append(tool('我的成果与说明',mountOutcomes));
       if (!admin) actions.append(button('本人统计', () => personalStatistics()), button('新建申请', () => compose(), true));
       heading(v, admin ? '申请审核' : '我的申请', actions);
       const query = new URLSearchParams({page, size:pageSize});
@@ -267,6 +288,11 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
       form.append(lookup);
       if (linkedWork && kind === 'OUTCOME') {
         try { choose(await v.api('/api/works/' + encodeURIComponent(linkedWork))); } catch (err) { error(v,err); }
+      } else if (linkedWork && scholars) {
+        try {
+          const result = await v.api('/api/scholars/' + encodeURIComponent(linkedWork) + '/portal?' + new URLSearchParams({dataset:data.value,size:1}));
+          if (!v.signal.aborted) choose(result.scholar);
+        } catch (err) { error(v,err); }
       } else if (revoke) search();
     }
     const save = node('button','保存草稿','primary-button');
@@ -406,8 +432,10 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
     } catch (err) { error(v,err); if (!v.signal.aborted) v.body.append(backButton()); }
   }
   const intent = new URL(location.href).searchParams;
-  if (['OUTCOME','CORRECTION'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
+  if (['OUTCOME','CORRECTION','PORTAL'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
     compose(intent.get('kind'),intent.get('work'));
+  } else if (intent.get('kind') === 'FEEDBACK' && user.role !== 'ADMIN') {
+    openTool('我的反馈',(host,view) => mountFeedback(host,{...view,state:{id:intent.get('work'),kind:intent.get('target')}}));
   } else list();
   return () => { closed = true; current?.abort(); };
 }

@@ -38,6 +38,50 @@ async function testWorkflows(browser, origin) {
   }
   try {
     const demoCatalog = new URL('?dataset=demo', url).href;
+    const get = async path => {
+      const response = await applicant.request.get(new URL(path,url).href);
+      assert.equal(response.status(),200,path);
+      return response.json();
+    };
+    const network = await get('/api/graph?dataset=demo');
+    assert.ok(network.edges.length);
+    const edge = network.edges[0];
+    const person = network.nodes.find(item => item.id === edge.source);
+    const directory = new URL('directory.html?dataset=demo',url);
+    await applicant.goto(directory.href);
+    await applicant.getByLabel('名称或编号').fill(person.id);
+    await button(applicant,'查找').click();
+    await applicant.getByRole('link',{name:'查看学者门户'}).first().click();
+    await applicant.getByRole('heading',{name:person.name,exact:true}).waitFor();
+    await applicant.getByRole('button',{name:/来源候选/}).click();
+    await applicant.getByRole('heading',{name:'来源署名候选',exact:true}).waitFor();
+    await applicant.goto(new URL('directory.html?view=network&dataset=demo',url).href);
+    await button(applicant,'加载共著网络').click();
+    await applicant.locator('canvas[aria-label]').waitFor();
+    await applicant.getByLabel('起点学者编号').fill(edge.source);
+    await applicant.getByLabel('终点学者编号').fill(edge.target);
+    const [shortest] = await Promise.all([
+      applicant.waitForResponse('**/api/graph/path?*'),
+      button(applicant,'计算最短共著路径').click()
+    ]);
+    const graphPath = await shortest.json();
+    assert.equal(graphPath.revision,network.revision);
+    assert.equal(graphPath.hops,1);
+    await applicant.getByRole('button',{name:new RegExp(edge.weight + ' 篇')}).filter({visible:true}).last().click();
+    await applicant.getByRole('heading',{name:'共同论文 · ' + edge.weight + ' 篇'}).waitFor();
+    const proof = await get('/api/graph/evidence?' + new URLSearchParams({dataset:'demo',source:edge.source,target:edge.target,revision:network.revision}));
+    const work = proof.items[0];
+    await applicant.getByRole('link',{name:work.title,exact:true}).click();
+    await applicant.getByRole('heading',{name:work.title,exact:true}).waitFor();
+    await applicant.getByRole('link',{name:'反馈成果资料'}).click();
+    await applicant.getByRole('heading',{name:'提交数据反馈'}).waitFor();
+    const question = await applicant.locator('label').filter({has:applicant.locator('input[name=answer]')}).textContent();
+    const operands = question.match(/\d+/g).map(Number);
+    await applicant.locator('input[name=answer]').fill(String(operands[0] + operands[1]));
+    await applicant.getByLabel('问题描述').fill('隔离数据库验收反馈');
+    await applicant.getByLabel('核验证据网址').fill('https://example.org/demo-feedback');
+    await button(applicant,'提交反馈').click();
+    await applicant.getByRole('heading',{name:'反馈已受理'}).waitFor();
     await applicant.goto(demoCatalog);
     const subject = applicant.getByRole('link', { name: '软件架构', exact: true });
     const [topicResults] = await Promise.all([
@@ -53,7 +97,7 @@ async function testWorkflows(browser, origin) {
     assert.equal(await subject.getAttribute('aria-current'), 'true');
     await applicant.getByRole('link', { name: '清除主题' }).click();
     assert.equal(new URL(applicant.url()).searchParams.has('topic'), false);
-    await applicant.locator('#advanced-search summary').click();
+    await applicant.locator('#advanced-search > summary').click();
     await applicant.getByLabel('布尔表达式', {exact:true}).fill('软件架构 OR "软件工程"');
     const [booleanResults] = await Promise.all([
       applicant.waitForResponse(r => r.url().includes('/api/works?') && new URL(r.url()).searchParams.has('booleanQuery')),
@@ -136,7 +180,8 @@ async function testWorkflows(browser, origin) {
     const schedule = reviewer.locator('#crawl-schedule-form');
     const sourceSelector = reviewer.getByLabel('数据来源');
     await sourceSelector.selectOption('cnipa-patents');
-    await schedule.waitFor({state:'hidden'});
+    await schedule.locator('[name=scheduleEnabled]').waitFor({state:'hidden'});
+    await schedule.locator('[name=minIntervalMs]').waitFor();
     await sourceSelector.selectOption('crossref');
     const enabled = schedule.locator('[name=scheduleEnabled]');
     const issn = schedule.locator('[name=scheduleIssn]');
@@ -205,6 +250,12 @@ async function testWorkflows(browser, origin) {
     assert.ok(startResponse.ok(), started.message);
     assert.equal(started.doi, '10.1038/nphys1170');
     assert.equal(started.runnable, true);
+    await draft.getByRole('button',{name:'查看任务详情'}).click();
+    const [stoppedResponse] = await Promise.all([
+      reviewer.waitForResponse('**/api/admin/crawl/tasks/*/actions'),
+      button(reviewer,'请求停止').click()
+    ]);
+    assert.equal((await stoppedResponse.json()).state,'STOPPED');
     await button(reviewer, '返回工作台').click();
     await reviewer.getByRole('heading', {name:'申请审核'}).waitFor();
     await applicant.goto(home);
@@ -218,6 +269,12 @@ async function testWorkflows(browser, origin) {
     await applicant.locator('#workspace-user').filter({ hasText: '普通用户' }).waitFor();
     await applicant.getByRole('heading', {name:'我的申请'}).waitFor();
     if (await button(applicant, '来源采集').count()) throw Error('普通用户看到了管理员采集入口。');
+    assert.equal(await button(applicant,'管理与治理').count(),0);
+    await button(applicant,'个人资料').click();
+    await applicant.getByLabel('个人简介').fill('桌面功能迁移验收');
+    await button(applicant,'保存个人资料').click();
+    await applicant.getByText('个人资料已保存。',{exact:true}).waitFor();
+    await button(applicant,'返回列表').click();
     await button(applicant, '新建申请').click();
     await applicant.getByLabel('申请类型').selectOption('IDENTITY');
     await applicant.getByLabel('申请说明及核验依据').fill('隔离测试库身份材料 ' + username);
@@ -257,13 +314,39 @@ async function testWorkflows(browser, origin) {
     await button(applicant, '新建申请').click();
     await applicant.getByLabel('申请类型').selectOption('CORRECTION');
     await applicant.getByRole('button', { name: '查找成果' }).waitFor();
+    await button(reviewer,'返回列表').click();
+    await button(reviewer,'管理与治理').click();
+    await reviewer.getByRole('heading',{name:'各类申请待办'}).waitFor();
+    await button(reviewer,'成果治理').click();
+    await reviewer.getByText('成果状态与修订',{exact:true}).click();
+    await reviewer.getByLabel('题名或成果编号').fill(work.id);
+    await button(reviewer,'查找').click();
+    await button(reviewer,work.title).click();
+    await reviewer.getByLabel('状态操作').selectOption('RETRACT');
+    await reviewer.getByLabel('核验依据').fill('隔离测试库撤稿操作');
+    await reviewer.getByLabel('证据网址').fill('https://example.org/withdrawn');
+    await reviewer.getByLabel('确认变更上述成果状态').check();
+    const [lifecycle] = await Promise.all([
+      reviewer.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/lifecycle')),
+      button(reviewer,'发布状态变更').click()
+    ]);
+    assert.equal(lifecycle.status(),200);
+    assert.equal((await lifecycle.json()).afterState,'RETRACTED');
+    await button(reviewer,'统计任务与版本').click();
+    await reviewer.getByLabel('数据目录').selectOption('demo');
+    await reviewer.getByLabel('关键词',{exact:true}).fill('软件工程');
+    const [task] = await Promise.all([
+      reviewer.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/api/admin/statistics/tasks?')),
+      button(reviewer,'提交统计更新').click()
+    ]);
+    assert.equal(task.status(),202);
     await button(applicant, '退出登录').click();
     await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
     await applicant.reload();
     await applicant.locator('#login-form button').waitFor();
     assert.equal(await applicant.locator('#workspace-panel').isVisible(), false);
     if (errors.length) throw Error(errors.join('\n'));
-    return 'PASS 同页导航、会话恢复、管理员采集与定时计划、注册、身份申请、领取、退补、重提、批准、角色隔离与退出';
+    return 'PASS 学者门户、共著路径与同版证据、反馈、会话、个人资料、采集启停、申请审核、生命周期与统计任务';
   } catch (error) {
     const messages = [];
     for (const page of [applicant, reviewer]) {

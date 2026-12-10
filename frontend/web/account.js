@@ -13,6 +13,8 @@ const sessionKey = 'academic-workspace-session';
 const tabStorage = (() => {
   try { return window.sessionStorage; } catch { return null; }
 })();
+const catalogState = tabStorage?.getItem('academic-catalog-resume');
+if (catalogState?.startsWith('?')) document.querySelector('a.public-link').href = './' + catalogState;
 let token = '';
 let user = null;
 let destroyWorkspace;
