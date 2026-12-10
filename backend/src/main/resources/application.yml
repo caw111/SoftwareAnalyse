@@ -56,6 +56,14 @@ app:
   demo-count: ${DEMO_COUNT:64}
   catalog:
     retention-hours: ${APP_CATALOG_RETENTION_HOURS:168}
+  search-agent:
+    url: ${APP_SEARCH_AGENT_URL:http://127.0.0.1:11434}
+    model: '${APP_SEARCH_AGENT_MODEL:}'
+    languages: '${APP_SEARCH_AGENT_LANGUAGES:en,zh-Hans,ru}'
+    baidu:
+      api-key: '${BAIDU_TRANSLATE_API_KEY:}'
+      app-id: '${BAIDU_TRANSLATE_APP_ID:}'
+      secret-key: '${BAIDU_TRANSLATE_SECRET_KEY:}'
   crawl:
     # The worker executes only tasks explicitly started by an administrator.
     # Per-source automatic schedules remain disabled in the database until configured.
