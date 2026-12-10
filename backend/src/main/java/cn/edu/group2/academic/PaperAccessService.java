@@ -60,6 +60,11 @@ public class PaperAccessService {
     static final Set<String> FIELDS=Set.of("oaSource","oaEvidenceUrl","oaLandingPage","oaPdfUrl","referencesSource","referencesEvidenceUrl","references","referenceTotal");
     static String text(Map<?,?> map,String key) {return Objects.toString(map.get(key),"").strip();}
     static String doiUrl(String doi) {return "https://doi.org/"+URLEncoder.encode(doi,StandardCharsets.UTF_8).replace("+","%20");}
+    public static String postgresFulltextPredicate(String prefix) {
+        String json=prefix+"details_json::jsonb";
+        return prefix+"type='PAPER' AND "+prefix+"oa_status='OPEN' AND (("+json+" #>> '{paperAccess,oaPdfUrl}') ~ '^https?://[^/?#@]+([/?#]|$)' OR ("+json+
+            " #>> '{paperAccess,oaLandingPage}') ~ '^https://arxiv[.]org/html/([0-9]{4}[.][0-9]{4,5}|[a-z-]+([.][A-Za-z-]+)?/[0-9]{7})(v[1-9][0-9]{0,3})?$')";
+    }
     public static boolean hasDirectFullText(JsonNode details) {
         var access=details.path("paperAccess");
         String pdf=access.path("oaPdfUrl").asText("");
