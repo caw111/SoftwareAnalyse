@@ -130,7 +130,18 @@ const identifiers = {
   PROJECT: {source_number: '来源编号', approval_number: '正式批准号', scientific_department_number: '科学部编号'},
   AWARD: {source_number: '来源编号', award_project_number: '奖励项目编号'}
 };
-const role = { PATENT: 'INVENTOR', PROJECT: 'PI', AWARD: 'AWARDEE' };
+const role = { PAPER: 'AUTHOR', PATENT: 'INVENTOR', PROJECT: 'PI', AWARD: 'AWARDEE' };
+
+function contributors(text, original, type) {
+  const remaining = [...(original || [])];
+  return lines(text).map(line => {
+    const [name, scholarId = '', institutionId = '', ...extra] = line.split('|').map(value => value.trim());
+    if (!name || extra.length) throw Error('请按“姓名 | 学者编号 | 机构编号”逐行填写贡献人。');
+    const same = remaining.findIndex(person => person.name === name && (person.scholarId || '') === scholarId && (person.institutionId || '') === institutionId);
+    const existing = same < 0 ? null : remaining.splice(same,1)[0];
+    return {...existing,name,scholarId,institutionId,role:role[type]};
+  });
+}
 
 async function supplementForm(host, claim, request) {
   const work = claim?.supplement?.work ?? {};
@@ -176,20 +187,49 @@ async function supplementForm(host, claim, request) {
       if (value) details[key] = typeFields[key].tagName === 'TEXTAREA' ? lines(value) : value;
       else delete details[key];
     }
-    const priorPeople = [...(original.contributors ?? [])];
-    const contributors = lines(people).map(line => {
-      const [name, scholarId = '', institutionId = '', ...remaining] = line.split('|').map(v => v.trim());
-      if (!name || remaining.length) throw Error('请按“姓名 | 学者编号 | 机构编号”逐行填写贡献人。');
-      const position = priorPeople.findIndex(p => p.name === name && (p.scholarId || '') === scholarId && (p.institutionId || '') === institutionId);
-      const existing = position < 0 ? null : priorPeople.splice(position, 1)[0];
-      return { ...existing, name, scholarId, institutionId, role: role[type] };
-    });
     return { work: {...original, ...common, type, identifierType, date, details, simulated: dataset === 'demo',
-      contributors, fields: lines(fields), institutionIds: Array.from(controls.institutionIds.selectedOptions, o => o.value)}, ...values(note) };
+      contributors:contributors(people,original.contributors,type), fields: lines(fields),
+      institutionIds: Array.from(controls.institutionIds.selectedOptions, o => o.value)}, ...values(note) };
   };
 }
 
-async function correctionForm(host, claim, request, workId, report) {
+function paperAccessFields(parent, original = {}) {
+  const panel = element('details');
+  panel.append(element('summary','开放获取证据与参考文献'));
+  const controls = fields(panel, [
+    ['oaSource','开放状态来源','text',200],['oaEvidenceUrl','开放状态证据网址','url',2048],
+    ['oaLandingPage','开放版本页面网址','url',2048],['oaPdfUrl','开放 PDF 网址','url',2048],
+    ['referencesSource','参考清单来源','text',200],['referencesEvidenceUrl','参考清单证据网址','url',2048],
+    ['references','参考文献（每行：DOI 或 OpenAlex 编号 | 题名 | 引文）','textarea',14000],
+    ['referenceTotal','来源报告参考总数','number'],
+    ['confirmed','参考清单状态',{'':'来源未提供',yes:'已核验（空清单表示来源确认没有参考文献）'}]
+  ], {
+    ...original,confirmed:Array.isArray(original.references) ? 'yes' : '',
+    references:(original.references || []).map(ref => [ref.doi || ref.openAlexId || '',ref.title || '',ref.citation || ''].join(' | '))
+  });
+  controls.referenceTotal.min = 0;
+  parent.append(panel);
+  return () => {
+    const {references,referenceTotal,confirmed,...edited} = values(controls);
+    const data = Object.fromEntries(Object.entries(edited).filter(([,value]) => value));
+    const refs = lines(references).map(line => {
+      const first = line.indexOf('|'), second = line.indexOf('|',first+1);
+      if (first < 0 || second < 0) throw Error('参考文献须按“编号 | 题名 | 引文”填写。');
+      const number = line.slice(0,first).trim(), title = line.slice(first+1,second).trim(), citation = line.slice(second+1).trim();
+      const previous = original.references?.find(ref => (ref.doi || ref.openAlexId || '') === number
+        && (ref.title || '') === title && (ref.citation || '') === citation);
+      return previous || {[/^W[0-9]{1,30}$/.test(number) ? 'openAlexId' : 'doi']:number,title,citation};
+    });
+    if (confirmed || refs.length) {
+      const count = referenceTotal === '' ? refs.length : Number(referenceTotal);
+      if (!Number.isInteger(count) || count < refs.length) throw Error('来源参考总数须为不小于清单条数的整数。');
+      Object.assign(data,{references:refs,referenceTotal:count});
+    }
+    return data;
+  };
+}
+
+export async function correctionForm(host, claim, request, workId, report) {
   const prior = claim?.correction;
   const editor = element('div');
   let composeProposal;
@@ -211,16 +251,32 @@ async function correctionForm(host, claim, request, workId, report) {
            ['oaStatus','开放获取状态',{UNKNOWN:'未知', OPEN:'已知开放', NOT_FOUND:'未发现开放版本'}]]
         : [['identifier','成果编号','text',200], ['authority','主管、资助或授奖机构','text',200]]),
       ['venue','发表载体或公告名称','text',300], ['abstractText','摘要或说明','textarea',16000],
+      ['people','贡献人（每行：姓名 | 学者编号 | 发生时机构编号）','textarea',16000],
+      ['institutionIds','成果机构编号（每行一个）','textarea',2000],
       ['fields','研究领域（每行一个）','textarea']
-    ], original);
+    ], {...original,people:original.contributors?.map(p => [p.name,p.scholarId || '',p.institutionId || ''].join(' | '))});
     if (controls.citationCount) controls.citationCount.min = 0;
+    const editAccess = original.type === 'PAPER' ? paperAccessFields(editor,original.details?.paperAccess) : null;
+    const attributes = original.type === 'PAPER' ? {} : fields(editor,extras[original.type].map(([key,label,type,limit]) => [key,label,type,limit]),original.details);
     const note = fields(editor, [['evidenceUrl','纠错核验来源网址','url',2048,true], evidence],
                         {evidenceUrl: prior?.evidenceUrl || original.sourceUrl, evidence: claim?.evidence});
     composeProposal = () => {
-      const edits = values(controls);
+      const {people,...edits} = values(controls);
       edits.fields = lines(edits.fields);
+      edits.institutionIds = lines(edits.institutionIds);
+      edits.contributors = contributors(people,original.contributors,original.type);
       if (controls.citationCount) edits.citationCount = edits.citationCount === '' ? null : Number(edits.citationCount);
-      return {workId: id, baseRevision: template.baseRevision, proposal: {...original, ...edits}, ...values(note)};
+      const details = {...original.details};
+      for (const [key,value] of Object.entries(values(attributes))) {
+        if (value) details[key] = attributes[key].tagName === 'TEXTAREA' ? lines(value) : value;
+        else delete details[key];
+      }
+      if (editAccess) {
+        const data = editAccess();
+        if (Object.keys(data).length) details.paperAccess = data;
+        else delete details.paperAccess;
+      }
+      return {workId:id,baseRevision:template.baseRevision,proposal:{...original,...edits,details},...values(note)};
     };
   }
 

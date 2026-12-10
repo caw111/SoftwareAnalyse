@@ -14,9 +14,49 @@
     application_number: '申请号', approval_number: '批准号', award_project_number: '奖励项目编号',
     department_number: '科学部编号', scientific_department_number: '科学部编号', source_number: '来源编号'
   };
-  const pageSize = 10;
+  const pageSizes = ['10', '20', '50', '100'];
   const advanced = document.querySelector('#advanced-search');
-  const advancedKeys = ['institution', 'field', 'scholar', 'venue', 'publisher', 'oa', 'excludeRetracted', 'booleanQuery', 'openFulltext', 'ccfTier'];
+  const multiKeys = ['type', 'institution', 'field', 'scholar', 'venue', 'publisher', 'oa'];
+  const typeFields = {
+    patentInventor:['PATENT','发明人编号'], patentApplicant:['PATENT','申请人'], patentHolder:['PATENT','权利人'],
+    patentNumber:['PATENT','专利号'], grantBasis:['PATENT','授权依据'],
+    projectLead:['PROJECT','负责人编号'], funder:['PROJECT','资助机构'], projectNumber:['PROJECT','项目号'],
+    awardName:['AWARD','奖项名称'], awardAuthority:['AWARD','授奖机构'], awardObject:['AWARD','获奖对象']
+  };
+  const advancedKeys = [...multiKeys.slice(1), 'excludeRetracted', 'booleanQuery', 'openFulltext', 'ccfTier', 'institutionScope', 'includeDescendants', ...Object.keys(typeFields)];
+  const advancedOptions = {
+    institutionScope:{'':'人物与机构同一署名',any_contribution:'任一成果署名机构'},
+    includeDescendants:{'':'包含下级领域',false:'仅匹配当前领域'}
+  };
+  const extraNames = ['其他成果类型（PAPER / PATENT / PROJECT / AWARD）','其他机构编号','其他研究领域','其他学者编号','其他发表载体','其他出版商','其他开放状态（OPEN / NOT_FOUND / UNKNOWN）'];
+  const extraFields = document.querySelector('#desktop-filters');
+  function advancedControl(label, name, control) {
+    const field = el('label','',label);
+    control.name = name;
+    field.append(control);
+    extraFields.append(field);
+  }
+  for (const [key, options] of Object.entries(advancedOptions)) {
+    const control = el('select');
+    for (const [value, label] of Object.entries(options)) control.add(new Option(label,value));
+    advancedControl(key === 'institutionScope' ? '机构匹配口径' : '领域范围', key, control);
+  }
+  for (const [key, [kind, title]] of Object.entries(typeFields)) {
+    const control = el('textarea');
+    control.rows = 2;
+    advancedControl(title + '（每行一项）',key,control);
+    control.parentElement.dataset.typeFilter = kind;
+  }
+  multiKeys.forEach((key,index) => {
+    const control = el('textarea');
+    control.rows = 2;
+    advancedControl(extraNames[index] + '（每行一项）','extra_' + key,control);
+  });
+  function updateTypeFilters() {
+    for (const field of extraFields.querySelectorAll('[data-type-filter]'))
+      field.hidden = field.dataset.typeFilter !== form.elements.type.value || Boolean(form.elements.extra_type.value.trim());
+  }
+  const splitLines = value => String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const externalForm = document.querySelector('#external-search-form');
   const expansions = document.querySelector('#external-expansions');
   const externalStatus = document.querySelector('#external-search-status');
@@ -140,6 +180,12 @@
       ...Object.fromEntries(advancedKeys.map(key => [key, null])) };
   }
 
+  function directoryLink(label, values) {
+    const link = el('a', 'page-link', label);
+    link.href = 'directory.html?' + new URLSearchParams(values);
+    return link;
+  }
+
   async function referenceOptions() {
     if (!advanced.open) return;
     const revision = new URL(location.href).searchParams.get('revision');
@@ -204,6 +250,15 @@
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
     const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
     const suggestions = agentControls(data, state.get('q'));
+    if (data.total > 0) {
+      const scope = new URLSearchParams(state);
+      for (const key of ['view','work','page','size','keyword']) scope.delete(key);
+      scope.set('revision',data.revision);
+      scope.set('view','network');
+      const graph = el('a','page-link','查看当前范围共著网络');
+      graph.href = 'directory.html?' + scope;
+      suggestions.push(graph);
+    }
     if (data.searchSuggestions?.length) {
       const options = el('p', 'search-suggestions', '可进一步检索');
       for (const query of data.searchSuggestions) {
@@ -293,6 +348,37 @@
       section.append(el('h3', '', heading), list);
       statistics.append(section);
     }
+    if (data.hotspots?.length) {
+      const section = el('section', 'stat-section');
+      const chart = el('ul','migration-bars');
+      const topic = el('select');
+      topic.setAttribute('aria-label','选择趋势词项');
+      const trend = el('ul','migration-bars');
+      function addBar(list, label, count, max) {
+        const row = el('li');
+        const meter = el('meter');
+        meter.max = Math.max(1,max);
+        meter.value = count;
+        meter.setAttribute('aria-label',label);
+        row.append(el('span','',label),meter,el('strong','',format.format(count)));
+        list.append(row);
+      }
+      for (const row of data.hotspots) {
+        topic.add(new Option(row.term,row.term));
+        addBar(chart,row.term,row.count,data.hotspots[0].count);
+      }
+      function updateTrend() {
+        trend.replaceChildren();
+        const points = new Map(data.hotspotTrend.filter(row => row.term === topic.value).map(row => [row.year,row.count]));
+        for (const bucket of data.hotspotBuckets)
+          addBar(trend,(bucket.year ?? '未知年份') + '（' + format.format(bucket.denominator) + ' 项）',points.get(bucket.year) || 0,bucket.denominator);
+      }
+      topic.addEventListener('change',updateTrend);
+      updateTrend();
+      section.append(el('h3','','词项热点'),el('p','','标题或摘要可分析成果 ' + format.format(data.hotspotDenominator) + ' 项'),
+        chart,el('h3','','热点年度变化'),topic,trend);
+      statistics.append(section);
+    }
   }
 
   const detailLabels = {
@@ -315,6 +401,7 @@
     header.append(badge, heading, el('p', 'result-meta', (work.simulated ? '演示数据' : '真实数据') + ' · 目录 R' + work.revision));
     const actions = el('div', 'detail-actions');
     actions.append(routeLink('返回检索结果', { work: null, view: null }, 'page-link'));
+    actions.append(directoryLink('反馈成果资料',{view:'feedback',kind:'WORK',id:work.id}));
     for (const [kind, label] of [['OUTCOME', '认领本人贡献'], ['CORRECTION', '申请题录纠错']]) {
       const link = el('a', 'page-link', label);
       link.href = 'account.html?' + new URLSearchParams({ kind, work: work.id, dataset: work.simulated ? 'demo' : 'real' });
@@ -391,8 +478,8 @@
       for (const person of work.contributors) {
         const item = el('li');
         if (person.scholarId) {
-          item.append(routeLink(person.name + '（' + person.scholarId + '）', {
-            ...resetFilters(), revision:work.revision, scholar:person.scholarId, view:null
+          item.append(directoryLink(person.name + '（' + person.scholarId + '）', {
+            view:'scholar', revision:work.revision, id:person.scholarId, dataset:work.simulated ? 'demo' : 'real'
           }));
         } else item.append(person.name || '未署名');
         for (const label of [roles[person.role] || person.role, person.institutionName]) if (label) item.append(' · ' + label);
@@ -438,6 +525,7 @@
       else link.removeAttribute('aria-current');
       link.href = changedUrl({ topic: link.dataset.topic, type: 'PAPER', q: active ? new URL(location.href).searchParams.get('q') : null,
         variant: active ? new URL(location.href).searchParams.getAll('variant') : null,
+        ...Object.fromEntries(Object.keys(typeFields).map(key => [key,null])),
         sort: 'year', field: null, work: null, view: null, page: null, revision: null });
     }
     clearTopic.hidden = !topic;
@@ -459,11 +547,13 @@
       const control = form.elements.namedItem(key);
       const value = state.get(key) || '';
       if (control.type === 'checkbox') control.checked = value === 'true';
+      else if (Object.hasOwn(typeFields,key)) control.value = state.getAll(key).join('\n');
       else {
         if (key === 'institution' && value && !Array.from(control.options).some(o => o.value === value)) control.add(new Option(value,value));
         control.value = value;
       }
     }
+    for (const key of multiKeys) form.elements.namedItem('extra_' + key).value = state.getAll(key).slice(1).join('\n');
     if (advancedKeys.some(key => state.has(key))) advanced.open = true;
     const target = view === 'detail' ? detail : view === 'statistics' ? statistics : results;
     syncNavigation(view);
@@ -472,8 +562,10 @@
     for (const node of document.querySelectorAll('[data-dataset-label]')) node.textContent = dataset === 'demo' ? '演示数据' : '真实数据';
     for (const [field, value] of Object.entries({
       q: state.get('q') || '', type: state.get('type') || (topic ? 'PAPER' : ''), sort: state.get('sort') || 'relevance',
+      size: pageSizes.includes(state.get('size')) ? state.get('size') : '10',
       fromYear: state.get('from') || '', toYear: state.get('to') || ''
     })) form.elements.namedItem(field).value = value;
+    updateTypeFilters();
     form.elements.namedItem('toYear').setCustomValidity('');
     pagination.replaceChildren();
     summary.textContent = '';
@@ -484,12 +576,13 @@
     if (revision !== null) params.set('revision', revision);
     if (!workId) {
       params.set('dataset', dataset);
-      for (const key of ['q', 'topic', 'type', 'from', 'to', 'sort', ...advancedKeys]) if (state.get(key)) params.set(key, state.get(key));
+      for (const key of ['q', 'topic', 'type', 'from', 'to', 'sort', ...advancedKeys])
+        for (const value of state.getAll(key)) if (value) params.append(key, value);
       const variants = state.getAll('variant');
       for (const variant of variants) params.append('variant', variant);
       if (view === 'catalog') {
         if (state.get('q') && !variants.length && state.get('keyword') !== 'true') params.set('preferExact', 'true');
-        params.set('size', pageSize);
+        params.set('size', form.elements.size.value);
         params.set('page', state.get('page') || '0');
       }
     }
@@ -512,6 +605,15 @@
       if (view === 'catalog') renderCatalog(data, state);
       else if (view === 'statistics') renderStats(data);
       else renderDetail(data);
+      if (view === 'catalog') {
+        const scope = new URLSearchParams(params);
+        for (const key of ['preferExact','page','size']) scope.delete(key);
+        scope.set('revision',data.revision);
+        try {
+          sessionStorage.setItem('academic-last-catalog',scope);
+          sessionStorage.setItem('academic-catalog-resume',location.search);
+        } catch { /* Catalog still works without session storage. */ }
+      }
     } catch (error) {
       if (request.signal.aborted) return;
       const messages = {
@@ -539,7 +641,7 @@
   }
 
   const toYear = form.elements.namedItem('toYear');
-  form.addEventListener('input', () => toYear.setCustomValidity(''));
+  form.addEventListener('input', () => { toYear.setCustomValidity(''); updateTypeFilters(); });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const values = new FormData(form);
@@ -547,11 +649,17 @@
     const to = values.get('toYear');
     toYear.setCustomValidity(from && to && Number(from) > Number(to) ? '结束年份不能早于起始年份。' : '');
     if (!form.reportValidity()) return;
+    const filters = Object.fromEntries(advancedKeys.map(key => {
+      const control = form.elements.namedItem(key);
+      if (control.type === 'checkbox') return [key,values.has(key) ? 'true' : null];
+      if (Object.hasOwn(typeFields,key)) return [key,control.parentElement.hidden ? null : splitLines(values.get(key))];
+      return [key,(values.get(key) || '').trim()];
+    }));
+    for (const key of multiKeys) filters[key] = [...new Set([String(values.get(key) || '').trim(), ...splitLines(values.get('extra_' + key))].filter(Boolean))];
     navigate(changedUrl({
       q: (values.get('q') || '').trim(), variant: null, type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
-      ...Object.fromEntries(advancedKeys.map(key => [key, form.elements.namedItem(key).type === 'checkbox'
-        ? (values.has(key) ? 'true' : null) : (values.get(key) || '').trim()])),
+      ...filters, size:values.get('size') === '10' ? null : values.get('size'),
       sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null
     }));
   });

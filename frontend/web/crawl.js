@@ -1,4 +1,5 @@
 import { mountQuotaAccounts } from './openalex-quota.js';
+import { facts, disclosure, field, form as operationForm, params as queryString } from './ui.js';
 
 const crawlApi = '/api/admin/crawl';
 const states = {PENDING:'待启动', RUNNING:'采集中', RETRYING:'等待重试', SUCCESS:'已完成', FAILED:'失败', STOPPED:'已停止'};
@@ -29,12 +30,16 @@ function createParameters(form) {
   const single = text('scope') === 'doi';
   const maxRecords = single ? 1 : Number(text('maxRecords'));
   const pageSize = single ? 1 : Math.min(maxRecords, Number(text('pageSize')));
-  const maxPages = Math.ceil(maxRecords / pageSize);
+  const maxPages = single ? 1 : text('maxPages') ? Number(text('maxPages')) : Math.ceil(maxRecords / pageSize);
   const sourceId = text('sourceId');
   if (maxPages > 100) throw Error('每个任务最多 100 页，请增加每页条数或减少采集上限。');
   if (sourceId === 'openalex' && maxRecords % pageSize !== 0) throw Error('OpenAlex 的采集上限须为每页条数的整数倍。');
-  const params = {sourceId, mode:'BOUNDED', maxRecords, pageSize, maxPages};
-  for (const name of ['batchId','doi','issn','query','fromDate','untilDate']) {
+  const params = {sourceId, mode:text('mode') || 'BOUNDED', maxRecords, pageSize, maxPages};
+  if (params.mode === 'BACKFILL' && sourceId === 'openalex' && text('openAlexFieldId')) {
+    params.openAlexFieldId = Number(text('openAlexFieldId'));
+    if (text('openAlexPartition')) params.openAlexPartition = text('openAlexPartition');
+  }
+  for (const name of ['batchId','doi','issn','query','fromDate','untilDate','parentTaskId']) {
     if (text(name)) params[name] = text(name);
   }
   for (const name of ['fromPublicationYear','toPublicationYear']) {
@@ -45,7 +50,7 @@ function createParameters(form) {
     const days = (Date.parse(params.untilDate) - Date.parse(params.fromDate)) / 86400000;
     if (days < 0 || days > 30) throw Error('索引起止日期须覆盖 1 至 31 天。');
   }
-  if (!params.batchId && !params.doi && !params.issn && !params.query) throw Error('请填写本任务的 DOI、ISSN 或检索关键词。');
+  if (!params.batchId && !params.doi && !params.issn && !params.query && !params.openAlexFieldId) throw Error('请填写本任务的 DOI、ISSN、关键词或学科。');
   return params;
 }
 
@@ -61,12 +66,17 @@ export function mountCrawl(container, {request, onBack, signal}) {
         <label class="field" data-group="batch">登记的公告批次<select name="batchId" required></select></label>
         <label class="field" data-group="issn">期刊 ISSN<input name="issn" maxlength="9" placeholder="0098-5589" pattern="[0-9]{4}-[0-9]{3}[0-9Xx]"></label>
         <label class="field" data-group="query">检索关键词<input name="query" maxlength="200"></label>
+        <label class="field" data-group="mode">采集任务类型<select name="mode"><option value="BOUNDED">有界采集</option><option value="INCREMENTAL">增量采集</option><option value="BACKFILL">历史补采</option></select></label>
+        <label class="field" data-group="openalexField">OpenAlex 历史范围<select name="openAlexFieldId"><option value="">按关键词</option><option value="17">计算机科学</option></select></label>
+        <label class="field" data-group="partition">计算机科学子领域<select name="openAlexPartition"><option value="">全部</option><option value="AI_SOFTWARE">人工智能与软件</option><option value="OTHER_CS">其余子领域</option></select></label>
+        <label class="field" data-group="parent">前序任务编号（可选）<input name="parentTaskId" maxlength="36"></label>
         <label class="field" data-group="dates">索引起始日期（UTC）<input name="fromDate" type="date" required></label>
         <label class="field" data-group="dates">索引截止日期（UTC）<input name="untilDate" type="date" required></label>
         <label class="field" data-group="years">出版起始年（可选）<input name="fromPublicationYear" type="number" min="1000" max="2200"></label>
         <label class="field" data-group="years">出版截止年（可选）<input name="toPublicationYear" type="number" min="1000" max="2200"></label>
         <label class="field" data-group="budget">最多处理条数<input name="maxRecords" type="number" value="10" min="1" max="10000" required></label>
         <label class="field" data-group="budget">每页条数<input name="pageSize" type="number" value="10" min="1" max="100" required></label>
+        <label class="field" data-group="budget">页预算（留空按条数计算）<input name="maxPages" type="number" min="1" max="100"></label>
       </div>
       <button type="submit" class="primary-button" disabled>创建任务</button>
     </form>
@@ -75,8 +85,9 @@ export function mountCrawl(container, {request, onBack, signal}) {
       <h3 id="crawl-schedule-title">期刊定时更新</h3>
       <p id="crawl-schedule-state"></p>
       <form id="crawl-schedule-form" class="desk-form" aria-labelledby="crawl-schedule-title">
-        <label data-enable-source hidden><input type="checkbox" name="enabled"> 启用当前来源</label>
-        <label><input type="checkbox" name="scheduleEnabled"> 启用服务器定时采集</label>
+        <label data-enable-source><input type="checkbox" name="enabled"> 启用当前来源</label>
+        <label data-schedule-only><input type="checkbox" name="scheduleEnabled"> 启用服务器定时采集</label>
+        <label class="field">请求间隔（毫秒）<input name="minIntervalMs" type="number" min="1000" max="60000" required></label>
         <div class="form-grid">
           <label class="field">定时更新的期刊 ISSN<input name="scheduleIssn" maxlength="9" pattern="[0-9]{4}-[0-9]{3}[0-9Xx]" placeholder="0098-5589"></label>
           <label class="field">定时采集的主题关键词<input name="scheduleQuery" maxlength="200" placeholder="software engineering"></label>
@@ -92,6 +103,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
     <div class="desk-heading"><h3>采集任务</h3><button type="button" class="secondary-button" data-refresh>刷新任务</button></div>
     <div class="claim-list" data-tasks></div>
     <div class="desk-pagination" data-pagination></div>
+    <section data-task-detail aria-label="采集任务详情"></section>
+    <details data-checkpoints><summary>来源采集水位与检查点</summary><div></div></details>
     <section aria-labelledby="paper-documents-title">
       <div class="desk-heading"><h3 id="paper-documents-title">开放论文全文</h3><button type="button" class="secondary-button" data-document-refresh>刷新采集状态</button></div>
       <p>从库内论文已登记的 arXiv 开放版本获取 HTML 或 PDF。每个文件最多 8 MiB。</p>
@@ -113,6 +126,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
   const notice = container.querySelector('[data-notice]');
   const list = container.querySelector('[data-tasks]');
   const pager = container.querySelector('[data-pagination]');
+  const taskDetail = container.querySelector('[data-task-detail]');
+  let detailSeq = 0;
   const refresh = container.querySelector('[data-refresh]');
   const schedule = container.querySelector('#crawl-schedule');
   const scheduleForm = schedule.querySelector('form');
@@ -130,18 +145,19 @@ export function mountCrawl(container, {request, onBack, signal}) {
   inputs.fromDate.value = new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10);
 
   function renderSchedule(source) {
-    schedule.hidden = !source?.supportsSchedule;
+    schedule.hidden = !source;
     if (schedule.hidden || source === scheduleSource) return;
     scheduleSource = source;
     const openalex = source.id === 'openalex';
-    schedule.querySelector('#crawl-schedule-title').textContent = openalex ? 'OpenAlex 论文定时更新' : '期刊定时更新';
-    setFields(settings.scheduleIssn.closest('label'), !openalex);
+    schedule.querySelector('#crawl-schedule-title').textContent = !source.supportsSchedule ? '来源设置' : openalex ? 'OpenAlex 论文定时更新' : '期刊定时更新';
+    setFields(settings.scheduleIssn.closest('label'), source.id === 'crossref');
     setFields(settings.scheduleQuery.closest('label'), openalex);
-    setFields(settings.scheduleLookbackDays.closest('label'), !openalex);
+    for (const name of numericSettings) setFields(settings[name].closest('label'),source.supportsSchedule && (name !== 'scheduleLookbackDays' || !openalex));
     settings.enabled.checked = source.enabled;
-    scheduleForm.querySelector('[data-enable-source]').hidden = source.enabled;
     settings.scheduleEnabled.checked = source.scheduleEnabled;
-    settings.scheduleEnabled.disabled = openalex && !source.apiKeyConfigured && !source.scheduleEnabled;
+    scheduleForm.querySelector('[data-schedule-only]').hidden = !source.supportsSchedule;
+    settings.scheduleEnabled.disabled = !source.supportsSchedule || openalex && !source.apiKeyConfigured && !source.scheduleEnabled;
+    settings.minIntervalMs.value = source.minIntervalMs;
     settings.scheduleIssn.value = source.scheduleIssn;
     settings.scheduleQuery.value = source.scheduleQuery || '';
     settings.scheduleEnabled.onchange();
@@ -158,10 +174,19 @@ export function mountCrawl(container, {request, onBack, signal}) {
     const crossref = source?.id === 'crossref', openalex = source?.id === 'openalex';
     const single = crossref && inputs.scope.value === 'doi';
     const windowed = crossref && !single;
+    inputs.mode.options[1].disabled = !windowed;
+    const backfillAvailable = source?.supportsBackfill && !single;
+    inputs.mode.options[2].disabled = !backfillAvailable;
+    if (inputs.mode.selectedOptions[0]?.disabled) inputs.mode.value = 'BOUNDED';
+    const backfill = backfillAvailable && inputs.mode.value === 'BACKFILL';
+    const fieldBackfill = openalex && backfill && inputs.openAlexFieldId.value;
     const groups = {scope:crossref, doi:single, batch:source?.scopeKind === 'REGISTERED_BATCH', issn:windowed,
-      query:windowed || openalex, dates:windowed, years:windowed || openalex, budget:!!source && !single};
+      query:windowed && !backfill || openalex && !fieldBackfill, dates:windowed || backfill,
+      years:(windowed || openalex) && !backfill, budget:!!source && !single,
+      mode:windowed || openalex, openalexField:openalex && backfill, partition:!!fieldBackfill, parent:!!source};
     for (const label of form.querySelectorAll('[data-group]')) setFields(label, groups[label.dataset.group]);
-    inputs.query.required = openalex;
+    inputs.query.required = openalex && !fieldBackfill;
+    inputs.issn.required = windowed && backfill;
     const previousBatch = inputs.batchId.value;
     inputs.batchId.replaceChildren(...(source?.batches || []).map(b => new Option(b.label, b.id)));
     if (source?.batches?.some(b => b.id === previousBatch)) inputs.batchId.value = previousBatch;
@@ -184,8 +209,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
     event.preventDefault();
     if (saveSchedule.disabled || schedule.hidden || !scheduleSource) return;
     const source = scheduleSource;
-    const body = {version:source.configVersion, enabled:settings.enabled.checked, minIntervalMs:source.minIntervalMs,
-      scheduleEnabled:settings.scheduleEnabled.checked, scheduleIssn:settings.scheduleIssn.value.trim().toUpperCase()};
+    const body = {version:source.configVersion, enabled:settings.enabled.checked, minIntervalMs:settings.minIntervalMs.valueAsNumber,
+      scheduleEnabled:source.supportsSchedule && settings.scheduleEnabled.checked, scheduleIssn:settings.scheduleIssn.value.trim().toUpperCase()};
     if (body.scheduleEnabled && !body.enabled) {
       notice.textContent = '请先勾选“启用当前来源”，再保存定时计划。';
       return;
@@ -197,7 +222,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
         return;
       }
     }
-    for (const name of numericSettings) body[name] = settings[name].valueAsNumber;
+    for (const name of numericSettings) body[name] = settings[name].disabled ? source[name] : settings[name].valueAsNumber;
     ++sourceRead;
     scheduleForm.inert = saveSchedule.disabled = refresh.disabled = true;
     try {
@@ -215,19 +240,85 @@ export function mountCrawl(container, {request, onBack, signal}) {
     }
   };
 
-  async function start(task) {
+  async function action(task, operation = 'START') {
     if (pending.has(task.id)) return;
     pending.add(task.id);
     try {
       await request(crawlApi + '/tasks/' + encodeURIComponent(task.id) + '/actions',
-        {method:'POST', body:{action:'START', version:task.version}, signal});
-      if (active) notice.textContent = '任务已启动。服务器将在采集后发布成果。';
+        {method:'POST', body:{action:operation, version:task.version}, signal});
+      if (active) notice.textContent = {START:'任务已启动。服务器将在采集后发布成果。',STOP:'已请求停止，已提交页面保留。',RETRY:'已请求重试。'}[operation];
     } catch (error) {
       if (active) notice.textContent = error.message;
     } finally {
       pending.delete(task.id);
       if (active) loadTasks();
     }
+  }
+
+  async function showTask(taskId) {
+    const read = ++detailSeq;
+    const path = crawlApi + '/tasks/' + encodeURIComponent(taskId);
+    try {
+      const task = await request(path,{signal});
+      if (!active || read !== detailSeq) return;
+      taskDetail.replaceChildren(element('h3','任务 ' + task.id),facts([
+        ['状态',states[task.state] || task.state],['版本',task.version],['前序任务',task.parentTaskId],
+        ['已提交页面',task.committedPages],['完成原因',task.completionReason],['错误',task.errorMessage]
+      ]));
+      const operations = element('div',null,'action-bar');
+      operations.append(button('刷新任务详情',() => showTask(taskId)));
+      if (['PENDING','RUNNING','RETRYING'].includes(task.state) && !task.stopRequested)
+        operations.append(button('请求停止',async () => { await action(task,'STOP'); await showTask(taskId); }));
+      if (task.state === 'FAILED') operations.append(button('重试失败任务',async () => { await action(task,'RETRY'); await showTask(taskId); }));
+      if (['SUCCESS','FAILED','STOPPED'].includes(task.state)) operations.append(button('用作前序任务',() => {
+        inputs.sourceId.value = task.sourceId;
+        inputs.scope.value = task.doi ? 'doi' : 'search';
+        inputs.mode.value = task.mode;
+        renderSource();
+        inputs.parentTaskId.value = task.id;
+        inputs.openAlexFieldId.value = task.openAlexFieldId || '';
+        renderSource();
+        for (const [name,value] of Object.entries({
+          batchId:task.batchId,doi:task.doi,issn:task.issn,query:task.queryText,openAlexPartition:task.openAlexPartition,
+          fromDate:task.fromDate,untilDate:task.untilDate,maxRecords:task.maxRecords,maxPages:task.maxPages,pageSize:task.pageSize,
+          fromPublicationYear:task.fromPublicationYear,toPublicationYear:task.toPublicationYear
+        })) inputs[name].value = value ?? '';
+        form.scrollIntoView({block:'nearest'});
+      }));
+      const log = element('ol');
+      for (const entry of task.logs || []) log.append(element('li',[entry.action,entry.afterState,entry.message].filter(Boolean).join(' · ')));
+      taskDetail.append(operations,disclosure('任务日志',log));
+      const raw = element('div');
+      for (const record of task.pages || []) {
+        taskDetail.append(button('第 ' + record.pageNo + ' 页原始记录',async () => {
+          try {
+            const document = await request(path + '/pages/' + record.pageNo,{signal});
+            if (!active || read !== detailSeq) return;
+            raw.replaceChildren(facts([['页号',document.pageNo],['响应类型',document.contentType],['响应校验',document.responseChecksum]]));
+            if (document.bodyEncoding === 'base64' && document.contentType?.startsWith('application/pdf')) {
+              const save = button('下载原始 PDF',async () => {
+                try {
+                  const bytes = Uint8Array.from(atob(document.rawJson),character => character.charCodeAt(0));
+                  if (document.byteChecksum) {
+                    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+                    if (Array.from(digest,x => x.toString(16).padStart(2,'0')).join('') !== document.byteChecksum.toLowerCase())
+                      throw new Error('文件校验失败，无法下载。');
+                  }
+                  const blob = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+                  const download = element('a');
+                  download.href = blob;
+                  download.download = 'academic-source-' + taskId + '-' + record.pageNo + '.pdf';
+                  download.click();
+                  setTimeout(() => URL.revokeObjectURL(blob),1000);
+                } catch (error) { notice.textContent = error.message; }
+              });
+              raw.append(save);
+            } else raw.append(element('pre',document.rawJson));
+          } catch (error) { if (active) notice.textContent = error.message; }
+        }));
+      }
+      taskDetail.append(raw);
+    } catch (error) { if (active && read === detailSeq) notice.textContent = error.message; }
   }
 
   function renderTask(task) {
@@ -255,10 +346,11 @@ export function mountCrawl(container, {request, onBack, signal}) {
     else if (task.completionReason) row.append(element('p', completion[task.completionReason] || task.completionReason));
     if (source?.enabled && source.available && !(source.id === 'openalex' && !source.apiKeyConfigured)
         && task.state === 'PENDING' && !task.runnable && !task.stopRequested) {
-      const launch = button('启动采集', () => { launch.disabled = true; start(task); },true);
+      const launch = button('启动采集', () => { launch.disabled = true; action(task); },true);
       launch.disabled = pending.has(task.id);
       row.append(launch);
     }
+    row.append(button('查看任务详情',() => showTask(task.id)));
     if (task.publicationRevision > 0) {
       const link = element('a','查看该版本公开目录');
       const params = new URLSearchParams({dataset:'real',revision:task.publicationRevision});
@@ -308,7 +400,17 @@ export function mountCrawl(container, {request, onBack, signal}) {
       await loadTasks();
     } catch (error) { if (active && version === sourceRead) notice.textContent = error.message; }
   }
-  inputs.scope.onchange = inputs.sourceId.onchange = renderSource;
+  inputs.scope.onchange = inputs.sourceId.onchange = inputs.mode.onchange = inputs.openAlexFieldId.onchange = renderSource;
+  const checkpoints = container.querySelector('[data-checkpoints]');
+  checkpoints.addEventListener('toggle',async () => {
+    if (!checkpoints.open) return;
+    try {
+      const rows = await request(crawlApi + '/checkpoints',{signal});
+      if (active) checkpoints.lastElementChild.replaceChildren(...rows.map(row => facts([
+        ['来源',row.sourceId],['范围',row.scopeKey],['成功截止日期',row.successfulUntil],['最后任务',row.taskId]
+      ])));
+    } catch (error) { if (active) notice.textContent = error.message; }
+  });
   refresh.onclick = loadSources;
   form.onsubmit = async event => {
     event.preventDefault();

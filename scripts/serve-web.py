@@ -14,16 +14,26 @@ WEB = ROOT / "frontend/web"
 PRODUCTION = "https://1.94.41.142:8080"
 CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
 IDENTIFIER = r"[a-zA-Z0-9_-]+"
-PUBLIC = re.compile(rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?|papers/(?:resolve|search-expansions|external-search))")
+PUBLIC = re.compile(
+    rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?|papers/(?:resolve|search-expansions|external-search)"
+    rf"|scholars(?:/{IDENTIFIER}/(?:portal|fields))?|institutions(?:/{IDENTIFIER})?|fields/tree|graph(?:/path|/evidence)?)"
+)
 SEARCH_POST = {"/api/works/expansions", "/api/papers/external-search"}
-CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|tasks(?:/{IDENTIFIER})?)")
-CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/(?:crossref|openalex)/settings)")
+CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|checkpoints|tasks(?:/{IDENTIFIER}(?:/pages/\d+)?)?|paper-documents(?:/{IDENTIFIER}/(?:PDF|HTML))?)")
+CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/{IDENTIFIER}/settings|paper-documents)")
 QUOTA_MINE = "/api/me/openalex-quota"
 QUOTA_ADMIN = "/api/admin/crawl/openalex-quotas"
 QUOTA_REFRESH = re.compile(rf"{QUOTA_ADMIN}/{IDENTIFIER}/refresh")
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
-    rf"|admin/dashboard/claims|scholars|institutions|me/profile|me/outcomes|me/statistics"
+    rf"|admin/dashboard(?:/claims|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
+    rf"|me/outcome-archives|me/outcome-merge-archives|me/feedback|feedback(?:/challenge|/{IDENTIFIER}(?:/status|/supplement)?)?"
+    rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts/{IDENTIFIER})?)"
+    rf"|admin/(?:authorizations(?:/{IDENTIFIER})?|matches(?:/(?:sources|candidates|{IDENTIFIER})(?:/refresh)?)?)"
+    rf"|admin/statistics(?:/tasks(?:/{IDENTIFIER}(?:/retry)?)?)?|admin/catalog-retention(?:/reclaim)?"
+    rf"|admin/works/{IDENTIFIER}/(?:lifecycle|changes|lock|revision)|admin/fields/tree|admin/scholars/{IDENTIFIER}/fields"
+    rf"|admin/institution-register|admin/institutions/{IDENTIFIER}/(?:history|edit|state)"
+    rf"|admin/(?:institution|work)-merges(?:/preview)?"
     rf"|(?:institution|portal|outcome|correction)-applications(?:/{IDENTIFIER})?"
     rf"|index-applications(?:/{IDENTIFIER}(?:/precheck|/results|/actions)?)?"
     rf"|works/{IDENTIFIER}/correction-template)"
