@@ -52,6 +52,9 @@ class PaperAccessTest {
         assertEquals(200,ccf.statusCode(),ccf.body());
         assertEquals(1,json.readTree(ccf.body()).path("total").asInt());
         assertEquals("A",json.readTree(ccf.body()).at("/items/0/ccfJournal/tier").asText());
+        var mixed=advancedSearch("(NOT Java OR testing) AND NOT Android AND "+marker,"");
+        assertEquals(200,mixed.statusCode(),mixed.body());
+        assertEquals(2,json.readTree(mixed.body()).path("total").asInt());
         assertEquals(400,advancedSearch(marker+" AND (\"missing quote)","").statusCode());
     }
     private String searchFixture(String title,Map<String,String> access) {
