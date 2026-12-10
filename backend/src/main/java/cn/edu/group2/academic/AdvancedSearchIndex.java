@@ -18,11 +18,15 @@ public class AdvancedSearchIndex {
     AdvancedSearchIndex(Db db,ObjectMapper json) {this.db=db;this.json=json;}
     public static String key(String value) {return Normalizer.normalize(Objects.toString(value,""),Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("(?U)\\s+"," ").strip();}
     public void index(String workId,long revision) {
-        var row=db.one("SELECT type,identifier,authority,venue,details_json FROM work_revision WHERE id=? AND revision=?",workId,revision);
+        var row=db.one("SELECT type,identifier,authority,venue,details_json,oa_status,oa_fulltext FROM work_revision WHERE id=? AND revision=?",workId,revision);
         JsonNode details=json.readTree(row.get("detailsJson").toString());var fields=new TreeMap<String,Map<String,String>>();
         add(fields,"venue",row.get("venue"));
         switch(row.get("type").toString()) {
-            case "PAPER" -> add(fields,"publisher",details,"publisher");
+            case "PAPER" -> {
+                add(fields,"publisher",details,"publisher");
+                boolean fulltext="OPEN".equals(row.get("oaStatus"))&&PaperAccessService.hasDirectFullText(details);
+                if(!Boolean.valueOf(fulltext).equals(row.get("oaFulltext"))) db.update("UPDATE work_revision SET oa_fulltext=? WHERE id=? AND revision=?",fulltext,workId,revision);
+            }
             case "PATENT" -> {
                 people(fields,"patentInventor","INVENTOR",workId,revision);
                 add(fields,"patentApplicant",details,"applicants","申请人");

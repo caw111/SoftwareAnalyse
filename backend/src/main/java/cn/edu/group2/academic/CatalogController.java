@@ -9,7 +9,10 @@ import org.springframework.util.MultiValueMap;
 public class CatalogController {
     private final CatalogService catalog;
     private final PaperAccessService papers;
-    CatalogController(CatalogService catalog,PaperAccessService papers) {this.catalog=catalog;this.papers=papers;}
+    private final FederatedPaperSearch external;
+    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external) {this.catalog=catalog;this.papers=papers;this.external=external;}
+    @GetMapping("/papers/search-expansions") Object searchExpansions(@RequestParam String q) {return SearchExpansion.suggest(FederatedPaperSearch.validate(q));}
+    @PostMapping("/papers/external-search") Object externalSearch(@RequestBody FederatedPaperSearch.Query query) {return external.search(query);}
     @GetMapping("/papers/resolve") Object resolve(@RequestParam String doi,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Long revision) {
         return papers.resolve(doi,catalog.query("","","","","",null,null,dataset,"relevance",0,20,revision));
     }
