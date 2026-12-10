@@ -89,6 +89,7 @@ class AdvancedSearchIntegrationTest {
         parameters.put("q",List.of("变异测试"));
         var suggestions=search(parameters);
         assertEquals("mutation testing",suggestions.at("/searchGlossaryVariants/0").asText());
+        assertEquals(1,suggestions.path("searchGlossaryVariants").size());
         assertFalse(suggestions.path("searchAgentEnabled").asBoolean());
         parameters.put("q",List.of(scope+" 变异测试"));
         assertFalse(search(parameters).has("searchGlossaryVariants"));
