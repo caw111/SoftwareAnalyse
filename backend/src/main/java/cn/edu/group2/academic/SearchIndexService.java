@@ -66,7 +66,7 @@ public class SearchIndexService implements ApplicationRunner {
         }))) { /* Each projection batch and completion marker commit together. */ }
     }
     public record Ranking(String sql,List<Object> args) {}
-    public Ranking ranking(long revision,boolean simulated,List<String> terms,boolean allTerms) {
+    public Ranking ranking(long revision,boolean simulated,List<String> terms) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
         String visible="d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?) AND d.simulated=? AND d.searchable AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)";
         var scope=List.<Object>of(revision,revision,simulated,revision);
@@ -92,10 +92,11 @@ public class SearchIndexService implements ApplicationRunner {
                 /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST(? AS DOUBLE PRECISION))))
             FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
             WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN (%s)
+            HAVING COUNT(*)=?
             """.formatted(String.join(" ",cases),marks);
         args.add(population.averageLength());
         args.addAll(terms);
-        if(allTerms) {sql+=" HAVING COUNT(*)=?";args.add(terms.size());}
+        args.add(terms.size());
         return new Ranking(sql,args);
     }
 }
