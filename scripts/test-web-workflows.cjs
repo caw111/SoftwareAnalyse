@@ -60,6 +60,18 @@ async function testWorkflows(browser, origin) {
       button(applicant, '检索').click()
     ]);
     assert.equal(booleanResults.status(), 200);
+    await applicant.getByRole('searchbox', {name:'检索关键词'}).fill('软件架构');
+    await button(applicant, '检索').click();
+    const glossaryLink = applicant.getByRole('link', {name:'扩展检索', exact:true});
+    const [glossaryResults] = await Promise.all([
+      applicant.waitForResponse(response => {
+        const request = new URL(response.url());
+        return request.pathname === '/api/works' && request.searchParams.getAll('variant').includes('software architecture');
+      }),
+      glossaryLink.click()
+    ]);
+    assert.equal(glossaryResults.status(), 200);
+    assert.equal((await glossaryResults.json()).effectiveFilters.booleanQuery, '软件架构 OR "软件工程"');
     const sourceQuery = 'эволюция архитектуры';
     const translatedQuery = '软件架构演化';
     const catalogApi = request => request.pathname === '/api/works';

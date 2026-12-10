@@ -84,6 +84,15 @@ class AdvancedSearchIntegrationTest {
     JsonNode search(Map<String,List<String>> parameters) throws Exception {return ok("GET","/api/works?"+query(parameters),null,null);}
     List<String> resultIds(JsonNode response) {var found=new ArrayList<String>();for(var item:response.get("items")) found.add(item.get("id").asText());return found;}
     List<String> names(JsonNode response) {var reverse=new HashMap<String,String>();ids.forEach((key,id)->reverse.put(id,key));return resultIds(response).stream().map(id->reverse.getOrDefault(id,"UNEXPECTED:"+id)).toList();}
+    @Test void offersLocalExpansionForKnownTermsWithoutAProvider() throws Exception {
+        var parameters=fixedParameters();
+        parameters.put("q",List.of("变异测试"));
+        var suggestions=search(parameters);
+        assertEquals("mutation testing",suggestions.at("/searchGlossaryVariants/0").asText());
+        assertFalse(suggestions.path("searchAgentEnabled").asBoolean());
+        parameters.put("q",List.of(scope+" 变异测试"));
+        assertFalse(search(parameters).has("searchGlossaryVariants"));
+    }
     @Test void multilingualVariantsGoThroughTheCatalogFiltersAndRemainStableAcrossPages() throws Exception {
         var parameters=fixedParameters();
         parameters.put("q",List.of("нейронная сеть"));
