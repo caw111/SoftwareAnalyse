@@ -44,7 +44,7 @@ class PaperAccessTest {
         assertEquals(200,all.statusCode(),all.body());
         assertEquals(2,json.readTree(all.body()).path("total").asInt());
         assertEquals(Set.of(first,second),new HashSet<>(json.readTree(all.body()).path("items").valueStream().map(node->node.path("id").asText()).toList()));
-        var open=advancedSearch(expression,"&openFulltext=true&from=2026&to=2026");
+        var open=advancedSearch(expression,"&openFulltext=true&ccfTier=A&from=2026&to=2026");
         assertEquals(200,open.statusCode(),open.body());
         assertEquals(1,json.readTree(open.body()).path("total").asInt());
         assertEquals(first,json.readTree(open.body()).at("/items/0/id").asText());
