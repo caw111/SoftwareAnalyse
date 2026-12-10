@@ -94,6 +94,7 @@
 .form-field small, .field small { font-weight: 400; line-height: 1.55; }
 .account-page :focus-visible { outline: 2px solid var(--accent, #752d36); outline-offset: 3px; }
 .auth-form > .primary-button { min-height: 44px; margin-top: .25rem; }
+.remember-login { display: flex; align-items: center; gap: .5rem; font-size: .91rem; }
 .form-message, .notice { color: var(--accent, #752d36); overflow-wrap: anywhere; }
 .form-message { margin: .9rem 0 0; }
 .form-message:empty { margin: 0; }

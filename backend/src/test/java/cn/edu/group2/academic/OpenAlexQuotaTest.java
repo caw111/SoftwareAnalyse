@@ -44,7 +44,7 @@ class OpenAlexQuotaTest {
         String name = "quota-" + Db.id().substring(0, 16);
         String id = auth.createUser(name, "FixturePassword2026", name, role);
         String token = Db.id();
-        db.update("INSERT INTO auth_session VALUES (?,?,?)", AuthService.hash(token), id, Db.now()+180_000);
+        db.update("INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES (?,?,?)", AuthService.hash(token), id, Db.now()+180_000);
         return token;
     }
     HttpResponse<String> call(String method, String path, String token, Object body) throws Exception {

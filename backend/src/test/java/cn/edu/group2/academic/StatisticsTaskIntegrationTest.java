@@ -41,7 +41,7 @@ class StatisticsTaskIntegrationTest {
     }
     String token(AuthService.Actor actor) {
         String value=Db.id();
-        db.update("INSERT INTO auth_session VALUES(?,?,?)",AuthService.hash(value),actor.id(),Db.now()+300_000);
+        db.update("INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES(?,?,?)",AuthService.hash(value),actor.id(),Db.now()+300_000);
         return value;
     }
     // Other integration contexts can share a PostgreSQL database. Never leave pending fixture work in their queue.
