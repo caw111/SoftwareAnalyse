@@ -289,7 +289,7 @@ public class CatalogService {
                     WHERE a.identifier_value=? AND a.revision<=?
              )
             """.formatted(title),args);
-        var matches=searchCatalog(lookup,exact,Keywords.from(lookup));
+        var matches=searchCatalog(lookup,exact,Keywords.from(lookup),true);
         if(((Number)matches.get("total")).longValue()==0) return search(q);
         matches.put("filters",q);
         matches.put("exactLookup",true);
@@ -298,11 +298,15 @@ public class CatalogService {
     }
     private Map<String,Object> loadSearch(Query q) {
         var keywords=Keywords.from(q);
-        return searchCatalog(q,filter(q,keywords),keywords);
+        return searchCatalog(q,filter(q,keywords),keywords,true);
     }
-    Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f,Keywords.from(q)));}
-    private Map<String,Object> searchCatalog(Query q,Filter f,Keywords keywords) {
-        var facets=facetCache.get(f,scope->db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+scope.sql()+" GROUP BY w.type ORDER BY w.type",scope.args().toArray()));
+    Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f,Keywords.from(q),false));}
+    private List<Map<String,Object>> facets(Filter f) {
+        return db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
+    }
+    private Map<String,Object> searchCatalog(Query q,Filter f,Keywords keywords,boolean cacheFacets) {
+        // Custom scopes can include live authorizations that change without publishing a catalog revision.
+        var facets=cacheFacets?facetCache.get(f,this::facets):facets(f);
         long total=facets.stream().mapToLong(row->((Number)row.get("count")).longValue()).sum();
         boolean expressionOnly=q.q().isEmpty()&&!q.criteria().booleanQuery().isEmpty();
         var terms=expressionOnly?BooleanSearch.parse(q.criteria().booleanQuery()).positiveTerms():keywords.terms();
