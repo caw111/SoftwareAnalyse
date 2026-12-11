@@ -27,9 +27,14 @@ public class CatalogService {
     private final CatalogReleaseService releases;
     private final boolean postgres;
     private final int statisticsInlineLimit;
-    private final TransactionTemplate statisticsTransaction;
-    private final ExecutorService statisticsWorker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(2),Thread.ofPlatform().daemon().name("catalog-statistics").factory());
+    private final TransactionTemplate catalogReadTransaction;
+    private final ExecutorService catalogWorker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(2),Thread.ofPlatform().daemon().name("catalog-computation").factory());
+    private record SearchRequest(Query query,boolean preferred) {}
+    private final Set<SearchRequest> pendingSearches=ConcurrentHashMap.newKeySet();
+    private final Cache<SearchRequest,Map<String,Object>> backgroundSearches=Caffeine.newBuilder().maximumSize(32)
+        .expireAfterWrite(Duration.ofMinutes(2)).build();
+    private final Cache<SearchRequest,Boolean> failedSearches=Caffeine.newBuilder().maximumSize(32).expireAfterWrite(Duration.ofSeconds(30)).build();
     private final Set<Query> pendingStatistics=ConcurrentHashMap.newKeySet();
     private final Cache<Query,Boolean> failedStatistics=Caffeine.newBuilder().maximumSize(64).expireAfterWrite(Duration.ofSeconds(30)).build();
     private final Cache<Query,Map<String,Object>> overviewCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
@@ -39,15 +44,15 @@ public class CatalogService {
     public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases,
                           PlatformTransactionManager transactions,@Value("${app.statistics.inline-limit:10000}") int statisticsInlineLimit) {
         this.statisticsInlineLimit=statisticsInlineLimit;
-        statisticsTransaction=new TransactionTemplate(transactions);
-        statisticsTransaction.setReadOnly(true);
-        statisticsTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
-        statisticsTransaction.setTimeout(120);
+        catalogReadTransaction=new TransactionTemplate(transactions);
+        catalogReadTransaction.setReadOnly(true);
+        catalogReadTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
+        catalogReadTransaction.setTimeout(120);
         this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
-    @PreDestroy void stopStatistics() {statisticsWorker.shutdownNow();}
+    @PreDestroy void stopStatistics() {catalogWorker.shutdownNow();}
 
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
@@ -224,6 +229,44 @@ public class CatalogService {
         sql.append("))");
     }
     void requireAvailable(Query q) {releases.requireAvailable(q.revision());}
+    Map<String,Object> pendingSearch(Query query,boolean preferred) {
+        var request=new SearchRequest(query,preferred);
+        var result=backgroundSearches.getIfPresent(request);
+        if(result!=null) {
+            requireAvailable(query);
+            return withCurrentConflicts(query,result);
+        }
+        if(pendingSearches.contains(request)) return searchProgress(query,"PROCESSING");
+        if(failedSearches.getIfPresent(request)!=null) return searchProgress(query,"FAILED");
+        return null;
+    }
+    Map<String,Object> deferSearch(Query query,boolean preferred) {
+        var request=new SearchRequest(query,preferred);
+        if(pendingSearches.add(request)) {
+            try {
+                catalogWorker.execute(()->finishSearch(request));
+            } catch(RejectedExecutionException ex) {
+                pendingSearches.remove(request);
+                throw new ApiException(429,"BUSY","宽范围查询任务较多，请稍后重试。");
+            }
+        }
+        return searchProgress(query,"PROCESSING");
+    }
+    private void finishSearch(SearchRequest request) {
+        var query=request.query();
+        try {
+            var result=catalogReadTransaction.execute(status->request.preferred()?searchPreferredExact(query):search(query));
+            backgroundSearches.put(request,result);
+        } catch(RuntimeException ex) {
+            failedSearches.put(request,true);
+            LoggerFactory.getLogger(getClass()).warn("Background catalog search failed at revision {}",query.revision(),ex);
+        } finally {
+            pendingSearches.remove(request);
+        }
+    }
+    private static Map<String,Object> searchProgress(Query query,String state) {
+        return Map.of("revision",query.revision(),"dataset",query.dataset(),"searchStatus",state);
+    }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> search(Query q) {requireAvailable(q);return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -439,7 +482,7 @@ public class CatalogService {
         if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(overview,"FAILED");
         if(pendingStatistics.add(scope)) {
             try {
-                statisticsWorker.execute(()->computeStatistics(scope,overview));
+                catalogWorker.execute(()->computeStatistics(scope,overview));
             } catch(RejectedExecutionException ex) {
                 pendingStatistics.remove(scope);
                 return statisticsProgress(overview,"BUSY");
@@ -450,7 +493,7 @@ public class CatalogService {
     }
     private void computeStatistics(Query scope,Map<String,Object> overview) {
         try {
-            var result=statisticsTransaction.execute(status->{
+            var result=catalogReadTransaction.execute(status->{
                 requireAvailable(scope);
                 return aggregate(scope,filter(scope),overview);
             });

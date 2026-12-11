@@ -547,7 +547,7 @@
   }
 
   async function readCatalog(endpoint, params, signal) {
-    const response = await fetch(endpoint + '?' + params, { signal, headers: { Accept: 'application/json' } });
+    const response = await fetch(endpoint + '?' + params, { signal, headers: { Accept: 'application/json', Prefer: 'respond-async' } });
     if (response.ok) return response.json();
     const problem = await response.json().catch(() => ({}));
     throw Object.assign(new Error(problem.message), { status: response.status, code: problem.code });
@@ -608,7 +608,18 @@
     }
     const endpoint = workId ? '/api/works/' + encodeURIComponent(workId) : view === 'statistics' ? '/api/statistics' : '/api/works';
     try {
-      const data = await readCatalog(endpoint, params, request.signal);
+      let data = await readCatalog(endpoint, params, request.signal);
+      if (data.searchStatus) {
+        target.replaceChildren(el('p', 'loading-state', '检索范围较大，正在计算精确结果…'));
+        params.set('revision', data.revision);
+        const deadline = Date.now() + 360000;
+        while (data.searchStatus === 'PROCESSING' && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          if (request.signal.aborted) return;
+          data = await readCatalog(endpoint, params, request.signal);
+        }
+        if (data.searchStatus) throw new Error('宽范围检索暂未完成，请稍后重试。');
+      }
       if (request.signal.aborted) return;
       if (workId && Boolean(data.simulated) !== (dataset === 'demo')) throw Object.assign(new Error(), { status: 404 });
       if (data.revision != null && String(data.revision) !== state.get('revision')) {
@@ -662,7 +673,7 @@
         410: ['目录版本已过期', '请切换至最新版本，再查看相同条件下的成果。']
       };
       const [title, message] = error.code === 'WORK_REMOVED' ? ['该成果已移除', '可以返回目录查看其他已发布成果。']
-        : messages[error.status] || ['暂时无法读取数据', '请检查网络连接后重试。'];
+        : messages[error.status] || ['暂时无法读取数据', error.message || '请检查网络连接后重试。'];
       const box = notice(title, message, true);
       if (revision == null) for (const node of document.querySelectorAll('[data-revision-label]')) node.textContent = '未获取';
       if (error.status === 410) box.append(routeLink('查看最新目录', { work: null, page: null, revision: null }, 'page-link'));
