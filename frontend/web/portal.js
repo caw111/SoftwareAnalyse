@@ -348,6 +348,19 @@
       section.append(el('h3', '', heading), list);
       statistics.append(section);
     }
+    if (data.statisticsStatus) {
+      const pending = ['PROCESSING', 'BUSY'].includes(data.statisticsStatus);
+      const status = notice(pending ? '正在计算详细统计' : '详细统计暂未完成',
+        pending ? '正在按当前筛选和目录版本计算机构、领域、引用和热点。' : '可以重新读取该版本的详细统计。');
+      status.setAttribute('role', 'status');
+      if (!pending) {
+        const retry = el('button', 'page-link', '重试详细统计');
+        retry.type = 'button';
+        retry.addEventListener('click', render);
+        status.append(retry);
+      }
+      statistics.append(status);
+    }
     if (data.hotspots?.length) {
       const section = el('section', 'stat-section');
       const chart = el('ul','migration-bars');
@@ -533,6 +546,13 @@
     document.querySelector('[data-topic-hint]').hidden = !topic;
   }
 
+  async function readCatalog(endpoint, params, signal) {
+    const response = await fetch(endpoint + '?' + params, { signal, headers: { Accept: 'application/json' } });
+    if (response.ok) return response.json();
+    const problem = await response.json().catch(() => ({}));
+    throw Object.assign(new Error(problem.message), { status: response.status, code: problem.code });
+  }
+
   async function render() {
     activeRequest?.abort();
     const request = new AbortController();
@@ -588,12 +608,7 @@
     }
     const endpoint = workId ? '/api/works/' + encodeURIComponent(workId) : view === 'statistics' ? '/api/statistics' : '/api/works';
     try {
-      const response = await fetch(endpoint + '?' + params, { signal: request.signal, headers: { Accept: 'application/json' } });
-      if (!response.ok) {
-        const problem = await response.json().catch(() => ({}));
-        throw Object.assign(new Error(problem.message), { status: response.status, code: problem.code });
-      }
-      const data = await response.json();
+      const data = await readCatalog(endpoint, params, request.signal);
       if (request.signal.aborted) return;
       if (workId && Boolean(data.simulated) !== (dataset === 'demo')) throw Object.assign(new Error(), { status: 404 });
       if (data.revision != null && String(data.revision) !== state.get('revision')) {
@@ -603,7 +618,32 @@
       showRevision(data.revision);
       referenceOptions();
       if (view === 'catalog') renderCatalog(data, state);
-      else if (view === 'statistics') renderStats(data);
+      else if (view === 'statistics') {
+        renderStats(data);
+        params.set('revision', data.revision);
+        target.removeAttribute('aria-busy');
+        const deadline = Date.now() + 360000;
+        let current = data;
+        while (['PROCESSING', 'BUSY'].includes(current.statisticsStatus)) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          if (request.signal.aborted) return;
+          if (Date.now() >= deadline) {
+            renderStats({ ...current, statisticsStatus: 'DELAYED' });
+            break;
+          }
+          try {
+            const update = await readCatalog(endpoint, params, request.signal);
+            if (request.signal.aborted) return;
+            if (update.statisticsStatus !== current.statisticsStatus) renderStats(update);
+            current = update;
+          } catch (error) {
+            if (request.signal.aborted) return;
+            if (error.status === 410) throw error;
+            renderStats({ ...current, statisticsStatus: 'DELAYED' });
+            break;
+          }
+        }
+      }
       else renderDetail(data);
       if (view === 'catalog') {
         const scope = new URLSearchParams(params);
