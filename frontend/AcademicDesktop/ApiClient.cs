@@ -27,16 +27,18 @@ public sealed class ApiClient : IDisposable
         }
         catch { handler.Dispose(); throw; }
     }
-    public Task<JsonNode> Get(string path, CancellationToken cancellation = default) => Send(HttpMethod.Get, path, null, cancellation);
+    public Task<JsonNode> Get(string path, CancellationToken cancellation = default, bool allowBackground = false) =>
+        Send(HttpMethod.Get, path, null, cancellation, allowBackground);
     public Task<JsonNode> Post(string path, object body) => Send(HttpMethod.Post, path, JsonSerializer.Serialize(body), default);
     public Task<JsonNode> PostJson(string path, string json) => Send(HttpMethod.Post, path, json, default);
-    private async Task<JsonNode> Send(HttpMethod method, string path, string? body, CancellationToken cancellation)
+    private async Task<JsonNode> Send(HttpMethod method, string path, string? body, CancellationToken cancellation, bool allowBackground = false)
     {
         var target = new Uri(http.BaseAddress!, path);
         if (target.Scheme != http.BaseAddress!.Scheme || target.Host != http.BaseAddress.Host || target.Port != http.BaseAddress.Port ||
             !string.IsNullOrEmpty(target.UserInfo))
             throw new InvalidOperationException("API 请求必须保持当前服务器地址，不能将会话或专用证书信任转交其他服务。");
         using var request = new HttpRequestMessage(method, target);
+        if (allowBackground) request.Headers.Add("Prefer", "respond-async");
         if (Token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
         if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
         var timer = Stopwatch.StartNew();

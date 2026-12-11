@@ -211,9 +211,43 @@ public partial class MainWindow : Window
         RequireAccount(); await ShowCertification(ScholarsGrid.SelectedItem as ScholarVm);
     });
     private async void StatsClick(object sender, RoutedEventArgs e) => await Run(LoadStats);
+    private int statisticsRequest;
     private async Task LoadStats()
     {
-        var data = await api.Get("api/statistics?" + StatisticsQuery()); var metrics = data["metrics"]!;
+        int request = ++statisticsRequest;
+        var client = api;
+        string query = StatisticsQuery();
+        var data = await client.Get("api/statistics?" + query);
+        RenderStats(data);
+        if (StatisticsPending(data))
+            _ = PollStatistics(client, request, LatestCatalogQuery(query) + "&revision=" + data.Number("revision"));
+    }
+    private static bool StatisticsPending(JsonNode data) => data.Text("statisticsStatus") is "PROCESSING" or "BUSY";
+    private async Task PollStatistics(ApiClient client, int request, string query)
+    {
+        bool IsCurrent() => request == statisticsRequest && ReferenceEquals(client, api) && Pages.SelectedIndex == 2 && IsLoaded;
+        try
+        {
+            for (int attempt = 0; attempt < 120; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                if (!IsCurrent()) return;
+                var data = await client.Get("api/statistics?" + query);
+                if (!IsCurrent()) return;
+                if (StatisticsPending(data)) continue;
+                RenderStats(data);
+                return;
+            }
+            if (IsCurrent()) StatisticsNotes.Text = "详细统计仍在计算，可以点击统计页的刷新按钮再次读取。";
+        }
+        catch (Exception error)
+        {
+            if (IsCurrent() && !MarkCatalogUnavailable(error, query)) StatisticsNotes.Text = error.Message;
+        }
+    }
+    private void RenderStats(JsonNode data)
+    {
+        var metrics = data["metrics"]!;
         MetricCards.Children.Clear();
         AddMetric("规范成果", metrics.Number("total").ToString("N0"), "按成果 ID 去重");
         AddMetric("论文", metrics.Number("papers").ToString("N0"), "四类成果分别统计");
@@ -224,7 +258,13 @@ public partial class MainWindow : Window
         DrawBars(InstitutionChart, data["institutions"]!.Items().Select(i => ($"{i.Number("rank")}  {i.Text("name")}", i.Number("count"))));
         DrawBars(FieldChart, data["fields"]!.Items().Select(i => (i.Text("name"), i.Number("count"))));
         DrawHotspotStatistics(data);
-        StatsContext.Text = $"版本 {data.Number("revision")} · {(DataScope == "demo" ? "模拟资料" : "真实资料")} · 沿用成果发现中的筛选条件";
+        StatsContext.Text = $"版本 {data.Number("revision")} · {(data.Text("dataset") == "demo" ? "模拟资料" : "真实资料")} · 沿用成果发现中的筛选条件";
+        if (data.Text("statisticsStatus") != "")
+        {
+            StatisticsNotes.Text = StatisticsPending(data) ? "正在计算机构、领域、引用和热点统计。"
+                : "详细统计暂未完成，可以点击统计页的刷新按钮再次读取。";
+            return;
+        }
         StatisticsNotes.Text = data.Text("notes") + "\n引用来源汇总：" + string.Join("；", data["citations"]!.Items().Select(c => $"{c.Text("source")}：{c.Number("count")} 次，覆盖 {c.Number("covered")} 篇"));
     }
     private void AddMetric(string label, string value, string note)

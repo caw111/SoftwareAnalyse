@@ -2,6 +2,13 @@ package cn.edu.group2.academic;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.*;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.github.benmanes.caffeine.cache.*;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.stereotype.Service;
@@ -19,13 +26,34 @@ public class CatalogService {
     private final InstitutionDirectoryService institutionDirectory;
     private final CatalogReleaseService releases;
     private final boolean postgres;
+    private final int statisticsInlineLimit;
+    private final TransactionTemplate catalogReadTransaction;
+    private final ExecutorService catalogWorker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(2),Thread.ofPlatform().daemon().name("catalog-computation").factory());
+    private record SearchRequest(Query query,boolean preferred) {}
+    private final Set<SearchRequest> pendingSearches=ConcurrentHashMap.newKeySet();
+    private final Cache<SearchRequest,Map<String,Object>> backgroundSearches=Caffeine.newBuilder().maximumSize(32)
+        .expireAfterWrite(Duration.ofMinutes(2)).build();
+    private final Cache<SearchRequest,Boolean> failedSearches=Caffeine.newBuilder().maximumSize(32).expireAfterWrite(Duration.ofSeconds(30)).build();
+    private final Set<Query> pendingStatistics=ConcurrentHashMap.newKeySet();
+    private final Cache<Query,Boolean> failedStatistics=Caffeine.newBuilder().maximumSize(64).expireAfterWrite(Duration.ofSeconds(30)).build();
+    private final Cache<Query,Map<String,Object>> overviewCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
     private final Cache<Query,Map<String,Object>> searchCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<Filter,List<Map<String,Object>>> facetCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases) {
+    public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases,
+                          PlatformTransactionManager transactions,@Value("${app.statistics.inline-limit:10000}") int statisticsInlineLimit) {
+        this.statisticsInlineLimit=statisticsInlineLimit;
+        catalogReadTransaction=new TransactionTemplate(transactions);
+        catalogReadTransaction.setReadOnly(true);
+        catalogReadTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
+        catalogReadTransaction.setTimeout(120);
         this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
+    @PreDestroy void stopStatistics() {catalogWorker.shutdownNow();}
+
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
         Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,String dataset,String sort,int page,int size,long revision,boolean excludeRetracted) {this(q,type,scholar,institution,field,from,to,dataset,sort,page,size,revision,excludeRetracted,SearchCriteria.legacy(type,scholar,institution,field));}
@@ -60,8 +88,14 @@ public class CatalogService {
     static String exactKey(String query) {return query.replaceFirst("^(https?://(dx\\.)?doi\\.org/|doi:\\s*)","");}
     Filter filter(Query q) {return filter(q,Keywords.from(q));}
     private Filter filter(Query q,Keywords keywords) {
-        StringBuilder sql=new StringBuilder("w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state<>'DELETED'");
-        List<Object> args=new ArrayList<>(List.of(q.revision(),q.revision(),q.dataset().equals("demo")));
+        boolean current=postgres
+            && Objects.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel(),Isolation.REPEATABLE_READ.value())
+            && q.revision()==releases.resolve(null);
+        StringBuilder sql=new StringBuilder(current?"w.valid_to IS NULL":"w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?)");
+        sql.append(" AND w.simulated=? AND w.lifecycle_state<>'DELETED'");
+        List<Object> args=new ArrayList<>();
+        if(!current) Collections.addAll(args,q.revision(),q.revision());
+        args.add(q.dataset().equals("demo"));
         sql.append(" AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?)");args.add(q.revision());
         if(q.excludeRetracted()) sql.append(" AND w.lifecycle_state<>'RETRACTED'");
         if(!q.q().isBlank()) appendKeywords(sql,args,q,keywords);
@@ -195,6 +229,44 @@ public class CatalogService {
         sql.append("))");
     }
     void requireAvailable(Query q) {releases.requireAvailable(q.revision());}
+    Map<String,Object> pendingSearch(Query query,boolean preferred) {
+        var request=new SearchRequest(query,preferred);
+        var result=backgroundSearches.getIfPresent(request);
+        if(result!=null) {
+            requireAvailable(query);
+            return withCurrentConflicts(query,result);
+        }
+        if(pendingSearches.contains(request)) return searchProgress(query,"PROCESSING");
+        if(failedSearches.getIfPresent(request)!=null) return searchProgress(query,"FAILED");
+        return null;
+    }
+    Map<String,Object> deferSearch(Query query,boolean preferred) {
+        var request=new SearchRequest(query,preferred);
+        if(pendingSearches.add(request)) {
+            try {
+                catalogWorker.execute(()->finishSearch(request));
+            } catch(RejectedExecutionException ex) {
+                pendingSearches.remove(request);
+                throw new ApiException(429,"BUSY","宽范围查询任务较多，请稍后重试。");
+            }
+        }
+        return searchProgress(query,"PROCESSING");
+    }
+    private void finishSearch(SearchRequest request) {
+        var query=request.query();
+        try {
+            var result=catalogReadTransaction.execute(status->request.preferred()?searchPreferredExact(query):search(query));
+            backgroundSearches.put(request,result);
+        } catch(RuntimeException ex) {
+            failedSearches.put(request,true);
+            LoggerFactory.getLogger(getClass()).warn("Background catalog search failed at revision {}",query.revision(),ex);
+        } finally {
+            pendingSearches.remove(request);
+        }
+    }
+    private static Map<String,Object> searchProgress(Query query,String state) {
+        return Map.of("revision",query.revision(),"dataset",query.dataset(),"searchStatus",state);
+    }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> search(Query q) {requireAvailable(q);return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -217,7 +289,7 @@ public class CatalogService {
                     WHERE a.identifier_value=? AND a.revision<=?
              )
             """.formatted(title),args);
-        var matches=searchCatalog(lookup,exact,Keywords.from(lookup));
+        var matches=searchCatalog(lookup,exact,Keywords.from(lookup),true);
         if(((Number)matches.get("total")).longValue()==0) return search(q);
         matches.put("filters",q);
         matches.put("exactLookup",true);
@@ -226,11 +298,15 @@ public class CatalogService {
     }
     private Map<String,Object> loadSearch(Query q) {
         var keywords=Keywords.from(q);
-        return searchCatalog(q,filter(q,keywords),keywords);
+        return searchCatalog(q,filter(q,keywords),keywords,true);
     }
-    Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f,Keywords.from(q)));}
-    private Map<String,Object> searchCatalog(Query q,Filter f,Keywords keywords) {
-        var facets=db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
+    Map<String,Object> search(Query q,Filter f) {requireAvailable(q);return withCurrentConflicts(q,searchCatalog(q,f,Keywords.from(q),false));}
+    private List<Map<String,Object>> facets(Filter f) {
+        return db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
+    }
+    private Map<String,Object> searchCatalog(Query q,Filter f,Keywords keywords,boolean cacheFacets) {
+        // Custom scopes can include live authorizations that change without publishing a catalog revision.
+        var facets=cacheFacets?facetCache.get(f,this::facets):facets(f);
         long total=facets.stream().mapToLong(row->((Number)row.get("count")).longValue()).sum();
         boolean expressionOnly=q.q().isEmpty()&&!q.criteria().booleanQuery().isEmpty();
         var terms=expressionOnly?BooleanSearch.parse(q.criteria().booleanQuery()).positiveTerms():keywords.terms();
@@ -277,7 +353,9 @@ public class CatalogService {
         String select=expanded
             ? "SELECT w.*,COALESCE(w.original_score,GREATEST("+String.join(",",alternativeScores)+")) AS relevance_score FROM (SELECT "+columns+scoreColumns+","+exact+" AS exact_match"+source+") w"
             : "SELECT "+columns+","+score+" AS relevance_score,"+exact+" AS exact_match"+source;
-        var rows=total==0?new ArrayList<Map<String,Object>>():db.rows(select+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
+        var rows=total==0?new ArrayList<Map<String,Object>>():postgres&&!ranked&&q.q().isEmpty()
+            ? unrankedPage(f,columns,order,args)
+            : db.rows(select+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
         for(var row:rows) {
             String abstractText=Objects.toString(row.remove("abstractText"),"");
             row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));
@@ -302,6 +380,16 @@ public class CatalogService {
         result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()&&!ranked?"按最新收录排序":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
         result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));
         return result;
+    }
+    private List<Map<String,Object>> unrankedPage(Filter f,String columns,String order,List<Object> args) {
+        String pageOrder=order.replace("relevance_score DESC,","");
+        return db.rows("""
+            WITH page AS MATERIALIZED (
+                SELECT w.id,w.revision FROM work_revision w WHERE %s ORDER BY %s LIMIT ? OFFSET ?
+            )
+            SELECT %s,0.0 AS relevance_score,0 AS exact_match FROM page
+            JOIN work_revision w ON w.id=page.id AND w.revision=page.revision ORDER BY %s
+            """.formatted(f.sql(),pageOrder,columns,pageOrder),args.toArray());
     }
     private static void explainExpansion(Map<String,Object> row,List<SearchExpansion.Alternative> alternatives) {
         boolean original=row.remove("originalScore")!=null||((Number)row.get("exactMatch")).intValue()!=0;
@@ -387,7 +475,46 @@ public class CatalogService {
         var snapshots=db.rows("SELECT result_json FROM statistics_task WHERE snapshot_key=? AND state='SUCCESS' ORDER BY sequence_no DESC LIMIT 1",
             StatisticsTaskService.key(json,scope));
         if(!snapshots.isEmpty()) return json.readValue(snapshots.getFirst().get("resultJson").toString(), new tools.jackson.core.type.TypeReference<Map<String,Object>>() {});
-        return statsCache.get(scope,this::freshStatistics);
+        var ready=statsCache.getIfPresent(scope);
+        if(ready!=null) return ready;
+        var filter=filter(scope);
+        var overview=overviewCache.get(scope,key->statisticsOverview(key,filter));
+        var metrics=(Map<?,?>)overview.get("metrics");
+        if(((Number)metrics.get("total")).longValue()<=statisticsInlineLimit)
+            return statsCache.get(scope,key->aggregate(key,filter,overview));
+
+        if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(overview,"FAILED");
+        if(pendingStatistics.add(scope)) {
+            try {
+                catalogWorker.execute(()->computeStatistics(scope,overview));
+            } catch(RejectedExecutionException ex) {
+                pendingStatistics.remove(scope);
+                return statisticsProgress(overview,"BUSY");
+            }
+        }
+        ready=statsCache.getIfPresent(scope);
+        return ready==null?statisticsProgress(overview,"PROCESSING"):ready;
+    }
+    private void computeStatistics(Query scope,Map<String,Object> overview) {
+        try {
+            var result=catalogReadTransaction.execute(status->{
+                requireAvailable(scope);
+                return aggregate(scope,filter(scope),overview);
+            });
+            statsCache.put(scope,result);
+        } catch(RuntimeException ex) {
+            failedStatistics.put(scope,true);
+            LoggerFactory.getLogger(getClass()).warn("Public statistics failed at revision {}",scope.revision(),ex);
+        } finally {
+            pendingStatistics.remove(scope);
+        }
+    }
+    private static Map<String,Object> statisticsProgress(Map<String,Object> overview,String state) {
+        var result=new LinkedHashMap<>(overview);
+        result.put("statisticsStatus",state);
+        result.put("notes",state.equals("FAILED")?"详细统计暂未完成，请稍后刷新。":"机构、领域、引用和热点正在计算，请稍后刷新。");
+        for(String key:List.of("fields","institutions","citations","hotspots","hotspotTrend","hotspotBuckets")) result.put(key,List.of());
+        return result;
     }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,timeout=60)
     public Map<String,Object> freshStatistics(Query q) {
@@ -395,16 +522,59 @@ public class CatalogService {
         return aggregate(q,filter(q));
     }
     Map<String,Object> aggregate(Query q,Filter f) {
+        return aggregate(q,f,statisticsOverview(q,f));
+    }
+    private Map<String,Object> statisticsOverview(Query q,Filter f) {
+        var groups=db.rows("""
+            SELECT w.type,w.year,COUNT(*) AS count,COUNT(w.citation_count) AS citation_known,
+                COUNT(CASE WHEN w.oa_status='OPEN' THEN 1 END) AS open_papers,
+                COUNT(CASE WHEN w.oa_status='UNKNOWN' THEN 1 END) AS oa_unknown
+            FROM work_revision w WHERE %s GROUP BY w.type,w.year
+            """.formatted(f.sql()),f.args().toArray());
+        var types=new TreeMap<String,Long>();
+        var years=new TreeMap<Integer,Long>(Comparator.nullsLast(Integer::compareTo));
+        long total=0,citations=0,open=0,unknown=0;
+        for(var group:groups) {
+            long count=((Number)group.get("count")).longValue();
+            String type=group.get("type").toString();
+            types.merge(type,count,Long::sum);
+            years.merge((Integer)group.get("year"),count,Long::sum);
+            total+=count;
+            if(type.equals("PAPER")) {
+                citations+=((Number)group.get("citationKnown")).longValue();
+                open+=((Number)group.get("openPapers")).longValue();
+                unknown+=((Number)group.get("oaUnknown")).longValue();
+            }
+        }
+        var annual=new ArrayList<Map<String,Object>>();
+        years.forEach((year,count)->{
+            var item=new LinkedHashMap<String,Object>();
+            item.put("year",year);item.put("count",count);annual.add(item);
+        });
+        var result=new LinkedHashMap<String,Object>();
+        result.put("revision",q.revision());result.put("dataset",q.dataset());
+        result.put("metrics",Map.of("total",total,"papers",types.getOrDefault("PAPER",0L),"citationKnown",citations,
+            "openPapers",open,"oaUnknown",unknown));
+        result.put("types",types.entrySet().stream().map(item->Map.of("type",item.getKey(),"count",item.getValue())).toList());
+        result.put("years",annual);
+        return result;
+    }
+    private Map<String,Object> aggregate(Query q,Filter f,Map<String,Object> overview) {
         var args=f.args().toArray();
-        var metrics=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN w.type='PAPER' THEN 1 ELSE 0 END),0) AS papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.citation_count IS NOT NULL THEN 1 ELSE 0 END),0) AS citation_known,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='OPEN' THEN 1 ELSE 0 END),0) AS open_papers,COALESCE(SUM(CASE WHEN w.type='PAPER' AND w.oa_status='UNKNOWN' THEN 1 ELSE 0 END),0) AS oa_unknown FROM work_revision w WHERE "+f.sql(),args);
-        String canonical=InstitutionSql.canonical("wi.institution_id",q.revision());
-        var institutions=db.rows("SELECT "+canonical+" AS id,"+InstitutionSql.name(canonical,q.revision())+" AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision WHERE "+f.sql()+" GROUP BY 1,2 ORDER BY count DESC,id LIMIT 100",args);
+        long revision=q.revision();
+        var institutions=db.rows("""
+            SELECT ranked.id,%s AS name,ranked.count FROM (
+                SELECT COALESCE(im.canonical_id,wi.institution_id) AS id,COUNT(DISTINCT w.id) AS count
+                FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision
+                LEFT JOIN institution_identity_revision im ON im.institution_id=wi.institution_id
+                    AND im.revision<=%d AND (im.valid_to IS NULL OR im.valid_to>%d)
+                WHERE %s GROUP BY 1 ORDER BY count DESC,id LIMIT 100
+            ) ranked ORDER BY ranked.count DESC,ranked.id
+            """.formatted(InstitutionSql.name("ranked.id",revision),revision,revision,f.sql()),args);
         long previous=-1;int rank=0,position=0;
         for(var item:institutions) {position++;long count=((Number)item.get("count")).longValue();if(count!=previous)rank=position;previous=count;item.put("rank",rank);}
-        var result=new LinkedHashMap<String,Object>();
-        result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("generatedAt",Db.now());result.put("metrics",metrics);
-        result.put("types",db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",args));
-        result.put("years",db.rows("SELECT w.year,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.year ORDER BY w.year NULLS LAST",args));
+        var result=new LinkedHashMap<>(overview);
+        result.put("generatedAt",Db.now());
         result.put("fields",db.rows("SELECT COALESCE(f.field_name,'未分类') AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w LEFT JOIN work_field_revision f ON f.work_id=w.id AND f.revision=w.revision WHERE "+f.sql()+" GROUP BY f.field_name ORDER BY count DESC,name LIMIT 50",args));
         result.put("institutions",institutions);
         result.put("citations",db.rows("SELECT w.citation_source AS source,SUM(w.citation_count) AS count,COUNT(*) AS covered FROM work_revision w WHERE "+f.sql()+" AND w.type='PAPER' AND w.citation_count IS NOT NULL GROUP BY w.citation_source",args));

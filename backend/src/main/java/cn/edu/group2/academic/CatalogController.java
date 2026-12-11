@@ -2,6 +2,8 @@ package cn.edu.group2.academic;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -28,10 +30,23 @@ public class CatalogController {
     Object search(jakarta.servlet.http.HttpServletRequest request,@RequestParam MultiValueMap<String,String> parameters) {
         if(request.getRequestURI().endsWith("statistics")) return catalog.stats(catalog.requestQuery(parameters));
         boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
+        boolean progress="respond-async".equalsIgnoreCase(request.getHeader("Prefer"));
         var filters=new LinkedMultiValueMap<>(parameters);
         filters.remove("preferExact");
         var query=catalog.requestQuery(filters);
-        var result=preferred?catalog.searchPreferredExact(query):catalog.search(query);
+        var result=catalog.pendingSearch(query,preferred);
+        if(result==null) {
+            try {
+                result=preferred?catalog.searchPreferredExact(query):catalog.search(query);
+            } catch(QueryTimeoutException ex) {
+                if(!progress) throw ex;
+                return ResponseEntity.accepted().body(catalog.deferSearch(query,preferred));
+            }
+        }
+        if(result.containsKey("searchStatus")) {
+            if(!progress) throw new ApiException(503,"BUSY","宽范围检索正在处理，请稍后重试。");
+            return ResponseEntity.accepted().body(result);
+        }
         if(searchAgent.enabled()) {
             var enhanced=new LinkedHashMap<>(result);
             enhanced.put("searchAgentEnabled",true);

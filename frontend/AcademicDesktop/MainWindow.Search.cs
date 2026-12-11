@@ -56,7 +56,19 @@ public partial class MainWindow
         string? previousSelection = reset ? null : (WorkList.SelectedItem as WorkVm)?.Id;
         // A failed page/detail request must not replace the last usable result set or its revision.
         string? fixedCriteria = fixedQuery == null ? null : LatestCatalogQuery(fixedQuery) + "&size=" + nextSize;
-        var response = await api.Get("api/works?" + (fixedCriteria == null ? SearchQuery(true, nextPage, nextRelease) : fixedCriteria + "&page=0"));
+        string query = fixedCriteria == null ? SearchQuery(true, nextPage, nextRelease) : fixedCriteria + "&page=0";
+        var response = await api.Get("api/works?" + query, allowBackground: true);
+        if (response.Text("searchStatus") != "")
+        {
+            if (nextRelease == null) query += "&revision=" + response.Number("revision");
+            StatusText.Text = "检索范围较大，正在计算精确结果…";
+            for (int attempt = 0; attempt < 60 && response.Text("searchStatus") == "PROCESSING"; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                response = await api.Get("api/works?" + query, allowBackground: true);
+            }
+            if (response.Text("searchStatus") != "") throw new InvalidOperationException("宽范围检索暂未完成，请稍后重试。");
+        }
         var works = response["items"]!.Items().Select(w => new WorkVm(w)).ToList();
         var selected = works.FirstOrDefault(w => w.Id == previousSelection) ?? works.FirstOrDefault();
         long nextVersion = response.Number("revision");
