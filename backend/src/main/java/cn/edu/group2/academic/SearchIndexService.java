@@ -13,6 +13,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Order(0)
 public class SearchIndexService implements ApplicationRunner {
     public static final String RULE_VERSION="weighted-bm25-v1";
+    private static final int VERIFY_PAGE_SIZE=2048;
+    private static final int REPAIR_BATCH_SIZE=100;
     private final Db db;
     private final TransactionTemplate tx;
     private final AdvancedSearchIndex advanced;
@@ -20,7 +22,10 @@ public class SearchIndexService implements ApplicationRunner {
     private record CorpusScope(long revision,boolean simulated) {}
     private record CorpusSize(double documents,double averageLength) {}
     private final Cache<CorpusScope,CorpusSize> corpusSizes=Caffeine.newBuilder().maximumSize(32).build();
-    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;}
+    public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {
+        this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;
+        tx.setTimeout(30);
+    }
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
     public void index(String workId,long revision) {
         var row=db.one("SELECT * FROM work_revision WHERE id=? AND revision=?",workId,revision);
@@ -48,22 +53,56 @@ public class SearchIndexService implements ApplicationRunner {
         for(String term:SearchTerms.tokens(value)) {tf.merge(term,weight,Double::sum);if(text)textTerms.add(term);}
     }
     @Override public void run(ApplicationArguments arguments) {
-        // Migrated installations get a bounded, restartable index rebuild before readiness.
-        while(Boolean.TRUE.equals(tx.execute(status->{
+        long through=releases.resolve(null);
+        long floor=releases.firstAvailableRevision();
+        long revision=-1;
+        String id="";
+        while(true) {
+            var page=readIndexPage(floor,through,revision,id);
+            var missing=page.stream().filter(row->row.get("textRevision")==null
+                || !AdvancedSearchIndex.RULE_VERSION.equals(row.get("filterRule"))).toList();
+            for(int start=0;start<missing.size();start+=REPAIR_BATCH_SIZE)
+                repairBatch(missing.subList(start,Math.min(start+REPAIR_BATCH_SIZE,missing.size())));
+            if(page.size()<VERIFY_PAGE_SIZE) return;
+            var last=page.getLast();
+            id=(String)last.get("id");
+            revision=((Number)last.get("revision")).longValue();
+        }
+    }
+
+    private List<Map<String,Object>> readIndexPage(long floor,long through,long revision,String id) {
+        // Take the next bounded slice of immutable keys before checking its two index tables.
+        return tx.execute(status->db.rows("""
+            SELECT w.id,w.revision,
+                (SELECT d.revision FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) AS text_revision,
+                (SELECT p.rule_version FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision) AS filter_rule
+            FROM (
+                SELECT id,revision FROM work_revision
+                WHERE revision>=? AND revision<=? AND (revision>? OR id>?)
+                    AND (valid_to IS NULL OR valid_to>?)
+                ORDER BY revision,id LIMIT ?
+            ) w ORDER BY w.revision,w.id
+            """,revision,through,revision,id,floor,VERIFY_PAGE_SIZE));
+    }
+
+    private void repairBatch(List<Map<String,Object>> rows) {
+        tx.executeWithoutResult(status->{
             db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
             long floor=releases.firstAvailableRevision();
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) ORDER BY w.revision,w.id LIMIT 100",floor);
-            for(var row:missing) index(row.get("id").toString(),((Number)row.get("revision")).longValue());
-            return !missing.isEmpty();
-        }))) { /* Each committed batch can be resumed by another replica. */ }
-        // Filter projections have an independent version; existing text documents must not hide a missing projection.
-        while(Boolean.TRUE.equals(tx.execute(status->{
-            db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-            long floor=releases.firstAvailableRevision();
-            var missing=db.rows("SELECT w.id,w.revision FROM work_revision w WHERE (w.valid_to IS NULL OR w.valid_to>?) AND NOT EXISTS(SELECT 1 FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision AND p.rule_version=?) ORDER BY w.revision,w.id LIMIT 100",floor,AdvancedSearchIndex.RULE_VERSION);
-            for(var row:missing) advanced.index(row.get("id").toString(),((Number)row.get("revision")).longValue());
-            return !missing.isEmpty();
-        }))) { /* Each projection batch and completion marker commit together. */ }
+            for(var row:rows) {
+                String id=(String)row.get("id");
+                long revision=((Number)row.get("revision")).longValue();
+                var current=db.rows("""
+                    SELECT (SELECT d.revision FROM search_document d WHERE d.work_id=w.id AND d.revision=w.revision) AS text_revision,
+                        (SELECT p.rule_version FROM work_search_projection p WHERE p.work_id=w.id AND p.revision=w.revision) AS filter_rule
+                    FROM work_revision w WHERE w.id=? AND w.revision=? AND (w.valid_to IS NULL OR w.valid_to>?)
+                    """,id,revision,floor);
+                if(current.isEmpty()) continue;
+                var missing=current.getFirst();
+                if(missing.get("textRevision")==null) index(id,revision);
+                else if(!AdvancedSearchIndex.RULE_VERSION.equals(missing.get("filterRule"))) advanced.index(id,revision);
+            }
+        });
     }
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
