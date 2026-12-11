@@ -50,7 +50,7 @@ public class CatalogService {
         catalogReadTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
         catalogReadTransaction.setTimeout(120);
         statisticsReadTransaction=new TransactionTemplate(transactions,catalogReadTransaction);
-        statisticsReadTransaction.setTimeout(240);
+        statisticsReadTransaction.setTimeout(330);
         this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
@@ -142,11 +142,15 @@ public class CatalogService {
         if(!criteria.fields().isEmpty()) {
             var named=criteria.fields().stream().filter(field->!field.equals(FieldTaxonomyService.UNCLASSIFIED)).toList();
             sql.append(" AND (");boolean unclassified=criteria.fields().contains(FieldTaxonomyService.UNCLASSIFIED);
-            if(unclassified) sql.append("NOT EXISTS(SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision)");
+            String localFields="SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision";
+            String sourceFields="SELECT 1 FROM paper_enrichment p WHERE "+paperEnrichmentJoin(q.revision())+" AND p.field_name IS NOT NULL";
+            if(unclassified) sql.append("NOT EXISTS(").append(localFields).append(") AND NOT EXISTS(").append(sourceFields).append(")");
             if(!named.isEmpty()) {
                 if(unclassified) sql.append(" OR ");
-                sql.append("EXISTS(SELECT 1 FROM work_field_revision f WHERE f.work_id=w.id AND f.revision=w.revision AND (f.field_name IN (").append(marks(named)).append(")");args.addAll(named);
-                if(criteria.includeDescendants()) {sql.append(" OR EXISTS(SELECT 1 FROM field_taxonomy_closure tc WHERE tc.revision=(SELECT MAX(tr.revision) FROM field_taxonomy_release tr WHERE tr.revision<=?) AND tc.descendant=f.field_name AND tc.ancestor IN (").append(marks(named)).append("))");args.add(q.revision());args.addAll(named);}
+                sql.append("EXISTS(").append(localFields).append(" AND ");
+                appendFieldMatch(sql,args,"f.field_name",named,q);
+                sql.append(") OR (NOT EXISTS(").append(localFields).append(") AND EXISTS(").append(sourceFields).append(" AND ");
+                appendFieldMatch(sql,args,"p.field_name",named,q);
                 sql.append("))");
             }
             sql.append(")");
@@ -165,6 +169,20 @@ public class CatalogService {
         appendProjection(sql,args,"venue",criteria.venues());appendProjection(sql,args,"publisher",criteria.publishers());
         for(var entry:criteria.attributes().entrySet()) appendProjection(sql,args,entry.getKey(),entry.getValue());
         return new Filter(sql.toString(),args);
+    }
+    private static String paperEnrichmentJoin(long revision) {
+        return "p.work_id=w.id AND p.work_revision=w.revision AND p.published_revision<="+revision;
+    }
+    private static void appendFieldMatch(StringBuilder sql,List<Object> args,String column,List<String> names,Query q) {
+        sql.append("(").append(column).append(" IN (").append(marks(names)).append(")");
+        args.addAll(names);
+        if(q.criteria().includeDescendants()) {
+            sql.append(" OR EXISTS(SELECT 1 FROM field_taxonomy_closure tc WHERE tc.revision=(SELECT MAX(tr.revision) FROM field_taxonomy_release tr WHERE tr.revision<=?) AND tc.descendant=")
+                .append(column).append(" AND tc.ancestor IN (").append(marks(names)).append("))");
+            args.add(q.revision());
+            args.addAll(names);
+        }
+        sql.append(")");
     }
     private void appendKeywords(StringBuilder sql,List<Object> args,Query q,Keywords keywords) {
         String exact=exactKey(q.q());
@@ -442,7 +460,22 @@ public class CatalogService {
             ) AND s.accepted=TRUE AND s.revision<=? ORDER BY s.fetched_at,s.id
             """,id,v,id,v,v);
         row.put("sources",sources);
-        row.put("fields",db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision));
+        var fields=db.rows("SELECT field_name FROM work_field_revision WHERE work_id=? AND revision=? ORDER BY field_name",id,contentRevision);
+        if("PAPER".equals(row.get("type"))) {
+            var annotation=db.rows("""
+                SELECT field_name,field_source FROM paper_enrichment WHERE work_id=? AND work_revision=? AND published_revision<=?
+                """,id,contentRevision,v);
+            if(!annotation.isEmpty()) {
+                if(fields.isEmpty()&&annotation.getFirst().get("fieldName")!=null) fields=annotation;
+                var themes=db.rows("SELECT theme FROM paper_theme WHERE work_id=? AND work_revision=? ORDER BY theme",id,contentRevision);
+                row.put("paperThemes",themes.stream().map(theme->ResearchTopics.label(theme.get("theme").toString())).toList());
+                row.put("sourceInstitutions",db.rows("""
+                    SELECT institution_key AS id,name,source_url FROM paper_source_institution
+                    WHERE work_id=? AND work_revision=? ORDER BY name,institution_key
+                    """,id,contentRevision));
+            }
+        }
+        row.put("fields",fields);
         var institutions=new LinkedHashMap<String,Map<String,Object>>();
         for(var source:db.rows("SELECT institution_id FROM work_institution_revision WHERE work_id=? AND revision=? ORDER BY institution_id",id,contentRevision)) {
             String raw=source.get("institutionId").toString(),canonical=institutionDirectory.canonical(raw,v);var profile=institutions.computeIfAbsent(canonical,key->{var value=new LinkedHashMap<>(institutionDirectory.profile(key,v));value.put("sourceIds",new ArrayList<String>());return value;});
@@ -520,7 +553,7 @@ public class CatalogService {
                 requireAvailable(scope);
                 var filter=filter(scope);
                 var base=overview==null?overviewCache.get(scope,key->statisticsOverview(key,filter)):overview;
-                return aggregate(scope,filter,base);
+                return aggregate(scope,filter,base,partial->overviewCache.put(scope,partial));
             });
             statsCache.put(scope,result);
         } catch(RuntimeException ex) {
@@ -536,8 +569,8 @@ public class CatalogService {
         result.put("dataset",scope.dataset());
         result.put("statisticsStatus",state);
         result.put("notes",state.equals("FAILED")?"统计暂未完成，请稍后刷新。":
-            overview==null?"正在计算目录统计概览。":"正在计算机构、领域、引用和热点。");
-        for(String key:List.of("fields","institutions","citations","hotspots","hotspotTrend","hotspotBuckets")) result.put(key,List.of());
+            overview==null?"正在计算目录统计概览。":overview.containsKey("coverage")?"正在计算热点。":"正在计算机构、领域、引用和热点。");
+        for(String key:List.of("fields","institutions","citations","hotspots","hotspotTrend","hotspotBuckets")) result.putIfAbsent(key,List.of());
         return result;
     }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,timeout=60)
@@ -584,6 +617,10 @@ public class CatalogService {
         return result;
     }
     private Map<String,Object> aggregate(Query q,Filter f,Map<String,Object> overview) {
+        return aggregate(q,f,overview,partial->{});
+    }
+    private Map<String,Object> aggregate(Query q,Filter f,Map<String,Object> overview,
+                                         java.util.function.Consumer<Map<String,Object>> progress) {
         var args=f.args().toArray();
         long revision=q.revision();
         var institutions=db.rows("""
@@ -592,19 +629,61 @@ public class CatalogService {
                 FROM work_revision w JOIN work_institution_revision wi ON wi.work_id=w.id AND wi.revision=w.revision
                 LEFT JOIN institution_identity_revision im ON im.institution_id=wi.institution_id
                     AND im.revision<=%d AND (im.valid_to IS NULL OR im.valid_to>%d)
-                WHERE %s GROUP BY 1 ORDER BY count DESC,id LIMIT 100
+                WHERE %s GROUP BY 1
             ) ranked ORDER BY ranked.count DESC,ranked.id
             """.formatted(InstitutionSql.name("ranked.id",revision),revision,revision,f.sql()),args);
+        var rankedInstitutions=new HashMap<String,Map<String,Object>>();
+        institutions.forEach(item->rankedInstitutions.put(item.get("id").toString(),item));
+        if(!q.dataset().equals("demo")) {
+            for(var institution:db.rows("""
+                SELECT COALESCE(ir.id,i.institution_key) AS id,MIN(COALESCE(ir.name,i.name)) AS name,
+                       MIN(i.source_url) AS source_url,COUNT(DISTINCT w.id) AS count
+                FROM work_revision w JOIN paper_enrichment p ON %s
+                JOIN paper_source_institution i ON i.work_id=p.work_id AND i.work_revision=p.work_revision
+                LEFT JOIN institution_revision ir ON i.institution_key='ror:'||ir.ror_id AND ir.ror_id<>''
+                    AND ir.state='ACTIVE' AND ir.revision<=%d AND (ir.valid_to IS NULL OR ir.valid_to>%d)
+                WHERE %s AND NOT EXISTS (SELECT 1 FROM work_institution_revision wi WHERE wi.work_id=w.id AND wi.revision=w.revision)
+                GROUP BY 1
+                """.formatted(paperEnrichmentJoin(revision),revision,revision,f.sql()),args)) {
+                var prior=rankedInstitutions.putIfAbsent(institution.get("id").toString(),institution);
+                if(prior!=null) prior.put("count",((Number)prior.get("count")).longValue()+((Number)institution.get("count")).longValue());
+            }
+        }
+        institutions=rankedInstitutions.values().stream().sorted(
+            Comparator.<Map<String,Object>>comparingLong(item->((Number)item.get("count")).longValue()).reversed()
+                .thenComparing(item->item.get("id").toString())).limit(100).toList();
         long previous=-1;int rank=0,position=0;
         for(var item:institutions) {position++;long count=((Number)item.get("count")).longValue();if(count!=previous)rank=position;previous=count;item.put("rank",rank);}
         var result=new LinkedHashMap<>(overview);
         result.put("generatedAt",Db.now());
-        result.put("fields",db.rows("SELECT COALESCE(f.field_name,'未分类') AS name,COUNT(DISTINCT w.id) AS count FROM work_revision w LEFT JOIN work_field_revision f ON f.work_id=w.id AND f.revision=w.revision WHERE "+f.sql()+" GROUP BY f.field_name ORDER BY count DESC,name LIMIT 50",args));
+        result.put("fields",db.rows("""
+            SELECT COALESCE(f.field_name,p.field_name,'未分类') AS name,COUNT(*) AS count
+            FROM work_revision w LEFT JOIN work_field_revision f ON f.work_id=w.id AND f.revision=w.revision
+            LEFT JOIN paper_enrichment p ON %s
+            WHERE %s GROUP BY 1 ORDER BY count DESC,name LIMIT 50
+            """.formatted(paperEnrichmentJoin(revision),f.sql()),args));
         result.put("institutions",institutions);
         result.put("citations",db.rows("SELECT w.citation_source AS source,SUM(w.citation_count) AS count,COUNT(*) AS covered FROM work_revision w WHERE "+f.sql()+" AND w.type='PAPER' AND w.citation_count IS NOT NULL GROUP BY w.citation_source",args));
-        CatalogHotspots.collect(db,f,result);
-        var quality=db.one("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_field_revision wf WHERE wf.work_id=w.id AND wf.revision=w.revision) THEN 1 ELSE 0 END),0) AS unclassified,COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM work_institution_revision wi WHERE wi.work_id=w.id AND wi.revision=w.revision) THEN 1 ELSE 0 END),0) AS institution_unmatched,COALESCE(SUM(CASE WHEN w.abstract_text<>'' THEN 1 ELSE 0 END),0) AS abstract_available FROM work_revision w WHERE "+f.sql(),args);
+        var quality=db.one("""
+            SELECT COUNT(*) AS total, COUNT(p.work_id) AS papers_enriched,
+                COUNT(CASE WHEN p.field_name IS NULL AND NOT EXISTS(
+                    SELECT 1 FROM work_field_revision wf WHERE wf.work_id=w.id AND wf.revision=w.revision) THEN 1 END) AS unclassified,
+                COUNT(CASE WHEN NOT EXISTS(SELECT 1 FROM work_institution_revision wi WHERE wi.work_id=w.id AND wi.revision=w.revision)
+                    AND NOT EXISTS(SELECT 1 FROM paper_source_institution pi WHERE pi.work_id=p.work_id AND pi.work_revision=p.work_revision)
+                    THEN 1 END) AS institution_unmatched,
+                COUNT(CASE WHEN w.abstract_text<>'' THEN 1 END) AS abstract_available
+            FROM work_revision w LEFT JOIN paper_enrichment p ON %s WHERE %s
+            """.formatted(paperEnrichmentJoin(revision),f.sql()),args);
+        result.put("paperThemes",db.rows("""
+            SELECT COALESCE(t.theme,'unknown') AS theme,COUNT(*) AS count
+            FROM work_revision w JOIN paper_enrichment p ON %s
+            LEFT JOIN paper_theme t ON t.work_id=p.work_id AND t.work_revision=p.work_revision
+            WHERE %s GROUP BY 1 ORDER BY count DESC,theme
+            """.formatted(paperEnrichmentJoin(revision),f.sql()),args).stream().map(item->Map.of(
+                "theme",item.get("theme"),"name",ResearchTopics.label(item.get("theme").toString()),"count",item.get("count"))).toList());
         result.put("coverage",quality);
+        progress.accept(new LinkedHashMap<>(result));
+        CatalogHotspots.collect(db,f,result);
         result.put("notes","机构整计数、多领域分别按规范成果去重，分组之和不等于全库总量；引用按来源分组且未知不当作零；热点为标题/摘要词项的文档频次，同篇重复词只计一次，不是已确认学科或预测。年份为各类业务时间，未知单列。");
         return result;
     }
@@ -622,7 +701,7 @@ public class CatalogService {
         long version=releases.resolve(revision);
         var institutions=new ArrayList<Object>();
         for(var row:db.rows("SELECT i.id FROM institution i LEFT JOIN institution_state s ON s.institution_id=i.id WHERE COALESCE(s.created_revision,0)<=? ORDER BY i.id",version)) {String id=row.get("id").toString();if(id.equals(institutionDirectory.canonical(id,version))) institutions.add(institutionDirectory.profile(id,version));}
-        var fields=db.rows("SELECT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) UNION SELECT sf.field_name AS name FROM scholar_field_revision sf WHERE sf.revision=(SELECT MAX(fs.revision) FROM scholar_field_set fs WHERE fs.scholar_id=sf.scholar_id AND fs.revision<=?) ORDER BY name",version,version,version,version);
+        var fields=db.rows("SELECT f.field_name AS name FROM work_field_revision f JOIN work_revision w ON w.id=f.work_id AND w.revision=f.revision WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?) UNION SELECT sf.field_name AS name FROM scholar_field_revision sf WHERE sf.revision=(SELECT MAX(fs.revision) FROM scholar_field_set fs WHERE fs.scholar_id=sf.scholar_id AND fs.revision<=?) UNION SELECT name FROM paper_enrichment_field WHERE first_published_revision<=? ORDER BY name",version,version,version,version,version);
         return Map.of("institutions",institutions,"fields",fields,"revision",version);
     }
 }

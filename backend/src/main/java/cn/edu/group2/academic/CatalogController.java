@@ -15,8 +15,9 @@ public class CatalogController {
     private final PaperAccessService papers;
     private final SearchAgent searchAgent;
     private final FederatedPaperSearch external;
-    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external,SearchAgent searchAgent) {
-        this.catalog=catalog;this.papers=papers;this.external=external;this.searchAgent=searchAgent;
+    private final PaperEnrichmentService enrichment;
+    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external,SearchAgent searchAgent,PaperEnrichmentService enrichment) {
+        this.catalog=catalog;this.papers=papers;this.external=external;this.searchAgent=searchAgent;this.enrichment=enrichment;
     }
     record ExpansionRequest(String q) {}
     @PostMapping("/works/expansions")
@@ -74,5 +75,6 @@ public class CatalogController {
         @RequestParam(defaultValue="") String institution,@RequestParam(defaultValue="") String field,@RequestParam(defaultValue="profile") String fieldScope,@RequestParam(defaultValue="true") boolean includeDescendants,@RequestParam(required=false) Long revision) {
         return catalog.scholars(q,dataset,institution,field,fieldScope,includeDescendants,page,size,revision);
     }
+    @GetMapping("/papers/enrichment") Object paperEnrichment() {return enrichment.progress();}
     @GetMapping("/reference") Object reference(@RequestParam(required=false) Long revision) {return catalog.referenceData(revision);}
 }

@@ -174,6 +174,10 @@ public partial class MainWindow : Window
         AddContributorLinks(DetailPanel, work, this);
         if (work["institutions"] is JsonArray institutions) AddDetail("成果单位", string.Join("、", institutions.Items().Select(i => i.Text("name"))));
         AddDetail("领域", string.Join("、", work["fields"]!.Items().Select(f => f.Text("fieldName"))));
+        if (work["sourceInstitutions"] is JsonArray sourceInstitutions && sourceInstitutions.Count > 0)
+            AddDetail("来源匹配机构", string.Join("、", sourceInstitutions.Items().Select(i => i.Text("name"))));
+        if (work["paperThemes"] is JsonArray themes && themes.Count > 0)
+            AddDetail("研究主题", string.Join("、", themes.Items().Select(t => t.ToString())));
         AddDetail("摘要 / 说明", work.Text("abstractText", "未提供"));
         if (work["details"] is JsonObject details)
             foreach (var item in details.Where(item => item.Key != "paperAccess" && (work.Text("type") != "PAPER" || !IsPaperBibliographicField(item.Key)))) AddDetail(Labels.Field(item.Key), item.Value?.ToString() ?? "未知");
@@ -247,6 +251,7 @@ public partial class MainWindow : Window
     private void RenderStats(JsonNode data)
     {
         MetricCards.Children.Clear();
+        PaperThemeSection.Visibility = Visibility.Collapsed;
         StatsContext.Text = $"版本 {data.Number("revision")} · {(data.Text("dataset") == "demo" ? "模拟资料" : "真实资料")} · 沿用成果发现中的筛选条件";
         if (data["metrics"] is not JsonNode metrics)
         {
@@ -263,6 +268,13 @@ public partial class MainWindow : Window
         DrawBars(YearChart, data["years"]!.Items().Select(i => (i.Text("year", "年份未知"), i.Number("count"))));
         DrawBars(InstitutionChart, data["institutions"]!.Items().Select(i => ($"{i.Number("rank")}  {i.Text("name")}", i.Number("count"))));
         DrawBars(FieldChart, data["fields"]!.Items().Select(i => (i.Text("name"), i.Number("count"))));
+        if (data["paperThemes"] is JsonArray themeRows && data.Text("dataset") == "real" && metrics.Number("papers") > 0
+            && data["coverage"] is JsonNode coverage)
+        {
+            PaperThemeSection.Visibility = Visibility.Visible;
+            PaperThemeSummary.Text = $"已处理 {coverage.Number("papersEnriched"):N0} / {metrics.Number("papers"):N0} 篇论文。同一篇可计入多个主题。";
+            DrawBars(PaperThemeChart, themeRows.Items().Select(i => (i.Text("name"), i.Number("count"))));
+        }
         DrawHotspotStatistics(data);
         if (data.Text("statisticsStatus") != "")
         {
