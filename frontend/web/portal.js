@@ -317,16 +317,16 @@
 
   function renderStats(data) {
     const grid = el('div', 'stat-grid');
-    for (const [label, value] of [
+    for (const [label, value] of data.metrics ? [
       ['成果总数', data.metrics.total], ['论文', data.metrics.papers],
       ['已知引用数的论文', data.metrics.citationKnown], ['开放获取论文', data.metrics.openPapers]
-    ]) {
+    ] : []) {
       const card = el('div', 'stat-card');
       card.append(el('span', '', label), el('strong', '', format.format(value)));
       grid.append(card);
     }
     statistics.replaceChildren(grid);
-    if (data.metrics.total === 0) {
+    if (data.metrics?.total === 0) {
       statistics.append(notice('暂无可统计的成果', '当前目录版本和筛选条件下没有已发布成果。'));
       return;
     }
@@ -350,11 +350,11 @@
     }
     if (data.statisticsStatus) {
       const pending = ['PROCESSING', 'BUSY'].includes(data.statisticsStatus);
-      const status = notice(pending ? '正在计算详细统计' : '详细统计暂未完成',
-        pending ? '正在按当前筛选和目录版本计算机构、领域、引用和热点。' : '可以重新读取该版本的详细统计。');
+      const status = notice(pending ? (data.metrics ? '正在计算详细统计' : '正在计算统计概览') : '统计暂未完成',
+        pending ? data.notes || '正在按当前筛选和目录版本计算统计。' : '可以重新读取该版本的统计。');
       status.setAttribute('role', 'status');
       if (!pending) {
-        const retry = el('button', 'page-link', '重试详细统计');
+        const retry = el('button', 'page-link', '重试统计');
         retry.type = 'button';
         retry.addEventListener('click', render);
         status.append(retry);
@@ -645,7 +645,7 @@
           try {
             const update = await readCatalog(endpoint, params, request.signal);
             if (request.signal.aborted) return;
-            if (update.statisticsStatus !== current.statisticsStatus) renderStats(update);
+            if (update.statisticsStatus !== current.statisticsStatus || Boolean(update.metrics) !== Boolean(current.metrics)) renderStats(update);
             current = update;
           } catch (error) {
             if (request.signal.aborted) return;
