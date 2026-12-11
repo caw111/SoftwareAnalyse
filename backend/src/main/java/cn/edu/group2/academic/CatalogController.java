@@ -28,9 +28,9 @@ public class CatalogController {
     }
     @GetMapping({"/works","/statistics"})
     Object search(jakarta.servlet.http.HttpServletRequest request,@RequestParam MultiValueMap<String,String> parameters) {
-        if(request.getRequestURI().endsWith("statistics")) return catalog.stats(catalog.requestQuery(parameters));
-        boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
         boolean progress="respond-async".equalsIgnoreCase(request.getHeader("Prefer"));
+        if(request.getRequestURI().endsWith("statistics")) return statistics(catalog.requestQuery(parameters),progress);
+        boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
         var filters=new LinkedMultiValueMap<>(parameters);
         filters.remove("preferExact");
         var query=catalog.requestQuery(filters);
@@ -58,6 +58,16 @@ public class CatalogController {
         var enhanced=new LinkedHashMap<>(result);
         enhanced.put("searchGlossaryVariants",variants);
         return enhanced;
+    }
+    private Object statistics(CatalogService.Query query,boolean progress) {
+        if(!progress) return catalog.stats(query);
+        var pending=catalog.pendingPublicStatistics(query);
+        if(pending!=null) return pending.containsKey("metrics")?pending:ResponseEntity.accepted().body(pending);
+        try {
+            return catalog.stats(query);
+        } catch(QueryTimeoutException ex) {
+            return ResponseEntity.accepted().body(catalog.deferStatistics(query));
+        }
     }
     @GetMapping("/works/{id}") Object detail(@PathVariable String id,@RequestParam(required=false) Long revision) {return catalog.detail(id,revision);}
     @GetMapping("/scholars") Object scholars(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Integer page,@RequestParam(defaultValue="20") int size,

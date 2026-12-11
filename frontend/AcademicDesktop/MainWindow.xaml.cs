@@ -217,7 +217,7 @@ public partial class MainWindow : Window
         int request = ++statisticsRequest;
         var client = api;
         string query = StatisticsQuery();
-        var data = await client.Get("api/statistics?" + query);
+        var data = await client.Get("api/statistics?" + query, allowBackground: true);
         RenderStats(data);
         if (StatisticsPending(data))
             _ = PollStatistics(client, request, LatestCatalogQuery(query) + "&revision=" + data.Number("revision"));
@@ -232,11 +232,10 @@ public partial class MainWindow : Window
             {
                 await Task.Delay(TimeSpan.FromSeconds(3));
                 if (!IsCurrent()) return;
-                var data = await client.Get("api/statistics?" + query);
+                var data = await client.Get("api/statistics?" + query, allowBackground: true);
                 if (!IsCurrent()) return;
-                if (StatisticsPending(data)) continue;
                 RenderStats(data);
-                return;
+                if (!StatisticsPending(data)) return;
             }
             if (IsCurrent()) StatisticsNotes.Text = "详细统计仍在计算，可以点击统计页的刷新按钮再次读取。";
         }
@@ -247,8 +246,15 @@ public partial class MainWindow : Window
     }
     private void RenderStats(JsonNode data)
     {
-        var metrics = data["metrics"]!;
         MetricCards.Children.Clear();
+        StatsContext.Text = $"版本 {data.Number("revision")} · {(data.Text("dataset") == "demo" ? "模拟资料" : "真实资料")} · 沿用成果发现中的筛选条件";
+        if (data["metrics"] is not JsonNode metrics)
+        {
+            foreach (var panel in new[] { TypeChart, YearChart, InstitutionChart, FieldChart }) panel.Children.Clear();
+            DrawHotspotStatistics(data);
+            StatisticsNotes.Text = data.Text("notes");
+            return;
+        }
         AddMetric("规范成果", metrics.Number("total").ToString("N0"), "按成果 ID 去重");
         AddMetric("论文", metrics.Number("papers").ToString("N0"), "四类成果分别统计");
         AddMetric("引用覆盖", metrics.Number("papers") == 0 ? "不适用" : $"{metrics.Number("citationKnown"):N0} / {metrics.Number("papers"):N0}", "未知引用不计为零");
@@ -258,7 +264,6 @@ public partial class MainWindow : Window
         DrawBars(InstitutionChart, data["institutions"]!.Items().Select(i => ($"{i.Number("rank")}  {i.Text("name")}", i.Number("count"))));
         DrawBars(FieldChart, data["fields"]!.Items().Select(i => (i.Text("name"), i.Number("count"))));
         DrawHotspotStatistics(data);
-        StatsContext.Text = $"版本 {data.Number("revision")} · {(data.Text("dataset") == "demo" ? "模拟资料" : "真实资料")} · 沿用成果发现中的筛选条件";
         if (data.Text("statisticsStatus") != "")
         {
             StatisticsNotes.Text = StatisticsPending(data) ? "正在计算机构、领域、引用和热点统计。"

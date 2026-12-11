@@ -28,6 +28,7 @@ public class CatalogService {
     private final boolean postgres;
     private final int statisticsInlineLimit;
     private final TransactionTemplate catalogReadTransaction;
+    private final TransactionTemplate statisticsReadTransaction;
     private final ExecutorService catalogWorker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(2),Thread.ofPlatform().daemon().name("catalog-computation").factory());
     private record SearchRequest(Query query,boolean preferred) {}
@@ -48,6 +49,8 @@ public class CatalogService {
         catalogReadTransaction.setReadOnly(true);
         catalogReadTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
         catalogReadTransaction.setTimeout(120);
+        statisticsReadTransaction=new TransactionTemplate(transactions,catalogReadTransaction);
+        statisticsReadTransaction.setTimeout(240);
         this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
@@ -483,23 +486,41 @@ public class CatalogService {
         if(((Number)metrics.get("total")).longValue()<=statisticsInlineLimit)
             return statsCache.get(scope,key->aggregate(key,filter,overview));
 
-        if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(overview,"FAILED");
+        return scheduleStatistics(scope,overview);
+    }
+    Map<String,Object> pendingPublicStatistics(Query query) {
+        var scope=StatisticsTaskService.normalized(query,query.revision());
+        var ready=statsCache.getIfPresent(scope);
+        if(ready!=null) return ready;
+        var overview=overviewCache.getIfPresent(scope);
+        if(pendingStatistics.contains(scope)) return statisticsProgress(scope,overview,"PROCESSING");
+        if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(scope,overview,"FAILED");
+        return null;
+    }
+    Map<String,Object> deferStatistics(Query query) {
+        var scope=StatisticsTaskService.normalized(query,query.revision());
+        return scheduleStatistics(scope,overviewCache.getIfPresent(scope));
+    }
+    private Map<String,Object> scheduleStatistics(Query scope,Map<String,Object> overview) {
+        if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(scope,overview,"FAILED");
         if(pendingStatistics.add(scope)) {
             try {
                 catalogWorker.execute(()->computeStatistics(scope,overview));
             } catch(RejectedExecutionException ex) {
                 pendingStatistics.remove(scope);
-                return statisticsProgress(overview,"BUSY");
+                return statisticsProgress(scope,overview,"BUSY");
             }
         }
-        ready=statsCache.getIfPresent(scope);
-        return ready==null?statisticsProgress(overview,"PROCESSING"):ready;
+        var ready=statsCache.getIfPresent(scope);
+        return ready==null?statisticsProgress(scope,overview,"PROCESSING"):ready;
     }
     private void computeStatistics(Query scope,Map<String,Object> overview) {
         try {
-            var result=catalogReadTransaction.execute(status->{
+            var result=statisticsReadTransaction.execute(status->{
                 requireAvailable(scope);
-                return aggregate(scope,filter(scope),overview);
+                var filter=filter(scope);
+                var base=overview==null?overviewCache.get(scope,key->statisticsOverview(key,filter)):overview;
+                return aggregate(scope,filter,base);
             });
             statsCache.put(scope,result);
         } catch(RuntimeException ex) {
@@ -509,10 +530,13 @@ public class CatalogService {
             pendingStatistics.remove(scope);
         }
     }
-    private static Map<String,Object> statisticsProgress(Map<String,Object> overview,String state) {
-        var result=new LinkedHashMap<>(overview);
+    private static Map<String,Object> statisticsProgress(Query scope,Map<String,Object> overview,String state) {
+        var result=overview==null?new LinkedHashMap<String,Object>():new LinkedHashMap<>(overview);
+        result.put("revision",scope.revision());
+        result.put("dataset",scope.dataset());
         result.put("statisticsStatus",state);
-        result.put("notes",state.equals("FAILED")?"详细统计暂未完成，请稍后刷新。":"机构、领域、引用和热点正在计算，请稍后刷新。");
+        result.put("notes",state.equals("FAILED")?"统计暂未完成，请稍后刷新。":
+            overview==null?"正在计算目录统计概览。":"正在计算机构、领域、引用和热点。");
         for(String key:List.of("fields","institutions","citations","hotspots","hotspotTrend","hotspotBuckets")) result.put(key,List.of());
         return result;
     }
