@@ -315,6 +315,16 @@
     }
   }
 
+  function addStatBar(list, label, count, max) {
+    const row = el('li');
+    const meter = el('meter');
+    meter.max = Math.max(1,max);
+    meter.value = count;
+    meter.setAttribute('aria-label',label);
+    row.append(el('span','',label),meter,el('strong','',format.format(count)));
+    list.append(row);
+  }
+
   function renderStats(data) {
     const grid = el('div', 'stat-grid');
     for (const [label, value] of data.metrics ? [
@@ -342,10 +352,23 @@
       const list = el('ul', 'stat-list');
       for (const row of rows) {
         const item = el('li');
-        item.append(el('span', '', name(row)), el('strong', '', format.format(row.count)));
+        item.append(row.sourceUrl ? externalLink(name(row), row.sourceUrl) : el('span', '', name(row)),
+          el('strong', '', format.format(row.count)));
         list.append(item);
       }
       section.append(el('h3', '', heading), list);
+      statistics.append(section);
+    }
+    if (data.paperThemes && data.metrics.papers > 0 && data.dataset === 'real') {
+      const section = el('section', 'stat-section');
+      const chart = el('ul','migration-bars');
+      const processed = data.coverage.papersEnriched;
+      const max = Math.max(1, ...data.paperThemes.map(row => row.count));
+      chart.setAttribute('aria-label', '各研究主题的论文数量');
+      for (const row of data.paperThemes) addStatBar(chart, row.name, row.count, max);
+      section.append(el('h3','','论文主题分布'),
+        el('p','','已处理 ' + format.format(processed) + ' / ' + format.format(data.metrics.papers) + ' 篇论文。同一篇可计入多个主题。'),
+        chart);
       statistics.append(section);
     }
     if (data.statisticsStatus) {
@@ -367,24 +390,15 @@
       const topic = el('select');
       topic.setAttribute('aria-label','选择趋势词项');
       const trend = el('ul','migration-bars');
-      function addBar(list, label, count, max) {
-        const row = el('li');
-        const meter = el('meter');
-        meter.max = Math.max(1,max);
-        meter.value = count;
-        meter.setAttribute('aria-label',label);
-        row.append(el('span','',label),meter,el('strong','',format.format(count)));
-        list.append(row);
-      }
       for (const row of data.hotspots) {
         topic.add(new Option(row.term,row.term));
-        addBar(chart,row.term,row.count,data.hotspots[0].count);
+        addStatBar(chart,row.term,row.count,data.hotspots[0].count);
       }
       function updateTrend() {
         trend.replaceChildren();
         const points = new Map(data.hotspotTrend.filter(row => row.term === topic.value).map(row => [row.year,row.count]));
         for (const bucket of data.hotspotBuckets)
-          addBar(trend,(bucket.year ?? '未知年份') + '（' + format.format(bucket.denominator) + ' 项）',points.get(bucket.year) || 0,bucket.denominator);
+          addStatBar(trend,(bucket.year ?? '未知年份') + '（' + format.format(bucket.denominator) + ' 项）',points.get(bucket.year) || 0,bucket.denominator);
       }
       topic.addEventListener('change',updateTrend);
       updateTrend();
@@ -449,8 +463,18 @@
         if (access[key]) fact(label, externalLink(label, access[key]));
       }
     }
-    fact('研究领域', work.fields?.map(field => field.fieldName));
+    fact('研究领域', work.fields?.map(field => field.fieldName + (field.fieldSource === 'OPENALEX' ? '（OpenAlex）' :
+      field.fieldSource === 'TEXT_RULE' ? '（题录规则推断）' : '')));
     fact('参与机构', work.institutions?.map(item => item.name));
+    if (work.sourceInstitutions?.length) {
+      const sources = document.createDocumentFragment();
+      work.sourceInstitutions.forEach((item, index) => {
+        if (index) sources.append('、');
+        sources.append(externalLink(item.name, item.sourceUrl));
+      });
+      fact('来源匹配机构', sources);
+    }
+    fact('研究主题', work.paperThemes);
     if (work.lifecycleState === 'RETRACTED') fact('成果状态', '已撤回');
     detail.append(facts);
     function section(heading, body) {
@@ -645,7 +669,8 @@
           try {
             const update = await readCatalog(endpoint, params, request.signal);
             if (request.signal.aborted) return;
-            if (update.statisticsStatus !== current.statisticsStatus || Boolean(update.metrics) !== Boolean(current.metrics)) renderStats(update);
+            if (update.statisticsStatus !== current.statisticsStatus || Boolean(update.metrics) !== Boolean(current.metrics)
+                || Boolean(update.coverage) !== Boolean(current.coverage)) renderStats(update);
             current = update;
           } catch (error) {
             if (request.signal.aborted) return;

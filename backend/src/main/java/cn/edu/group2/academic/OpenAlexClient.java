@@ -34,7 +34,7 @@ public class OpenAlexClient {
             return id.startsWith(prefix)&&subfields.contains(id.substring(prefix.length()));
         }
     }
-    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled";
+    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled,primary_topic";
     private final OpenAlexTransport transport;private final CrawlStore store;private final ObjectMapper json;private final Validator validator;private final String apiKey;
     OpenAlexClient(OpenAlexTransport transport,CrawlStore store,ObjectMapper json,Validator validator,
         @Value("${app.crawl.openalex-api-key:}") String apiKey) {
@@ -91,7 +91,7 @@ public class OpenAlexClient {
         if(task.get("toPublicationYear")!=null) filter+=",to_publication_date:"+task.get("toPublicationYear")+"-12-31";
         String search=field?"":"search="+CrossrefClient.encode(query)+"&";
         return URI.create(ENDPOINT+"/works?"+search+"filter="+CrossrefClient.encode(filter)
-            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(field?SELECT+",primary_topic":SELECT)
+            +"&sort="+CrossrefClient.encode("publication_date:desc,display_name:asc")+"&select="+CrossrefClient.encode(SELECT)
             +(backfill?"&cursor="+CrossrefClient.encode(CrawlStore.str(task,"nextCursor")):"&page="+page)+"&per_page="+Math.min(size,records-received));
     }
     CrawlPage fetch(CrawlStore.Lease lease) {
