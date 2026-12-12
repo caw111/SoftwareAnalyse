@@ -40,7 +40,12 @@ public class CatalogController {
         Map<String,Object> result=null;
         if(quick) {
             try {result=catalog.quickSearch(query,preferred);}
-            catch(QueryTimeoutException ex) { /* Fall back to the full search with progress. */ }
+            catch(QueryTimeoutException ex) {
+                if(!progress) throw ex;
+                var pending=catalog.pendingSearch(query,preferred);
+                if(pending==null) return ResponseEntity.accepted().body(catalog.deferSearch(query,preferred));
+                result=pending;
+            }
         }
         if(result==null) result=catalog.pendingSearch(query,preferred);
         if(result==null) {

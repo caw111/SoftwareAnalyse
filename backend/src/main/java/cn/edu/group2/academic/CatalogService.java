@@ -365,6 +365,8 @@ public class CatalogService {
         result.put("dataset",q.dataset());
         result.put("effectiveFilters",q.criteria());
         result.put("orderDescription",terms.isEmpty()?(browseByYear?"按发表年份和目录版本倒序":"按目录版本倒序"):"在有界词项候选中按相关度排序");
+        var suggestions=SearchExpansion.disambiguationSuggestions(q.q());
+        if(!suggestions.isEmpty()) result.put("searchSuggestions",suggestions);
         return withCurrentConflicts(q,result);
     }
     private List<Map<String,Object>> quickKeywordPage(Query q,Filter scope,List<String> terms) {

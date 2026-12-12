@@ -646,6 +646,7 @@
     try {
       let data = await readCatalog(endpoint, params, request.signal);
       if (data.searchStatus) {
+        params.delete('quick');
         target.replaceChildren(el('p', 'loading-state', '检索范围较大，正在计算精确结果…'));
         params.set('revision', data.revision);
         const deadline = Date.now() + 360000;
