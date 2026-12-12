@@ -433,7 +433,8 @@ jobs:
     needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse' && vars.ENABLE_SERVER_DEPLOYMENT == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The production catalog backup can take longer as the database grows.
+    timeout-minutes: 50
     environment: production
     concurrency:
       group: academic-production
