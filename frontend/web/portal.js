@@ -176,7 +176,7 @@
   }
 
   function resetFilters() {
-    return { q: null, variant: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null, keyword: null,
+    return { q: null, variant: null, topic: null, type: null, from: null, to: null, sort: null, page: null, work: null, revision: null, keyword: null, complete: null,
       ...Object.fromEntries(advancedKeys.map(key => [key, null])) };
   }
 
@@ -266,9 +266,13 @@
       }
       suggestions.push(options);
     }
-    summary.textContent = topic
+    summary.textContent = data.quickSearch ? '' : topic
       ? topic.textContent + ' · 共 ' + format.format(data.total) + ' 篇论文'
       : '共 ' + format.format(data.total) + ' 项成果';
+    if (data.quickSearch) {
+      summary.textContent = topic ? topic.textContent + ' · 快速结果' : '快速结果';
+      summary.append(' · ', routeLink('完整检索与精确总数', { complete: 'true', page: null }, 'page-link'));
+    }
     if (data.exactLookup) {
       summary.prepend('精确匹配 · ');
       summary.append(' · ', routeLink('查看关键词匹配', { keyword: 'true', page: null }, 'page-link'));
@@ -305,6 +309,13 @@
       return card;
     });
     results.replaceChildren(...suggestions, ...cards);
+    if (data.quickSearch) {
+      if (data.page > 0) pagination.append(routeLink('上一页', { page: data.page === 1 ? null : data.page - 1 }, 'page-link'));
+      pagination.append(el('span', 'page-count', '第 ' + (data.page + 1) + ' 页'));
+      if (data.hasMore && (data.page + 1) * data.size <= 10000)
+        pagination.append(routeLink('下一页', { page: data.page + 1 }, 'page-link'));
+      return;
+    }
     const pages = Math.ceil(data.total / data.size);
     if (pages > 1) {
       if (data.page > 0) pagination.append(routeLink('上一页', { page: data.page === 1 ? null : data.page - 1 }, 'page-link'));
@@ -626,6 +637,7 @@
       for (const variant of variants) params.append('variant', variant);
       if (view === 'catalog') {
         if (state.get('q') && !variants.length && state.get('keyword') !== 'true') params.set('preferExact', 'true');
+        if (state.get('complete') !== 'true' && dataset === 'real') params.set('quick', 'true');
         params.set('size', form.elements.size.value);
         params.set('page', state.get('page') || '0');
       }
@@ -634,6 +646,7 @@
     try {
       let data = await readCatalog(endpoint, params, request.signal);
       if (data.searchStatus) {
+        params.delete('quick');
         target.replaceChildren(el('p', 'loading-state', '检索范围较大，正在计算精确结果…'));
         params.set('revision', data.revision);
         const deadline = Date.now() + 360000;
@@ -683,7 +696,7 @@
       else renderDetail(data);
       if (view === 'catalog') {
         const scope = new URLSearchParams(params);
-        for (const key of ['preferExact','page','size']) scope.delete(key);
+        for (const key of ['preferExact','quick','page','size']) scope.delete(key);
         scope.set('revision',data.revision);
         try {
           sessionStorage.setItem('academic-last-catalog',scope);
@@ -736,7 +749,7 @@
       q: (values.get('q') || '').trim(), variant: null, type: values.get('type'), from, to, dataset: values.get('dataset') === 'demo' ? 'demo' : null,
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...filters, size:values.get('size') === '10' ? null : values.get('size'),
-      sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null
+      sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null, complete: null
     }));
   });
   document.addEventListener('click', event => {
