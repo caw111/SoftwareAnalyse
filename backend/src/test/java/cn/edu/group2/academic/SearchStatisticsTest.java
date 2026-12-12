@@ -42,18 +42,18 @@ class SearchStatisticsTest {
    Assumptions.assumeTrue("PostgreSQL".equals(connection.getMetaData().getDatabaseProductName()));
   }
   String field=unique(),term="quick"+unique().replace("-",""),a=unique(),b=unique();
-  long revision=publish(paper(a,term+" calibration","", "2024",null,List.of(),field),
-    paper(b,"Another "+term+" calibration","", "2024",null,List.of(),field),
-    paper(unique(),term+" calibration","", "2024",null,List.of(),unique()),
+  long revision=publish(paper(a,term+" quartzantenna","", "2024",null,List.of(),field),
+    paper(b,"Another "+term+" quartzantenna","", "2024",null,List.of(),field),
+    paper(unique(),term+" quartzantenna","", "2024",null,List.of(),unique()),
     paper(unique(),term,"", "2024",null,List.of(),field));
-  var query=q(term+" calibration",field,"relevance",0,1,revision);
+  var query=q(term+" quartzantenna",field,"relevance",0,1,revision);
   var first=catalog.quickSearch(query,false);
   assertEquals(true,first.get("quickSearch"));
   assertEquals(true,first.get("hasMore"));
   assertFalse(first.containsKey("total"));
   assertEquals(2L,catalog.search(query).get("total"));
-  publish(paper(unique(),term+" calibration","", "2024",null,List.of(),field));
-  var next=catalog.quickSearch(q(term+" calibration",field,"relevance",1,1,revision),false);
+  publish(paper(unique(),term+" quartzantenna","", "2024",null,List.of(),field));
+  var next=catalog.quickSearch(q(term+" quartzantenna",field,"relevance",1,1,revision),false);
   assertEquals(false,next.get("hasMore"));
   assertEquals(Set.of("10.77777/"+a,"10.77777/"+b),Set.of(
     rows(first.get("items")).getFirst().get("doi"),rows(next.get("items")).getFirst().get("doi")));
