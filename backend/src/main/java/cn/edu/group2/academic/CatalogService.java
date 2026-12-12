@@ -29,8 +29,13 @@ public class CatalogService {
     private final int statisticsInlineLimit;
     private final TransactionTemplate catalogReadTransaction;
     private final TransactionTemplate statisticsReadTransaction;
-    private final ExecutorService catalogWorker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(2),Thread.ofPlatform().daemon().name("catalog-computation").factory());
+    private final ExecutorService searchWorker=backgroundWorker("catalog-search");
+    private final ExecutorService statisticsWorker=backgroundWorker("catalog-statistics");
+
+    private static ExecutorService backgroundWorker(String name) {
+        return new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(2),
+            Thread.ofPlatform().daemon().name(name).factory());
+    }
     private record SearchRequest(Query query,boolean preferred) {}
     private final Set<SearchRequest> pendingSearches=ConcurrentHashMap.newKeySet();
     private final Cache<SearchRequest,Map<String,Object>> backgroundSearches=Caffeine.newBuilder().maximumSize(32)
@@ -55,7 +60,7 @@ public class CatalogService {
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
-    @PreDestroy void stopStatistics() {catalogWorker.shutdownNow();}
+    @PreDestroy void stopWorkers() {searchWorker.shutdownNow();statisticsWorker.shutdownNow();}
 
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
@@ -265,7 +270,7 @@ public class CatalogService {
         var request=new SearchRequest(query,preferred);
         if(pendingSearches.add(request)) {
             try {
-                catalogWorker.execute(()->finishSearch(request));
+                searchWorker.execute(()->finishSearch(request));
             } catch(RejectedExecutionException ex) {
                 pendingSearches.remove(request);
                 throw new ApiException(429,"BUSY","宽范围查询任务较多，请稍后重试。");
@@ -294,7 +299,14 @@ public class CatalogService {
     public Map<String,Object> searchPreferredExact(Query q) {
         if(q.q().isBlank()||!q.criteria().variants().isEmpty()) return search(q);
         requireAvailable(q);
-        var lookup=new Query("",q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),q.page(),q.size(),q.revision(),q.excludeRetracted(),q.criteria());
+        var match=exactTitleOrIdentifier(q);
+        return match==null?search(q):withCurrentConflicts(q,match);
+    }
+    private static Query withoutKeywords(Query q) {
+        return new Query("",q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),q.page(),q.size(),q.revision(),q.excludeRetracted(),q.criteria());
+    }
+    private Map<String,Object> exactTitleOrIdentifier(Query q) {
+        var lookup=withoutKeywords(q);
         var base=filter(lookup);
         var args=new ArrayList<>(base.args());
         String key=exactKey(q.q());
@@ -311,11 +323,82 @@ public class CatalogService {
              )
             """.formatted(title),args);
         var matches=searchCatalog(lookup,exact,Keywords.from(lookup),true);
-        if(((Number)matches.get("total")).longValue()==0) return search(q);
+        if(((Number)matches.get("total")).longValue()==0) return null;
         matches.put("filters",q);
         matches.put("exactLookup",true);
         if(q.sort().equals("relevance")) matches.put("orderDescription","精确题名或标识匹配，同组内按最新收录排序");
-        return withCurrentConflicts(q,matches);
+        return matches;
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> quickSearch(Query q,boolean preferred) {
+        if(!postgres||!q.sort().equals("relevance")||!q.criteria().booleanQuery().isEmpty()
+            ||!q.criteria().variants().isEmpty()) return null;
+        requireAvailable(q);
+        var terms=SearchTerms.query(q.q());
+        if(!q.q().isBlank()&&terms.isEmpty()) return null;
+        if(preferred&&!q.q().isBlank()) {
+            var exact=exactTitleOrIdentifier(q);
+            if(exact!=null) return withCurrentConflicts(q,exact);
+        }
+        var scope=filter(withoutKeywords(q));
+        var args=new ArrayList<>(scope.args());
+        List<Map<String,Object>> rows;
+        boolean browseByYear=q.criteria().types().size()==1&&(q.from()!=null||q.to()!=null);
+        if(terms.isEmpty()) {
+            Collections.addAll(args,q.size()+1,(long)q.page()*q.size());
+            String order=(browseByYear?"w.year DESC,":"")+"w.revision DESC,w.id DESC";
+            rows=unrankedPage(scope,RESULT_COLUMNS,order,args);
+        } else {
+            rows=quickKeywordPage(q,scope,terms);
+            if(rows.isEmpty()&&q.page()==0) return null;
+        }
+        boolean hasMore=rows.size()>q.size();
+        if(hasMore) rows=rows.subList(0,q.size());
+        decorateSearchRows(rows,List.of(),q.revision());
+        var result=new LinkedHashMap<String,Object>();
+        result.put("items",rows);
+        result.put("quickSearch",true);
+        result.put("hasMore",hasMore);
+        result.put("page",q.page());
+        result.put("size",q.size());
+        result.put("revision",q.revision());
+        result.put("dataset",q.dataset());
+        result.put("effectiveFilters",q.criteria());
+        result.put("orderDescription",terms.isEmpty()?(browseByYear?"按发表年份和目录版本倒序":"按目录版本倒序"):"在有界词项候选中按相关度排序");
+        return withCurrentConflicts(q,result);
+    }
+    private List<Map<String,Object>> quickKeywordPage(Query q,Filter scope,List<String> terms) {
+        String anchor=terms.stream().max(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder())).orElseThrow();
+        var args=new ArrayList<Object>(List.of(anchor,q.revision(),q.revision(),q.dataset().equals("demo")));
+        args.addAll(terms);
+        args.add(terms.size());
+        args.addAll(scope.args());
+        Collections.addAll(args,q.size()+1,(long)q.page()*q.size());
+        return db.rows("""
+            WITH candidates AS MATERIALIZED (
+                SELECT t.work_id,t.revision FROM search_term t
+                WHERE t.term=? AND t.revision<=? AND EXISTS (
+                    SELECT 1 FROM search_document d
+                    WHERE d.work_id=t.work_id AND d.revision=t.revision AND (d.valid_to IS NULL OR d.valid_to>?)
+                        AND d.simulated=? AND d.searchable
+                )
+                ORDER BY t.work_id,t.revision LIMIT 384
+            ), page AS MATERIALIZED (
+                SELECT w.id,w.revision,score.weight AS relevance_score
+                FROM candidates c
+                CROSS JOIN LATERAL (
+                    SELECT SUM(t.weighted_tf) AS weight FROM search_term t
+                    WHERE t.work_id=c.work_id AND t.revision=c.revision AND t.term IN (%s)
+                    HAVING COUNT(*)=?
+                ) score
+                JOIN work_revision w ON w.id=c.work_id AND w.revision=c.revision
+                WHERE %s
+                ORDER BY score.weight DESC,w.id LIMIT ? OFFSET ?
+            )
+            SELECT %s,page.relevance_score,0 AS exact_match FROM page
+            JOIN work_revision w ON w.id=page.id AND w.revision=page.revision
+            ORDER BY page.relevance_score DESC,w.id
+            """.formatted(marks(terms),scope.sql(),RESULT_COLUMNS),args.toArray());
     }
     private Map<String,Object> loadSearch(Query q) {
         var keywords=Keywords.from(q);
@@ -325,6 +408,7 @@ public class CatalogService {
     private List<Map<String,Object>> facets(Filter f) {
         return db.rows("SELECT w.type,COUNT(*) AS count FROM work_revision w WHERE "+f.sql()+" GROUP BY w.type ORDER BY w.type",f.args().toArray());
     }
+    private static final String RESULT_COLUMNS="w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision";
     private Map<String,Object> searchCatalog(Query q,Filter f,Keywords keywords,boolean cacheFacets) {
         // Custom scopes can include live authorizations that change without publishing a catalog revision.
         var facets=cacheFacets?facetCache.get(f,this::facets):facets(f);
@@ -368,28 +452,15 @@ public class CatalogService {
             default -> ranked?"exact_match DESC,"+(expanded?"CASE WHEN w.original_score IS NULL THEN 1 ELSE 0 END,":"")+"relevance_score DESC,w.year DESC NULLS LAST,w.id":"w.created_at DESC,w.id";
         };
         args.addAll(f.args());args.add(q.size());args.add((long)q.page()*q.size());
-        String columns="w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.revision AS content_revision";
         // Keep the usual single-query plan for searches that did not expand.
         String source=" FROM work_revision w WHERE "+f.sql();
         String select=expanded
-            ? "SELECT w.*,COALESCE(w.original_score,GREATEST("+String.join(",",alternativeScores)+")) AS relevance_score FROM (SELECT "+columns+scoreColumns+","+exact+" AS exact_match"+source+") w"
-            : "SELECT "+columns+","+score+" AS relevance_score,"+exact+" AS exact_match"+source;
+            ? "SELECT w.*,COALESCE(w.original_score,GREATEST("+String.join(",",alternativeScores)+")) AS relevance_score FROM (SELECT "+RESULT_COLUMNS+scoreColumns+","+exact+" AS exact_match"+source+") w"
+            : "SELECT "+RESULT_COLUMNS+","+score+" AS relevance_score,"+exact+" AS exact_match"+source;
         var rows=total==0?new ArrayList<Map<String,Object>>():postgres&&!ranked&&q.q().isEmpty()
-            ? unrankedPage(f,columns,order,args)
+            ? unrankedPage(f,RESULT_COLUMNS,order,args)
             : db.rows(select+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
-        for(var row:rows) {
-            String abstractText=Objects.toString(row.remove("abstractText"),"");
-            row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));
-            if(expanded) explainExpansion(row,keywords.alternatives());
-            attachCcfJournal(row);
-        }
-        if(!rows.isEmpty()) {
-            var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
-            for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
-            var people=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON i.id=c.institution_id WHERE "+String.join(" OR ",pairs)+" ORDER BY c.position",peopleArgs.toArray());
-            attachAffiliationMatches(people,q.revision());
-            for(var row:rows) row.put("contributors",people.stream().filter(p->p.get("workId").equals(row.get("id"))&&p.get("revision").equals(row.get("contentRevision"))).toList());
-        }
+        decorateSearchRows(rows,expanded?keywords.alternatives():List.of(),q.revision());
         var result=new LinkedHashMap<String,Object>();
         result.put("items",rows);result.put("total",total);result.put("page",q.page());result.put("size",q.size());result.put("revision",q.revision());result.put("dataset",q.dataset());result.put("filters",q);
         result.put("effectiveFilters",q.criteria());
@@ -401,6 +472,21 @@ public class CatalogService {
         result.put("orderDescription",q.sort().equals("relevance")&&q.q().isBlank()&&!ranked?"按最新收录排序":"按所选排序，同分按规范成果ID稳定排序；业务时间按成果类型解释，未知置后");
         result.put("taxonomyRevision",db.count("SELECT COALESCE(MAX(revision),0) FROM field_taxonomy_release WHERE revision<=?",q.revision()));
         return result;
+    }
+    private void decorateSearchRows(List<Map<String,Object>> rows,List<SearchExpansion.Alternative> alternatives,long revision) {
+        for(var row:rows) {
+            String abstractText=Objects.toString(row.remove("abstractText"),"");
+            row.put("abstractSnippet",abstractText.substring(0,abstractText.offsetByCodePoints(0,Math.min(240,abstractText.codePointCount(0,abstractText.length())))));
+            if(!alternatives.isEmpty()) explainExpansion(row,alternatives);
+            attachCcfJournal(row);
+        }
+        if(!rows.isEmpty()) {
+            var peopleArgs=new ArrayList<Object>();var pairs=new ArrayList<String>();
+            for(var row:rows) {pairs.add("(c.work_id=? AND c.revision=?)");peopleArgs.add(row.get("id"));peopleArgs.add(row.get("contentRevision"));}
+            var people=db.rows("SELECT c.*,i.name AS institution_name FROM contributor_revision c LEFT JOIN institution i ON i.id=c.institution_id WHERE "+String.join(" OR ",pairs)+" ORDER BY c.position",peopleArgs.toArray());
+            attachAffiliationMatches(people,revision);
+            for(var row:rows) row.put("contributors",people.stream().filter(p->p.get("workId").equals(row.get("id"))&&p.get("revision").equals(row.get("contentRevision"))).toList());
+        }
     }
     private List<Map<String,Object>> unrankedPage(Filter f,String columns,String order,List<Object> args) {
         String pageOrder=order.replace("relevance_score DESC,","");
@@ -538,7 +624,7 @@ public class CatalogService {
         if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(scope,overview,"FAILED");
         if(pendingStatistics.add(scope)) {
             try {
-                catalogWorker.execute(()->computeStatistics(scope,overview));
+                statisticsWorker.execute(()->computeStatistics(scope,overview));
             } catch(RejectedExecutionException ex) {
                 pendingStatistics.remove(scope);
                 return statisticsProgress(scope,overview,"BUSY");

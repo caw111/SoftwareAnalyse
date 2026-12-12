@@ -33,9 +33,16 @@ public class CatalogController {
         if(request.getRequestURI().endsWith("statistics")) return statistics(catalog.requestQuery(parameters),progress);
         boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
         var filters=new LinkedMultiValueMap<>(parameters);
+        boolean quick=SearchCriteria.bool(parameters,"quick",false);
         filters.remove("preferExact");
+        filters.remove("quick");
         var query=catalog.requestQuery(filters);
-        var result=catalog.pendingSearch(query,preferred);
+        Map<String,Object> result=null;
+        if(quick) {
+            try {result=catalog.quickSearch(query,preferred);}
+            catch(QueryTimeoutException ex) { /* Fall back to the full search with progress. */ }
+        }
+        if(result==null) result=catalog.pendingSearch(query,preferred);
         if(result==null) {
             try {
                 result=preferred?catalog.searchPreferredExact(query):catalog.search(query);

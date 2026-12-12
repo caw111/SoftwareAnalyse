@@ -37,6 +37,29 @@ class SearchStatisticsTest {
   var repeated=new LinkedHashMap<>(catalog.search(q("saffronquasar",field,"relevance",0,1,revision)));var frozen=new LinkedHashMap<>(first);
   assertNotNull(repeated.remove("conflictAsOf"));frozen.remove("conflictAsOf");assertEquals(frozen,repeated);
  }
+ @Test void quickResultsKeepFiltersAndPinnedPaginationWithoutAnExactCount() throws Exception {
+  try(var connection=db.jdbc.getDataSource().getConnection()) {
+   Assumptions.assumeTrue("PostgreSQL".equals(connection.getMetaData().getDatabaseProductName()));
+  }
+  String field=unique(),term="quick"+unique().replace("-",""),a=unique(),b=unique();
+  long revision=publish(paper(a,term+" calibration","", "2024",null,List.of(),field),
+    paper(b,"Another "+term+" calibration","", "2024",null,List.of(),field),
+    paper(unique(),term+" calibration","", "2024",null,List.of(),unique()),
+    paper(unique(),term,"", "2024",null,List.of(),field));
+  var query=q(term+" calibration",field,"relevance",0,1,revision);
+  var first=catalog.quickSearch(query,false);
+  assertEquals(true,first.get("quickSearch"));
+  assertEquals(true,first.get("hasMore"));
+  assertFalse(first.containsKey("total"));
+  assertEquals(2L,catalog.search(query).get("total"));
+  publish(paper(unique(),term+" calibration","", "2024",null,List.of(),field));
+  var next=catalog.quickSearch(q(term+" calibration",field,"relevance",1,1,revision),false);
+  assertEquals(false,next.get("hasMore"));
+  assertEquals(Set.of("10.77777/"+a,"10.77777/"+b),Set.of(
+    rows(first.get("items")).getFirst().get("doi"),rows(next.get("items")).getFirst().get("doi")));
+  assertEquals(revision,next.get("revision"));
+  assertNull(catalog.quickSearch(q(term+" nonexistenttoken",field,"relevance",0,1,revision),false));
+ }
  @Test void normalizedDoiIsExactEvenWhenAnotherAbstractRepeatsIt() {
   String field=unique(),key=unique();String doi="10.77777/"+key;
   long revision=publish(paper(key,"Unrelated exact publication","short","2020",null,List.of(),field),paper(unique(),"Other candidate",(doi+" ").repeat(15),"2026",null,List.of(),field));
