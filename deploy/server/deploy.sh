@@ -10,8 +10,12 @@ exec 9>deploy.lock
 flock -w 300 9 || { echo 'Another deployment is active.' >&2; exit 75; }
 
 auth_dir=
+partial=
 cleanup() {
   unset registry_token
+  if [[ -n $partial ]]; then
+    rm -f -- "$partial"
+  fi
   if [[ -n $auth_dir ]]; then
     [[ $auth_dir == /* && ${auth_dir%/*} == "$root" && ${auth_dir##*/} =~ ^\.registry-auth\.[A-Za-z0-9]{6}$ ]] || {
       echo 'Refusing to clean an invalid registry directory.' >&2
@@ -45,18 +49,36 @@ compose() { docker compose --env-file "$root/secrets.env" --env-file "$root/rele
 mkdir -p backups releases
 previous=false
 if [[ -f release.env ]]; then
+  # Leave PostgreSQL space for checkpoints, WAL and migration indexes. Bound
+  # this dump even when it grows beyond the largest previous archive.
+  available_kib=$(df -Pk backups | awk 'NR == 2 { print $4 }')
+  [[ $available_kib =~ ^[0-9]+$ ]] || exit 74
+  budget_kib=$((available_kib - 12 * 1024 * 1024))
+  largest_bytes=$(find backups -maxdepth 1 -type f -name 'pre-*.dump' -printf '%s\n' | sort -rn | sed -n '1p')
+  if (( budget_kib <= 0 || budget_kib * 1024 < ${largest_bytes:-0} )); then
+    echo 'Insufficient disk for a database backup with 12 GiB reserved. Archive older backups first.' >&2
+    exit 73
+  fi
   cp release.env release.previous.env
   previous=true
   # Preserve the pre-migration database. Never restore a production database automatically.
   compose up -d --no-build --pull missing --wait --wait-timeout 90 db
   backup="backups/pre-${revision}-$(date -u +%Y%m%dT%H%M%SZ).dump"
-  compose exec -T db pg_dump -U academic -d academic -Fc >"$backup.partial"
-  mv "$backup.partial" "$backup"
+  partial="$backup.partial"
+  echo "Backing up database with a ${budget_kib} KiB limit."
+  (
+    ulimit -f "$budget_kib"
+    compose exec -T db pg_dump -U academic -d academic -Fc >"$partial"
+  )
+  dump_bytes=$(stat -c %s "$partial")
+  (( dump_bytes > 0 && dump_bytes < budget_kib * 1024 )) || exit 74
+  mv -- "$partial" "$backup"
+  partial=
 fi
 printf 'API_IMAGE=%s\nRELEASE_SHA=%s\n' "$image" "$revision" >release.next.env
 mv release.next.env release.env
 verify_release() {
-  compose up -d --no-build --pull missing --wait --wait-timeout 180 &&
+  compose up -d --no-build --pull missing --wait --wait-timeout 1320 &&
     curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8081/actuator/health/readiness >/dev/null &&
     curl --fail --silent --show-error --max-time 10 http://127.0.0.1:18081/api/reference >/dev/null &&
     curl --fail --silent --show-error --max-time 10 --noproxy '*' --cacert "$root/tls/server-ca.pem" --connect-to 1.94.41.142:8080:127.0.0.1:8080 https://1.94.41.142:8080/api/reference >/dev/null
