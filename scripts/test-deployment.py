@@ -28,13 +28,19 @@ FAKE_COMMAND = r'''#!/usr/bin/python3
 import json, os, pathlib, signal, sys, time
 args = sys.argv[1:]
 command = pathlib.Path(sys.argv[0]).name
+mode = os.environ['FAKE_SCENARIO']
+if command == 'df':
+    reserve = 12 * 1024 * 1024
+    available = {'low_space': reserve - 1, 'oversized_dump': reserve + 64}.get(mode, reserve * 3)
+    print('Filesystem 1024-blocks Used Available Capacity Mounted on')
+    print(f'fixture {reserve * 4} {reserve * 4 - available} {available} 25% /')
+    sys.exit(0)
 root = pathlib.Path(os.environ['FAKE_ROOT'])
 release = root / 'release.env'
 current = release.read_text() if release.exists() else ''
 event = {'command': command, 'args': args, 'release': current}
 with (root / 'calls.jsonl').open('a') as output:
     output.write(json.dumps(event) + '\n')
-mode = os.environ['FAKE_SCENARIO']
 new = os.environ['FAKE_NEW_DIGEST'] in current
 if command == 'curl':
     url = args[-1]
@@ -94,6 +100,13 @@ if args[:1] == ['compose']:
             sys.exit(42 if mode == 'db_health_failure' else 0)
         sys.exit(43 if new and mode == 'health_failure' else 0)
     if rest[:1] == ['exec'] and 'pg_dump' in rest:
+        if mode == 'oversized_dump':
+            try:
+                sys.stdout.buffer.write(b'x' * 131072)
+                sys.stdout.buffer.flush()
+            except OSError:
+                os._exit(45)
+            sys.exit(0)
         if mode == 'backup_failure':
             print('mock backup failed', file=sys.stderr)
             sys.exit(44)
@@ -127,7 +140,7 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
             require(copied.count(budget) == 1, "Production registry budget changed; review harness")
             copied = copied.replace(budget, "timeout --signal=TERM --kill-after=0.2s 1s docker")
         script.write_text(copied, encoding="utf-8")
-        for executable in ("docker", "curl"):
+        for executable in ("docker", "curl", "df"):
             target = fakebin / executable
             target.write_text(FAKE_COMMAND, encoding="utf-8")
             target.chmod(0o700)
@@ -163,6 +176,7 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
                         and event["args"][0] == "compose" and "up" in event["args"]
                         and event["args"][-1] != "db"]
         complete_backups = list((root / "backups").glob("*.dump"))
+        require(not list((root / "backups").glob("*.partial")), f"{mode}: incomplete backup left on disk")
         health_urls = [event["args"][-1] for event in events if event["command"] == "curl"]
         expected_urls = ["http://127.0.0.1:8081/actuator/health/readiness",
                          "http://127.0.0.1:18081/api/reference",
@@ -193,7 +207,10 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
             require(" failed\n" in log.read_text(), f"{mode}: missing failure audit entry")
             require(not (root / "releases" / f"{NEW_REVISION}.env").exists(), f"{mode}: failed image recorded as verified")
         else:
-            expected = {"backup_failure": 44, "label_mismatch": 65, "db_health_failure": 42}[mode]
+            expected = {"backup_failure": 44, "label_mismatch": 65, "db_health_failure": 42,
+                        "low_space": 73, "oversized_dump": 45}[mode]
+            if mode == "low_space":
+                require(not any("pg_dump" in event["args"] for event in events), "low disk must stop before pg_dump")
             require(result.returncode == expected, f"{mode}: expected exit {expected}, got {result.returncode}")
             require((root / "release.env").read_text() == previous, f"{mode}: release changed before prerequisites passed")
             require(not main_updates, f"{mode}: application activation must not begin")
@@ -211,7 +228,8 @@ def main() -> None:
     source = args.script.read_text(encoding="utf-8")
     require("/usr/bin/docker" not in source and "/usr/bin/curl" not in source, "Absolute executable paths require a new mock safety review")
     results = [run_case(source, "success", False)]
-    for scenario in ("success", "health_failure", "readiness_failure", "api_failure", "proxy_failure", "backup_failure", "label_mismatch", "db_health_failure"):
+    for scenario in ("success", "health_failure", "readiness_failure", "api_failure", "proxy_failure",
+                     "backup_failure", "label_mismatch", "db_health_failure", "low_space", "oversized_dump"):
         results.append(run_case(source, scenario, True))
     for scenario in ("login_timeout", "pull_timeout", "inspect_timeout"):
         for existing in (False, True):
