@@ -448,8 +448,8 @@ jobs:
     needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse' && vars.ENABLE_SERVER_DEPLOYMENT == 'true'
     runs-on: ubuntu-24.04
-    # Allow time for the production backup, index migrations and rollback.
-    timeout-minutes: 100
+    # Allow for a 60-minute pull, catalog backup, index migrations and rollback.
+    timeout-minutes: 150
     environment: production
     concurrency:
       group: academic-production

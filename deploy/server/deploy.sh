@@ -39,7 +39,7 @@ export DOCKER_CONFIG=$auth_dir
 printf '%s' "$registry_token" | timeout --signal=TERM --kill-after=10s 60s docker login ghcr.io --username "$registry_user" --password-stdin >/dev/null 9>&-
 unset registry_token
 
-timeout --signal=TERM --kill-after=10s 600s docker pull "$image" 9>&-
+timeout --signal=TERM --kill-after=10s 3600s docker pull "$image" 9>&-
 actual_revision=$(timeout --signal=TERM --kill-after=10s 30s docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 9>&-)
 [[ $actual_revision == "$revision" ]] || {
   echo 'Image revision does not match the tested commit.' >&2; exit 65;

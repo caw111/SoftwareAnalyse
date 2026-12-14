@@ -135,7 +135,7 @@ def run_case(source: str, mode: str, existing: bool) -> dict[str, object]:
         marker = "readonly root=/opt/academic-platform"
         require(source.count(marker) == 1, "Production root declaration changed; review harness before running")
         copied = source.replace(marker, "readonly root=" + shlex.quote(str(root)))
-        for duration in ("60s", "600s", "30s"):
+        for duration in ("60s", "3600s", "30s"):
             budget = "timeout --signal=TERM --kill-after=10s " + duration + " docker"
             require(copied.count(budget) == 1, "Production registry budget changed; review harness")
             copied = copied.replace(budget, "timeout --signal=TERM --kill-after=0.2s 1s docker")
