@@ -233,7 +233,7 @@
     return url;
   }
 
-  function navigate(url) {
+  function navigate(url, {auto=false,replace=false}={}) {
     const before = new URL(location.href);
     if (!window.CatalogSelection.allow(url.searchParams)) return false;
     if (!before.searchParams.has('work') && url.searchParams.has('work')) {
@@ -243,8 +243,11 @@
         format:document.querySelector('.batch-tools select')?.value
       } : null;
     }
-    if (url.href !== location.href) history.pushState(null, '', url);
-    render();
+    if (url.href !== location.href) {
+      if (replace) history.replaceState(null, '', url);
+      else history.pushState(null, '', url);
+    }
+    render(auto);
     if (before.searchParams.get('view') !== url.searchParams.get('view')) {
       window.scrollTo(0,0);
       return;
@@ -446,41 +449,104 @@
     return button;
   }
 
-  function agentControls(data, query) {
-    const controls = el('p', 'search-suggestions');
+  function searchActions(data, state, query, allowAuto) {
+    const bar = el('div','search-actions');
+    const actions = el('div','search-action-row');
     const variants = data.effectiveFilters?.variants || [];
+    const baidu = data.baiduTranslation;
+    const {auto,languages,choose} = window.CatalogTranslation;
+    const signal = activeRequest.signal;
+    const status = el('span','translation-status');
+    status.setAttribute('role','status');
+    bar.append(actions);
     if (variants.length) {
-      controls.append(el('span', '', '已加入扩展词 · ' + variants.join(' / ')),
-        routeLink('清除扩展', { variant: null, page: null }, 'page-link'));
-    } else if (data.searchGlossaryVariants?.length) {
-      controls.append(routeLink('扩展检索', { variant: data.searchGlossaryVariants, page: null }, 'page-link'));
-    } else if (data.searchAgentEnabled && query && query.length <= 160) {
-      const button = el('button', 'secondary-button', '扩展检索');
-      const status = el('span', '', '点击扩展会将本次检索词发送给配置的翻译或模型服务。');
-      status.setAttribute('role', 'status');
+      const tags = el('div','search-suggestions active-variants','已加入扩展词');
+      for (const term of variants) {
+        const tag = el('span','variant-chip',term);
+        tag.translate = false;
+        tags.append(tag);
+      }
+      tags.append(routeLink('清除扩展', {variant:null,page:null}, 'translation-reset'));
+      bar.append(tags);
+    }
+    if (!variants.length && data.searchGlossaryVariants?.length) {
+      actions.append(routeLink('扩展检索', {variant:data.searchGlossaryVariants,page:null}, 'page-link'));
+    } else if (!data.arxivId && query.length <= 160 && data.searchAgentEnabled &&
+               (baidu ? baidu.canTranslate : !variants.length)) {
+      const group = el('div','translation-group');
+      const button = el('button','translate-run',baidu ? '百度翻译扩展检索' : '扩展检索');
+      button.prepend(el('span','icon i-globe'));
+      button.title = baidu ? '仅将检索关键词发送给百度翻译' : '点击将把当前检索词发送至已配置的扩展服务。';
       button.type = 'button';
-      button.addEventListener('click', async () => {
-        const signal = activeRequest.signal;
-        button.disabled = true;
-        status.textContent = '正在生成多语种检索词…';
+      group.append(button);
+      const settings = el('button','translation-settings');
+      async function expand(automatic) {
+        if (button.disabled || signal.aborted || !group.isConnected) return;
+        button.disabled = settings.disabled = true;
+        status.textContent = automatic ? '没有匹配结果，正在用百度翻译扩展检索…' : '正在生成多语种检索词…';
         try {
+          const body = {q:query};
+          if (baidu) body.languages = languages(baidu);
           const response = await fetch('/api/works/expansions', {
-            method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query })
+            method:'POST', signal:AbortSignal.any([signal,AbortSignal.timeout(16000)]),
+            headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
           });
           const plan = await response.json();
-          if (signal.aborted) return;
+          if (signal.aborted || !group.isConnected) return;
           if (!response.ok) throw new Error(plan.message || '扩展检索暂时不可用');
-          if (plan.queries.length) navigate(changedUrl({ variant: plan.queries, page: null }));
-          else status.textContent = '没有可用的扩展词';
+          if (automatic && (!auto.checked || queryField.value.trim() !== query)) {
+            status.textContent = '';
+            return;
+          }
+          if (plan.queries.length) {
+            status.textContent = '';
+            navigate(changedUrl({variant:plan.queries,page:null}),{replace:automatic});
+          } else status.textContent = '没有可用的扩展词';
         } catch (error) {
-          if (!signal.aborted) status.textContent = error.message || '扩展检索暂时不可用';
+          if (!signal.aborted) status.textContent = error.name === 'Error' && error.message
+            ? error.message : '扩展检索暂时不可用，可以继续使用普通检索';
         } finally {
-          button.disabled = false;
+          if (!signal.aborted) button.disabled = settings.disabled = false;
         }
-      });
-      controls.append(button, el('span','','点击将把当前检索词发送至已配置的扩展服务。'), status);
+      }
+      button.onclick = () => expand(false);
+      actions.append(group);
+      if (baidu) {
+        settings.type = 'button';
+        settings.title = '设置翻译语种，也可右键点击百度翻译扩展检索';
+        settings.setAttribute('aria-label','设置翻译语种');
+        settings.setAttribute('aria-haspopup','dialog');
+        settings.setAttribute('aria-expanded','false');
+        function showLanguages() {
+          const codes = el('span','translation-codes',languages(baidu).join(' · ').toUpperCase());
+          codes.translate = false;
+          settings.replaceChildren(codes,el('span','icon i-down'));
+        }
+        showLanguages();
+        group.append(settings);
+        const open = () => choose(settings,baidu,signal,search=>{
+          showLanguages();
+          if (search) expand(false);
+        });
+        settings.onclick = open;
+        group.oncontextmenu = event => {
+          event.preventDefault();
+          if (!settings.disabled) open();
+        };
+        // Only the submitted query may expand. Loading a URL or removing variants must stay local.
+        if (allowAuto && auto.checked && !variants.length && !state.has('variant') &&
+            data.page === 0 && data.total === 0 && !data.items.length && !data.quickSearch &&
+            !data.exactLookup && !state.get('booleanQuery')) {
+          queueMicrotask(()=>expand(true));
+        }
+      }
     }
-    return controls.hasChildNodes() ? [controls] : [];
+    const external = externalSearchButton(query);
+    external.classList.add('external-action');
+    external.prepend(el('span','icon i-explore'));
+    actions.append(external);
+    bar.append(status);
+    return bar;
   }
 
   // Mark literal matches by splitting text nodes. Catalog content is always treated as text.
@@ -501,16 +567,16 @@
     node.append(raw.slice(start));
   }
 
-  function renderCatalog(data, state) {
+  function renderCatalog(data, state, allowAuto) {
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
     const topicName = topic && (window.uiSource?.(topic) ?? topic.textContent);
     const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
     const query = state.get('q');
-    const suggestions = data.arxivId ? [] : agentControls(data, query);
+    window.CatalogTranslation.auto.parentElement.hidden = !data.baiduTranslation;
+    const suggestions = query ? [searchActions(data,state,query,allowAuto)] : [];
     if (query && !state.get('booleanQuery') && /(?:^|[\s(])(?:AND|OR|NOT)(?=[\s)]|$)/.test(query)) {
       suggestions.push(routeLink('按布尔表达式检索', {q:null,variant:null,booleanQuery:query,page:null}, 'page-link'));
     }
-    if (query) suggestions.push(externalSearchButton(query));
     if (data.items.length) {
       const scope = new URLSearchParams(state);
       for (const key of ['view','work','page','size','keyword','complete']) scope.delete(key);
@@ -719,7 +785,7 @@
     applied.hidden = !applied.childElementCount;
   }
 
-  async function render() {
+  async function render(allowAuto=false) {
     document.querySelector('#view-actions .batch-tools')?.remove();
     showMap(false);
     document.querySelector('dialog.quick-reader[open]')?.close();
@@ -809,7 +875,7 @@
       showRevision(data.revision);
       requestAnimationFrame(() => { if (!request.signal.aborted) referenceOptions(); });
       if (view === 'catalog') {
-        renderCatalog(data, state);
+        renderCatalog(data, state, allowAuto === true);
         document.dispatchEvent(new CustomEvent('academic:catalog', {detail:{data,state:new URL(location.href).searchParams,results,
           params:new URLSearchParams(params),signal:request.signal}}));
         resumeList();
@@ -841,6 +907,9 @@
       const [title, message] = error.code === 'WORK_REMOVED' ? ['该成果已移除', '可以返回目录查看其他已发布成果。']
         : messages[error.status] || ['暂时无法读取数据', error.message || '请检查网络连接后重试。'];
       const box = notice(title, message, true);
+      if (view === 'catalog' && state.has('variant')) {
+        box.append(routeLink('清除扩展', {variant:null,page:null}, 'page-link'));
+      }
       if (revision == null) for (const node of document.querySelectorAll('[data-revision-label]')) node.textContent = '未获取';
       if (error.status === 410) box.append(routeLink('查看最新目录', { work: null, page: null, revision: null }, 'page-link'));
       else if (error.status === 404) box.append(routeLink('返回检索结果', { work: null, view: null }, 'page-link'));
@@ -902,7 +971,7 @@
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...filters, size:values.get('size') === '10' ? null : values.get('size'),
       sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null, complete: null
-    }));
+    }), {auto:true});
   });
   document.addEventListener('click', event => {
     const reset = event.target.closest('[data-reset-search]');

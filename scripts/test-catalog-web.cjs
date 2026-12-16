@@ -208,6 +208,94 @@ async function run() {
       });
       assert.deepEqual(issues,[], 'Filter controls at ' + width + 'px: ' + issues.join(', '));
     }
+    // Simulate the provider locally. A saved query, history navigation and clearing variants never spend quota.
+    const translations = [];
+    const languages = require('node:fs').readFileSync(path.join(__dirname,'../backend/src/main/resources/baidu-languages.tsv'),'utf8')
+      .trim().split(/\r?\n/).map(line=>{const [code,zh,en]=line.split('\t');return {code,zh,en};});
+    await page.route('**/api/works/expansions',async route=>{
+      if (route.request().method()==='GET') return route.fulfill({json:languages});
+      const body = route.request().postDataJSON();
+      translations.push(body);
+      if (body.q==='失败') return route.fulfill({status:429,json:{message:'翻译繁忙'}});
+      if (body.q==='旧请求') await new Promise(resolve=>setTimeout(resolve,300));
+      return route.fulfill({json:{queries:body.languages.includes('jp')?['全固体電池']:['solid-state battery','твердотельный аккумулятор']}});
+    });
+    await page.route(url=>url.pathname==='/api/works',route=>{
+      const p = new URL(route.request().url()).searchParams;
+      searches.push(p);
+      const variants = p.getAll('variant');
+      const items = p.get('q')==='有结果' || variants.length && p.get('q')!=='仍为空' ? [paper] : [];
+      return route.fulfill({json:{revision:2873,page:Number(p.get('page')||0),size:10,total:items.length,items,
+        effectiveFilters:{variants},dataset:'real',searchAgentEnabled:true,
+        baiduTranslation:{defaultLanguages:['en','zh','ru'],canTranslate:p.get('q')!=='10.1234/demo'}}});
+    });
+    const submit = async q=>{
+      await page.locator('input[name=q]').fill(q);
+      await button('检索').click();
+    };
+    await page.goto(home+'?q=有结果&type=PAPER');
+    const translate = button('百度翻译扩展检索');
+    await translate.waitFor();
+    await submit('有结果');
+    await page.locator('.result-card').first().waitFor();
+    assert.equal(translations.length,0);
+    await submit('固态电池');
+    await link('清除扩展').waitFor();
+    assert.deepEqual(translations,[{q:'固态电池',languages:['en','zh','ru']}]);
+    assert.equal(searches.at(-1).get('type'),'PAPER');
+    assert.equal(searches.at(-1).get('revision'),'2873');
+    assert.equal(searches.at(-1).getAll('variant').length,2);
+    await link('清除扩展').click();
+    await page.locator('#results .empty-state').waitFor();
+    await translate.click({button:'right'});
+    const picker = page.locator('.translation-picker');
+    await picker.locator('input[value=jp]').waitFor();
+    assert.equal(await picker.locator('input[type=checkbox]').count(),201);
+    await picker.locator('input[value=jp]').check();
+    assert.ok(await picker.locator('input[value=fra]').isDisabled());
+    for (const code of ['en','ru','zh']) await picker.locator('input[value='+code+']').uncheck();
+    await picker.locator('input[type=search]').fill('French');
+    await picker.locator('input[value=fra]').check();
+    await button('保存并检索').click();
+    await page.locator('.variant-chip').filter({hasText:'全固体電池'}).waitFor();
+    assert.deepEqual(translations[1],{q:'固态电池',languages:['jp','fra']});
+    await page.reload();
+    await page.setViewportSize({width:360,height:740});
+    await button('设置翻译语种').click();
+    await picker.locator('input[value=jp]').waitFor();
+    assert.ok(await picker.locator('input[value=jp]').isChecked());
+    assert.equal(await picker.evaluate(p=>p.scrollWidth>p.clientWidth),false);
+    await page.keyboard.press('Escape');
+    await picker.waitFor({state:'detached'});
+    await submit('仍为空');
+    await link('清除扩展').waitFor();
+    assert.equal(translations.length,3);
+    await page.locator('#auto-translation').uncheck();
+    await submit('关闭自动');
+    await page.locator('#results .empty-state').waitFor();
+    await page.reload();
+    await page.locator('#results .empty-state').waitFor();
+    assert.equal(await page.locator('#auto-translation').isChecked(),false);
+    assert.equal(translations.length,3);
+    await translate.click();
+    await link('清除扩展').waitFor();
+    assert.equal(translations.length,4);
+    await page.locator('#auto-translation').check();
+    await submit('10.1234/demo');
+    await page.locator('#results .empty-state').waitFor();
+    assert.equal(await translate.count(),0);
+    await submit('失败');
+    await page.getByText('翻译繁忙',{exact:true}).waitFor();
+    assert.equal(translations.length,5);
+    assert.ok(await translate.isEnabled());
+    const pending = page.waitForRequest(r=>r.url().endsWith('/works/expansions'));
+    await submit('旧请求');
+    await pending;
+    await submit('有结果');
+    await page.locator('.result-card').first().waitFor();
+    await page.waitForTimeout(400);
+    assert.equal(new URL(page.url()).searchParams.has('variant'),false);
+    assert.equal(translations.length,6);
     assert.deepEqual(errors,[]);
     console.log('Catalog browser fixtures passed.');
   } finally {
