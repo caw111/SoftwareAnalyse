@@ -43,6 +43,7 @@ class SearchAgentTest {
             var expected=List.of("solid state batteries","твердотельные аккумуляторы");
             assertEquals(expected,agent.expand("固体电池"));
             assertEquals(expected,agent.expand(" 固体电池 "));
+            assertEquals(400,assertThrows(ApiException.class,()->agent.expand("固体电池",List.of("jp"))).status);
             assertEquals(List.of(),agent.expand("https://doi.org/10.1000/example"));
             assertEquals(1,calls.get());
             assertEquals("固体电池",sent.get().at("/messages/1/content").asText());
@@ -75,7 +76,12 @@ class SearchAgentTest {
                     targets.add(target);
                     Map<String,Object> result=request.path("q").asText().equals("bad credential")
                         ? Map.of("error_code","54001")
-                        : Map.of("from","zh","trans_result",List.of(Map.of("dst",target.equals("en")?"solid state battery":"твердотельная батарея")));
+                        : Map.of("from","zh","trans_result",List.of(Map.of("dst",switch(target) {
+                            case "en" -> "solid state battery";
+                            case "jp" -> "全固体電池";
+                            case "fra" -> "batterie solide";
+                            default -> "твердотельная батарея";
+                        })));
                     byte[] response=json.writeValueAsBytes(result);
                     exchange.sendResponseHeaders(200,response.length);
                     exchange.getResponseBody().write(response);
@@ -88,9 +94,32 @@ class SearchAgentTest {
             assertTrue(agent.enabled());
             assertEquals(List.of("solid state battery","твердотельная батарея"),agent.expand("固态电池"));
             assertEquals(List.of("en","ru"),targets);
+            assertEquals(List.of("en","zh","ru"),agent.defaultLanguages());
+            assertTrue(agent.canTranslate("固态电池"));
+            assertFalse(agent.canTranslate("10.1234/example"));
+            assertFalse(agent.canTranslate("arXiv:2401.01234"));
+            assertFalse(agent.canTranslate("  "));
+            var custom=List.of("jp","fra");
+            assertEquals(List.of("全固体電池","batterie solide"),agent.expand("固态电池",custom));
+            assertEquals(List.of("全固体電池","batterie solide"),agent.expand("固态电池",custom));
+            assertEquals(List.of("solid state battery","твердотельная батарея"),agent.expand("固态电池"));
+            for(var invalid:List.of(List.<String>of(),List.of("auto"),List.of("not-code"),List.of("en","en"),
+                    List.of("jp","kor","fra","en","de"),java.util.Arrays.asList("ru",null))) {
+                assertEquals(400,assertThrows(ApiException.class,()->agent.expand("固态电池",invalid)).status);
+            }
+            assertEquals(List.of("en","ru","jp","fra"),targets);
             assertEquals("Bearer fixture-api-key",auth.get());
             assertEquals("BAIDU_TRANSLATION_AUTH",assertThrows(ApiException.class,()->agent.expand("bad credential")).code);
         } finally { server.stop(0); }
+    }
+
+    @Test void catalogContainsOnlySupportedTranslationTargets() {
+        var targets=BaiduSearchTranslation.LANGUAGES;
+        assertEquals(201,targets.size());
+        assertFalse(targets.containsKey("auto"));
+        assertEquals("法语",targets.get("fra").zh());
+        assertEquals("Traditional Chinese",targets.get("cht").en());
+        assertTrue(targets.values().stream().allMatch(l->l.code().matches("[a-z]{2,3}")&&!l.zh().isBlank()&&!l.en().isBlank()));
     }
 
     @Test void baiduStandardTranslationSignsTheOriginalTextAndSendsFormData() throws Exception {

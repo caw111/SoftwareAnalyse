@@ -1,6 +1,7 @@
 package cn.edu.group2.academic;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.ResponseEntity;
@@ -28,9 +29,14 @@ public class CatalogController {
                            @jakarta.validation.Valid @RequestBody JournalRankingService.Edition edition) {
         return rankings.replace(scheme,edition,auth.require(request));
     }
-    record ExpansionRequest(String q) {}
+    record ExpansionRequest(String q,List<String> languages) {}
+    @GetMapping("/works/expansions")
+    Object expansionLanguages() {
+        return BaiduSearchTranslation.LANGUAGES.values().stream()
+            .sorted(java.util.Comparator.comparing(BaiduSearchTranslation.Language::code)).toList();
+    }
     @PostMapping("/works/expansions")
-    Object expand(@RequestBody ExpansionRequest request) {return Map.of("queries",searchAgent.expand(request.q()));}
+    Object expand(@RequestBody ExpansionRequest request) {return Map.of("queries",searchAgent.expand(request.q(),request.languages()));}
     @GetMapping("/papers/search-expansions") Object searchExpansions(@RequestParam String q) {return SearchExpansion.suggest(FederatedPaperSearch.validate(q));}
     @PostMapping("/papers/external-search") Object externalSearch(@RequestBody FederatedPaperSearch.Query query,jakarta.servlet.http.HttpServletResponse response) {
         return SearchTrace.measure(response,"external",()->external.search(query));
@@ -78,6 +84,10 @@ public class CatalogController {
         if(searchAgent.enabled()) {
             var enhanced=new LinkedHashMap<>(result);
             enhanced.put("searchAgentEnabled",true);
+            if(searchAgent.usesBaidu()) {
+                enhanced.put("baiduTranslation",Map.of("defaultLanguages",searchAgent.defaultLanguages(),
+                    "canTranslate",searchAgent.canTranslate(query.q())));
+            }
             return enhanced;
         }
         if(!query.criteria().variants().isEmpty()) return result;

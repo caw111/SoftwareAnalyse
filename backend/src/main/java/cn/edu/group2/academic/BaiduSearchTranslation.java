@@ -1,6 +1,8 @@
 package cn.edu.group2.academic;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -25,6 +27,21 @@ import tools.jackson.databind.ObjectMapper;
 final class BaiduSearchTranslation {
     private static final URI ORIGIN=URI.create("https://fanyi-api.baidu.com");
     private static final Duration STANDARD_INTERVAL=Duration.ofMillis(1050);
+    record Language(String code,String zh,String en) {}
+    // Baidu target codes (not ISO codes). https://ai.baidu.com/ai-doc/MT/4kqryjku9#语种列表
+    static final Map<String,Language> LANGUAGES=loadLanguages();
+
+    private static Map<String,Language> loadLanguages() {
+        try(var input=BaiduSearchTranslation.class.getResourceAsStream("/baidu-languages.tsv");
+            var reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))) {
+            return reader.lines().map(line->{
+                String[] fields=line.split("\\t");
+                return new Language(fields[0],fields[1],fields[2]);
+            }).collect(Collectors.toUnmodifiableMap(Language::code,language->language));
+        } catch(IOException ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
+    }
     private final ObjectMapper json;
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final URI endpoint;
@@ -57,7 +74,7 @@ final class BaiduSearchTranslation {
         long deadline=System.nanoTime()+Duration.ofSeconds(12).toNanos();
         var translations=new ArrayList<String>();
         String source="auto";
-        for(String target:languages.stream().map(BaiduSearchTranslation::languageCode).distinct().toList()) {
+        for(String target:languages) {
             if(target.equals(source)) continue;
             if(apiKey.isEmpty()) waitForStandardSlot();
             long remaining=deadline-System.nanoTime();
@@ -109,7 +126,7 @@ final class BaiduSearchTranslation {
         }
     }
 
-    private static String languageCode(String tag) {
+    static String languageCode(String tag) {
         String normalized=tag.toLowerCase(Locale.ROOT);
         if(List.of("zh-hant","zh-tw","zh-hk","zh-mo").contains(normalized)) return "cht";
         String language=normalized.split("-",2)[0];
