@@ -26,6 +26,7 @@ class SearchLabTest {
     @Autowired SearchIntent intent;
     @Autowired SearchFeed feed;
     @Autowired ConceptIndex index;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired ObjectMapper json;
     @Autowired Db db;
     @Autowired ImportService imports;
@@ -94,6 +95,26 @@ class SearchLabTest {
         } finally { server.stop(0); }
     }
 
+    @Test @org.springframework.transaction.annotation.Transactional
+    void conceptCursorAdvancesOverExistingVectorsAndSurvivesWorkerRestart() {
+        String model=ConceptIndex.MODEL;
+        db.update("DELETE FROM search_concept_cursor WHERE model=?",model);
+        var page=db.rows("SELECT id,revision FROM work_revision ORDER BY revision,id LIMIT ?",ConceptIndex.BACKFILL_SIZE);
+        assertFalse(page.isEmpty());
+        var worker=new ConceptIndex(db,catalog,transactions,true);
+        worker.refresh();
+        var last=page.getLast();
+        var cursor=db.one("SELECT work_id AS id,revision FROM search_concept_cursor WHERE model=?",model);
+        assertEquals(last,cursor);
+        long count=db.count("SELECT COUNT(*) FROM search_concept_vector WHERE model=?",model);
+        assertTrue(count>0);
+        // Replay a fully indexed page. Its existing vectors must still advance the cursor.
+        db.update("UPDATE search_concept_cursor SET revision=-1,work_id='' WHERE model=?",model);
+        new ConceptIndex(db,catalog,transactions,true).refresh();
+        assertEquals(cursor,db.one("SELECT work_id AS id,revision FROM search_concept_cursor WHERE model=?",model));
+        assertEquals(count,db.count("SELECT COUNT(*) FROM search_concept_vector WHERE model=?",model));
+    }
+
     @Test void completionRevisionRelaxationAndConceptSearchShareTheSameScope() {
         var actor=new AuthService.Actor(db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString(),"admin","Admin","ADMIN");
         String term="study"+UUID.randomUUID().toString().replace("-","");
@@ -134,7 +155,7 @@ class SearchLabTest {
         assertEquals("keyword",exact.path("mode").asText());
         assertEquals(record.doi(),exact.at("/items/0/item/doi").asText());
         p.set("q","software defect prediction");
-        var fallback=json.valueToTree(new ConceptIndex(db,catalog,false).hybrid(p));
+        var fallback=json.valueToTree(new ConceptIndex(db,catalog,transactions,false).hybrid(p));
         assertEquals("keyword",fallback.path("mode").asText());
         assertEquals(record.doi(),fallback.at("/items/0/item/doi").asText());
     }

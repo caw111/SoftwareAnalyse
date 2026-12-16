@@ -6,7 +6,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,13 +20,20 @@ class ConceptIndex {
     private final Db db;
     private final CatalogService catalog;
     private final boolean enabled;
+    private final TransactionTemplate batch;
+    static final int BACKFILL_SIZE=270;
+    private static final int RECENT_SIZE=30;
+    private long retryAfter;
+    private int retrySeconds=6;
     private static final List<Pattern> DIMENSIONS=SearchExpansion.concepts().stream().map(group->
         Pattern.compile(group.stream().map(term->term.matches("^[a-zA-Z].*")?
             "(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])":Pattern.quote(term))
             .collect(java.util.stream.Collectors.joining("|")),Pattern.CASE_INSENSITIVE)).toList();
 
-    ConceptIndex(Db db,CatalogService catalog,@Value("${app.search.concepts-enabled:true}") boolean enabled) {
+    ConceptIndex(Db db,CatalogService catalog,PlatformTransactionManager manager,
+                 @Value("${app.search.concepts-enabled:true}") boolean enabled) {
         this.db=db; this.catalog=catalog; this.enabled=enabled;
+        batch=new TransactionTemplate(manager);
     }
 
     static String weights(String title,String body) {
@@ -47,25 +56,60 @@ class ConceptIndex {
         return dot==0?0:dot/Math.sqrt((double)aa*bb);
     }
 
-    // Only committed works are visible. A failed/racing batch is picked up again next tick.
     @Scheduled(fixedDelayString="${app.search.concept-delay-ms:3000}",initialDelay=5000)
-    public void refresh() {
-        if(!enabled) return;
+    public synchronized void refresh() {
+        if(!enabled || Db.now()<retryAfter) return;
         try {
-            var rows=db.rows("""
-                SELECT w.id,w.revision,w.title,w.abstract_text FROM work_revision w
-                WHERE w.type='PAPER' AND w.lifecycle_state<>'DELETED'
-                    AND NOT EXISTS (SELECT 1 FROM search_concept_vector v
-                        WHERE v.work_id=w.id AND v.revision=w.revision AND v.model=?)
-                ORDER BY w.revision DESC,w.id LIMIT 300
-                """,MODEL);
-            if(rows.isEmpty()) return;
-            db.jdbc.batchUpdate("INSERT INTO search_concept_vector(work_id,revision,model,weights) VALUES(?,?,?,?)",
-                rows.stream().map(row->new Object[]{row.get("id"),row.get("revision"),MODEL,
-                    weights(row.get("title").toString(),Objects.toString(row.get("abstractText"),""))}).toList());
+            batch.executeWithoutResult(status->indexNextPage());
+            retrySeconds=6;
         } catch(DataAccessException unavailable) {
-            LoggerFactory.getLogger(ConceptIndex.class).warn("Concept index batch unavailable, will resume on next cycle");
+            retryAfter=Db.now()+retrySeconds*1000L;
+            LoggerFactory.getLogger(ConceptIndex.class).warn("Concept index batch failed ({}), retry in {} s",
+                unavailable.getClass().getSimpleName(),retrySeconds);
+            retrySeconds=Math.min(300,retrySeconds*2);
         }
+    }
+
+    private void indexNextPage() {
+        // Serialize writers for this model. A failed insert rolls back both vectors and progress.
+        var cursors=db.rows("SELECT revision,work_id FROM search_concept_cursor WHERE model=? FOR UPDATE",MODEL);
+        if(cursors.isEmpty()) {
+            db.update("INSERT INTO search_concept_cursor(model,revision,work_id) VALUES(?,-1,'')",MODEL);
+        }
+        long revision=cursors.isEmpty()?-1:((Number)cursors.getFirst().get("revision")).longValue();
+        String workId=cursors.isEmpty()?"":cursors.getFirst().get("workId").toString();
+        var rows=page(revision,workId,false);
+        if(rows.isEmpty()) return;
+        var last=rows.getLast();
+        if(rows.size()==BACKFILL_SIZE) {
+            // Reserve part of the batch for new papers while historical pages catch up.
+            // Only the contiguous forward page may advance the durable cursor.
+            rows.addAll(page(((Number)last.get("revision")).longValue(),last.get("id").toString(),true));
+        }
+        var inserts=new ArrayList<Object[]>();
+        for(var row:rows) {
+            if(row.get("indexed")!=null || !"PAPER".equals(row.get("type")) || "DELETED".equals(row.get("lifecycleState"))) continue;
+            inserts.add(new Object[]{row.get("id"),row.get("revision"),MODEL,
+                weights(row.get("title").toString(),Objects.toString(row.get("abstractText"),""))});
+        }
+        if(!inserts.isEmpty()) {
+            db.jdbc.batchUpdate("INSERT INTO search_concept_vector(work_id,revision,model,weights) VALUES(?,?,?,?)",inserts);
+        }
+        db.update("UPDATE search_concept_cursor SET revision=?,work_id=? WHERE model=?",last.get("revision"),last.get("id"),MODEL);
+    }
+
+    private List<Map<String,Object>> page(long revision,String workId,boolean recent) {
+        // Bound the page before probing existing vectors, even on a partially built index.
+        String order=recent?"revision DESC,id DESC":"revision,id";
+        return db.rows("""
+            SELECT page.*, (SELECT 1 FROM search_concept_vector v
+                WHERE v.work_id=page.id AND v.revision=page.revision AND v.model=?) AS indexed
+            FROM (
+                SELECT id,revision,type,lifecycle_state,title,abstract_text FROM work_revision
+                WHERE revision>=? AND (revision>? OR id>?)
+                ORDER BY %s LIMIT ?
+            ) page ORDER BY page.revision,page.id
+            """.formatted(order),MODEL,revision,revision,workId,recent?RECENT_SIZE:BACKFILL_SIZE);
     }
 
     private record Candidate(String id,String title,Integer year,String doi,String lifecycleState) {

@@ -8,15 +8,15 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Missing server secret}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40", "-c", "work_mem=4MB"]
+    command: ["postgres", "-c", "shared_buffers=2GB", "-c", "max_connections=40", "-c", "work_mem=4MB"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U academic -d academic"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: unless-stopped
-    mem_limit: 768m
-    cpus: 1.0
+    mem_limit: 8g
+    cpus: 2.0
   api:
     networks: [default, edge]
     image: ${API_IMAGE:?Missing immutable release image}
@@ -55,8 +55,8 @@ services:
       - /tmp:size=64m,mode=1777
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 768m
-    cpus: 1.0
+    mem_limit: 2g
+    cpus: 1.5
   gateway:
     image: nginx:stable-alpine@sha256:901e593c95dc85f5a729f5765516321366ef4ac401821431d408897e95287d0a
     entrypoint: ["/usr/sbin/nginx"]
