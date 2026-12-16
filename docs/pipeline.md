@@ -2,7 +2,7 @@
 
 2026-12-04 的 PR 已配置 H2、PostgreSQL 17 和 Windows 桌面三项回归，完整安装包使用内置 Java 验证连通。Gradle 构建遇到官方 Maven Central 下载依赖返回 HTTP 429 时，流水线分别等待 30 秒、60 秒再次运行，连续失败后保留原退出码。测试断言失败直接使作业失败。H2 作业同时保存离线重试用例报告。[本批功能及运行包](../README.md) · [部署状态](server-setup.md)
 
-当前基线为 Group2 的 v0.5.1，服务端使用 Java 21、PostgreSQL 17 和 Docker Compose，客户端为 .NET 9 WPF。Group2 用于开发协作，main 用于生产发布。GitHub Release 提供包含 Java 运行时的一键启动包；2026-12-03 已配置用户新服务器，首次自动部署需将当前工作流和新服务器配置合入 main，见[新服务器环境](server-setup.md)。
+服务端使用 Java 21、PostgreSQL 17 和 Docker Compose，客户端为 .NET 9 WPF。Group2 用于开发协作，main 用于发布 [Windows 完整运行包](https://github.com/caw111/SoftwareAnalyse/releases/latest)和部署[生产服务](server-setup.md)。
 
 ## 下载后的本地运行
 
@@ -50,6 +50,7 @@ flowchart LR
     B --> F[main 推送通过全部检查]
     C --> F
     E --> F
+    F --> J[发布 Windows 本地 ZIP 与 SHA-256 到 GitHub Releases]
     F --> G[GHCR 镜像摘要发布]
     G --> H[部署到新服务器]
     H --> I[容器 健康状态与 HTTPS 检查]
@@ -60,10 +61,13 @@ flowchart LR
 | backend-h2 | H2 功能测试、部署失败/回滚模拟、JAR 与 SHA-256、JUnit/HTML 报告 |
 | backend-postgres | 同一测试集在独立 PostgreSQL 17 数据库运行、JUnit/HTML 报告 |
 | windows-desktop | Release 编译、自带运行时 EXE 及校验值、下载同次 H2 作业 JAR 启动 API、执行 EXE `--connection-check` |
+| local-release | main 推送通过三项检查后，校验同次构建的本地 ZIP 和连通报告，发布 ZIP 和 SHA-256 到 GitHub Releases |
 | publish | 三个检查作业均成功后，用同次 JAR 构建镜像，按提交 SHA 推送 GHCR，取得不可变摘要 |
 | deploy | 根据摘要和提交号部署，升级前备份，核对容器/readiness/后端/API TLS；失败恢复上一应用镜像 |
 
-Group2 推送、PR 和手动运行只执行检查；main 推送额外执行镜像发布和服务器部署。GitHub 已配置新服务器凭据，`ENABLE_SERVER_DEPLOYMENT=true`，`production` 环境仅允许 main 分支。当前工作流合入 main 后规则生效。部署通过服务器受限 SSH 网关执行，凭据由 GitHub Secrets 提供。生产配置见[新服务器环境](server-setup.md)，回滚边界见[部署说明](deployment.md)。
+Group2 推送、PR 和手动运行只执行检查。合并到 main 的代码触发本地包发布和镜像发布，两项并行执行。仅涉及工作流忽略路径的文档更新跳过构建。Release 标签采用 `local-运行编号-提交短哈希`。上传中断时可重跑失败作业，继续完成草稿。旧构建重跑会检查最新 main 推送，避免把下载入口退回旧版。
+
+GitHub 已配置服务器凭据，`ENABLE_SERVER_DEPLOYMENT=true`，`production` 环境仅允许 main 分支。部署通过服务器受限 SSH 网关执行，凭据由 GitHub Secrets 提供。生产配置见[服务器环境](server-setup.md)，回滚边界见[部署说明](deployment.md)。
 
 Windows 集成探测使用最终 EXE 的实际 `ApiClient`，通过公开接口读取本机 API，失败会阻断镜像发布。JSON 结果和 API 日志保存在 `desktop-api-integration` artifact。交互式完整桌面验收通过本机脚本执行。
 

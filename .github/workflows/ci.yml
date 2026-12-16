@@ -342,6 +342,65 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  local-release:
+    name: Publish the tested Windows package to GitHub Releases
+    needs: [backend-h2, backend-postgres, windows-desktop]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: local-windows-x64-${{ github.sha }}
+      - name: Verify ZIP and package connection report
+        run: |
+          set -euo pipefail
+          zip=AcademicPlatform-local-windows-x64.zip
+          sha256sum "$zip" | cmp - "$zip.sha256"
+          unzip -tq "$zip"
+          jq -e '.ok == true and .api == "http://127.0.0.1:18082"' local-package-connection.json
+      - name: Publish both assets together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Ignore retries from older pushes, even if main has since had docs-only commits.
+          latest_run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=push&branch=main&per_page=1" --jq '.workflow_runs[0].id')
+          if [[ "$latest_run" != "$GITHUB_RUN_ID" ]]; then
+            echo "A newer main build supersedes this run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          zip=AcademicPlatform-local-windows-x64.zip
+          short_sha=${GITHUB_SHA:0:7}
+          tag="local-$GITHUB_RUN_NUMBER-$short_sha"
+          title="Windows x64 本地完整运行包 · 构建 $GITHUB_RUN_NUMBER"
+          repo_url="$GITHUB_SERVER_URL/$GH_REPO"
+          cat > notes.md <<EOF
+          下载 **$zip**，完整解压到可写目录后双击 **Start.cmd**。启动后可打开[本地网页版](http://127.0.0.1:18082/api/web/)。关闭桌面后，双击 **Stop.cmd** 停止服务。
+
+          包内包含桌面客户端、Java 运行时和内置网页的后端。初次启动提供 64 条演示数据，可在网页的「更多筛选」中选择「演示数据」。升级前请先停服并备份原目录中的 backend/data。
+
+          [main 提交 $short_sha]($repo_url/commit/$GITHUB_SHA) · [构建与验证记录]($repo_url/actions/runs/$GITHUB_RUN_ID)
+
+          ZIP SHA-256 为 \`$(cut -d' ' -f1 "$zip.sha256")\`。
+          EOF
+          # Retry an interrupted upload in its draft without replacing published files.
+          state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+          if [[ "$state" == false ]]; then
+            echo "Already published $tag." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z "$state" ]]; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
+          gh release upload "$tag" "$zip" "$zip.sha256" --clobber
+          gh release edit "$tag" --target "$GITHUB_SHA" --notes-file notes.md --draft=false --latest
+          echo "[Download $zip]($repo_url/releases/download/$tag/$zip)" >> "$GITHUB_STEP_SUMMARY"
+
   publish:
     name: Publish the tested API image
     needs: [backend-h2, backend-postgres, windows-desktop]
