@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.boot.*;
 import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,10 +21,13 @@ public class SearchIndexService implements ApplicationRunner {
     private final AdvancedSearchIndex advanced;
     private final CatalogReleaseService releases;
     private record CorpusScope(long revision,boolean simulated) {}
-    private record CorpusSize(double documents,double averageLength) {}
-    private final Cache<CorpusScope,CorpusSize> corpusSizes=Caffeine.newBuilder().maximumSize(32).build();
+    private record CorpusStats(double documents,double averageLength,Cache<String,Long> frequencies) {}
+    private final Cache<CorpusScope,CorpusStats> corpora=Caffeine.newBuilder().maximumSize(32).build();
+    private final boolean postgres;
     public SearchIndexService(Db db,PlatformTransactionManager manager,AdvancedSearchIndex advanced,CatalogReleaseService releases) {
         this.db=db;this.tx=new TransactionTemplate(manager);this.advanced=advanced;this.releases=releases;
+        postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
+            "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
         tx.setTimeout(30);
     }
     /** Caller holds publication lock and transaction: a failed index never publishes new metadata. */
@@ -105,22 +109,57 @@ public class SearchIndexService implements ApplicationRunner {
         });
     }
     public record Ranking(String sql,List<Object> args) {}
+    private static final String VISIBLE_DOCUMENT="""
+        d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?) AND d.simulated=? AND d.searchable
+        AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)
+        """;
+
+    private CorpusStats corpusStats(CorpusScope scope) {
+        var row=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d WHERE "
+            +VISIBLE_DOCUMENT,scope.revision(),scope.revision(),scope.simulated(),scope.revision());
+        return new CorpusStats(((Number)row.get("n")).doubleValue(),((Number)row.get("avgLength")).doubleValue(),
+            Caffeine.newBuilder().maximumSize(2048).build());
+    }
+
+    private Map<String,Long> documentFrequencies(CorpusScope scope,Set<? extends String> missing) {
+        var args=new ArrayList<Object>(missing);
+        String marks=String.join(",",Collections.nCopies(missing.size(),"?"));
+        String predicate;
+        long revision=scope.revision();
+        if(postgres && !scope.simulated()) {
+            // Every posting has a document FK. Check just the exceptions to real visibility
+            // using search_document_exceptions_idx, including intervals closed after this snapshot.
+            predicate="""
+                t.revision<=? AND NOT EXISTS (
+                    SELECT 1 FROM search_document d WHERE d.work_id=t.work_id AND d.revision=t.revision
+                        AND (d.simulated OR NOT d.searchable OR d.valid_to<=?)
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM work_merge m WHERE m.source_id=t.work_id AND m.revision<=?
+                )
+                """;
+            Collections.addAll(args,revision,revision,revision);
+        } else {
+            predicate="EXISTS (SELECT 1 FROM search_document d WHERE d.work_id=t.work_id AND d.revision=t.revision AND "
+                +VISIBLE_DOCUMENT+")";
+            Collections.addAll(args,revision,revision,scope.simulated(),revision);
+        }
+        var frequency=new HashMap<String,Long>();
+        for(String term:missing) frequency.put(term,0L);
+        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+
+                ") AND "+predicate+" GROUP BY t.term",args.toArray())) {
+            frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
+        }
+        return frequency;
+    }
+
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
         return ranking(revision,simulated,terms,false);
     }
     Ranking ranking(long revision,boolean simulated,List<String> terms,boolean bulk) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
-        String visible="d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?) AND d.simulated=? AND d.searchable AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)";
-        var scope=List.<Object>of(revision,revision,simulated,revision);
-        var population=corpusSizes.get(new CorpusScope(revision,simulated),ignored->{
-            var row=db.one("SELECT COUNT(*) AS n,COALESCE(AVG(d.token_count),1) AS avg_length FROM search_document d WHERE "+visible,scope.toArray());
-            return new CorpusSize(((Number)row.get("n")).doubleValue(),((Number)row.get("avgLength")).doubleValue());
-        });
-        var frequencyArgs=new ArrayList<Object>(terms);frequencyArgs.addAll(scope);
-        var frequency=new HashMap<String,Long>();
-        for(var row:db.rows("SELECT t.term,COUNT(*) AS df FROM search_term t WHERE t.term IN ("+marks+") AND EXISTS(SELECT 1 FROM search_document d WHERE d.work_id=t.work_id AND d.revision=t.revision AND "+visible+") GROUP BY t.term",frequencyArgs.toArray())) {
-            frequency.put(row.get("term").toString(),((Number)row.get("df")).longValue());
-        }
+        var scope=new CorpusScope(revision,simulated);
+        var population=corpora.get(scope,this::corpusStats);
+        var frequency=population.frequencies().getAll(terms,missing->documentFrequencies(scope,missing));
         // Compute full-corpus statistics once; H2 otherwise re-expands the grouped CTE per result row.
         double n=population.documents();var cases=new ArrayList<String>();var args=new ArrayList<Object>();
         for(String term:terms) {

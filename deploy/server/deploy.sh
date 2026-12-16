@@ -6,15 +6,17 @@ readonly root=/opt/academic-platform
 readonly revision=$1 digest=$2
 readonly image="ghcr.io/caw111/softwareanalyse-api@$digest"
 cd "$root"
-exec 9>deploy.lock
-flock -w 300 9 || { echo 'Another deployment is active.' >&2; exit 75; }
+readonly lib=/usr/local/lib/academic-platform
+source "$lib/backup.sh"
+exec 9>>deploy.lock
+flock -w 2400 9 || { echo 'Another deployment is active.' >&2; exit 75; }
 
 auth_dir=
 partial=
 cleanup() {
   unset registry_token
   if [[ -n $partial ]]; then
-    rm -f -- "$partial"
+    rm -f -- "$partial" "$partial.verified"
   fi
   if [[ -n $auth_dir ]]; then
     [[ $auth_dir == /* && ${auth_dir%/*} == "$root" && ${auth_dir##*/} =~ ^\.registry-auth\.[A-Za-z0-9]{6}$ ]] || {
@@ -30,50 +32,64 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# The workflow sends two bounded lines; neither credential is a command-line argument.
+# The workflow sends two bounded lines followed by the verified web bundle.
 IFS= read -r -t 15 -n 128 registry_user
 IFS= read -r -t 15 -n 8192 registry_token
 [[ $registry_user =~ ^[A-Za-z0-9-]{1,39}$ && ${#registry_token} -ge 20 && ${#registry_token} -lt 8192 ]] || exit 65
 auth_dir=$(mktemp -d "$root/.registry-auth.XXXXXX")
+web_archive=$auth_dir/web.tar.gz
+timeout 120s head -c 8388609 >"$web_archive"
+(( $(stat -c %s "$web_archive") <= 8388608 )) || exit 65
 export DOCKER_CONFIG=$auth_dir
 printf '%s' "$registry_token" | timeout --signal=TERM --kill-after=10s 60s docker login ghcr.io --username "$registry_user" --password-stdin >/dev/null 9>&-
 unset registry_token
 
 timeout --signal=TERM --kill-after=10s 3600s docker pull "$image" 9>&-
-actual_revision=$(timeout --signal=TERM --kill-after=10s 30s docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 9>&-)
+labels=$(timeout --signal=TERM --kill-after=10s 30s docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}|{{index .Config.Labels "io.academic.backend"}}|{{index .Config.Labels "io.academic.migrations"}}|{{index .Config.Labels "io.academic.web"}}' 9>&-)
+IFS='|' read -r actual_revision backend migrations web <<<"$labels"
 [[ $actual_revision == "$revision" ]] || {
   echo 'Image revision does not match the tested commit.' >&2; exit 65;
 }
 
 compose() { docker compose --env-file "$root/secrets.env" --env-file "$root/release.env" -f "$root/compose.yml" "$@"; }
+# Legacy releases have no trustworthy fingerprints. Force a pre-migration dump.
+has_web=false
+if [[ -n $backend || -n $migrations || -n $web || -s $web_archive ]]; then
+  [[ $web =~ ^[0-9a-f]{64}$ && $backend =~ ^[0-9a-f]{64}$ && $migrations =~ ^[0-9a-f]{64}$ ]] || exit 65
+  [[ $(sha256sum "$web_archive" | cut -d' ' -f1) == "$web" ]] || exit 65
+  has_web=true
+elif [[ -L web/public/.live ]]; then
+  echo 'Missing web archive for a gateway-managed release.' >&2
+  exit 65
+fi
+activate_web() {
+  if $has_web; then python3 "$lib/web-release.py" "$web_archive"; fi
+}
+
 mkdir -p backups releases
 previous=false
 if [[ -f release.env ]]; then
-  # Leave PostgreSQL space for checkpoints, WAL and migration indexes. Bound
-  # this dump even when it grows beyond the largest previous archive.
-  available_kib=$(df -Pk backups | awk 'NR == 2 { print $4 }')
-  [[ $available_kib =~ ^[0-9]+$ ]] || exit 74
-  budget_kib=$((available_kib - 12 * 1024 * 1024))
-  largest_bytes=$(find backups -maxdepth 1 -type f -name 'pre-*.dump' -printf '%s\n' | sort -rn | sed -n '1p')
-  if (( budget_kib <= 0 || budget_kib * 1024 < ${largest_bytes:-0} )); then
-    echo 'Insufficient disk for a database backup with 12 GiB reserved. Archive older backups first.' >&2
-    exit 73
+  kind=migration
+  if $has_web && grep -Fxq "MIGRATIONS_HASH=$migrations" release.env; then
+    kind=ordinary
+    if grep -Fxq "BACKEND_HASH=$backend" release.env; then
+      # Compare with the last running backend, even when main skipped commits.
+      if ! activate_web; then
+        printf '%s %s %s web-failed\n' "$(date -u +%FT%TZ)" "$revision" "$digest" >>deployments.log
+        exit 1
+      fi
+      sed '/^WEB_RELEASE_SHA=/d' release.env >release.next.env
+      printf 'WEB_RELEASE_SHA=%s\n' "$revision" >>release.next.env
+      mv release.next.env release.env
+      cp release.env "releases/${revision}.env"
+      printf '%s %s %s web-success\n' "$(date -u +%FT%TZ)" "$revision" "$digest" >>deployments.log
+      echo "Deployed web $revision without restarting the API."
+      exit 0
+    fi
   fi
+  backup_catalog "$kind"
   cp release.env release.previous.env
   previous=true
-  # Preserve the pre-migration database. Never restore a production database automatically.
-  compose up -d --no-build --pull missing --wait --wait-timeout 90 db
-  backup="backups/pre-${revision}-$(date -u +%Y%m%dT%H%M%SZ).dump"
-  partial="$backup.partial"
-  echo "Backing up database with a ${budget_kib} KiB limit."
-  (
-    ulimit -f "$budget_kib"
-    compose exec -T db pg_dump -U academic -d academic -Fc >"$partial"
-  )
-  dump_bytes=$(stat -c %s "$partial")
-  (( dump_bytes > 0 && dump_bytes < budget_kib * 1024 )) || exit 74
-  mv -- "$partial" "$backup"
-  partial=
 fi
 printf 'API_IMAGE=%s\nRELEASE_SHA=%s\n' "$image" "$revision" >release.next.env
 mv release.next.env release.env
@@ -83,7 +99,13 @@ verify_release() {
     curl --fail --silent --show-error --max-time 10 http://127.0.0.1:18081/api/reference >/dev/null &&
     curl --fail --silent --show-error --max-time 10 --noproxy '*' --cacert "$root/tls/server-ca.pem" --connect-to 1.94.41.142:8080:127.0.0.1:8080 https://1.94.41.142:8080/api/reference >/dev/null
 }
-if verify_release; then
+if verify_release && activate_web; then
+  # An interrupted or failed first attempt must never authorize a web-only retry.
+  if $has_web; then
+    cp release.env release.next.env
+    printf 'BACKEND_HASH=%s\nMIGRATIONS_HASH=%s\nWEB_RELEASE_SHA=%s\n' "$backend" "$migrations" "$revision" >>release.next.env
+    mv release.next.env release.env
+  fi
   cp release.env "releases/${revision}.env"
   printf '%s %s %s success\n' "$(date -u +%FT%TZ)" "$revision" "$digest" >>deployments.log
   echo "Deployed $revision; readiness and public API passed."

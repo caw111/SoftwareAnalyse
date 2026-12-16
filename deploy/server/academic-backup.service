@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up Academic Platform PostgreSQL and retain three verified archives
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/academic-platform/backup.sh
+TimeoutStartSec=4h
+UMask=0077

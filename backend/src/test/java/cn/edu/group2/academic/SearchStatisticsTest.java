@@ -12,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  "app.demo=true","app.demo-count=64","management.server.port=0"})
 class SearchStatisticsTest {
  @Autowired Db db;@Autowired ImportService imports;@Autowired CatalogService catalog;
+ @Autowired SearchIndexService index;
  AuthService.Actor admin;
  @BeforeEach void setup() {var row=db.one("SELECT id FROM app_user WHERE username='admin'");admin=new AuthService.Actor(row.get("id").toString(),"admin","Admin","ADMIN");}
  String unique() {return UUID.randomUUID().toString();}
@@ -185,6 +186,29 @@ class SearchStatisticsTest {
    assertEquals(expected,((Number)item.get("relevanceScore")).doubleValue(),1e-9);
    assertEquals(((Number)all.stream().filter(row->row.get("id").equals(item.get("id"))).findFirst().orElseThrow().get("relevanceScore")).doubleValue(),((Number)item.get("relevanceScore")).doubleValue(),1e-9);
   }
+ }
+ @Test void realFrequenciesRespectClosedIntervalsDemoPostingsAndCachedMisses() {
+  String key=unique(), first="real"+unique().replace("-",""), next="next"+unique().replace("-","");
+  long old=publish(realPaper(key,first,1000),paper(unique(),first,"","2024",null,List.of(),unique()));
+  long current=publish(realPaper(key,next,2000));
+  for(long version:List.of(old,current,old)) {
+   long documents=db.count("""
+       SELECT COUNT(*) FROM search_document d WHERE NOT d.simulated AND d.searchable
+       AND d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?)
+       AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)
+       """,version,version,version);
+   var ranking=index.ranking(version,false,List.of(first,next));
+   double present=Math.log(1+(documents-0.5)/1.5);
+   double absent=Math.log(1+(documents+0.5)/0.5);
+   assertEquals(version==old?present:absent,(double)ranking.args().get(1),1e-12);
+   assertEquals(version==old?absent:present,(double)ranking.args().get(3),1e-12);
+   assertEquals(ranking.args().get(1),index.ranking(version,false,List.of(first)).args().get(1));
+  }
+ }
+ private ImportService.WorkInput realPaper(String key,String title,long time) {
+  return new ImportService.WorkInput("PAPER",title,"2024","10.77777/"+key,null,null,null,"","Calibration",
+      null,null,"UNKNOWN",false,key,"https://example.org/"+key,
+      List.of(new ImportService.Contributor(null,"Alice","AUTHOR",null)),List.of(),List.of(),Map.of(),null,time);
  }
  @Test void identifierAliasCanMatchWithoutAllTokensAndHistoricalTermsNeverCombineAcrossRevisions() {
   String field=unique(),target=unique(),alias="10.77777/alias"+unique().replace("-",""),query="https://doi.org/"+alias;

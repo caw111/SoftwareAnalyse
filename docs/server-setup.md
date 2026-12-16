@@ -114,7 +114,32 @@ curl --fail http://127.0.0.1:8081/actuator/health/readiness
 
 常规更新不删除数据卷。部署失败时只回退应用镜像，不自动恢复数据库；后续数据库迁移需要保持旧应用兼容。服务器重建时应保留并加密备份 CA、数据库和服务器配置，CA 私钥不得提交到 Git。
 
-## 首次部署失败与脚本更新
+## 当前发布和备份策略
+
+PR 仍跑 H2、PostgreSQL 和 Windows 检查。纯文档、报告、图表推送按工作流中的 `paths-ignore` 跳过。只有原仓库的 `main` 推送通过检查且开启生产部署时才会走 SSH。临近部署时再次比对主分支的发布文件，跳过已经过时的构建。正在执行的生产部署不会被下一次推送取消。
+
+CI 将后端目录、Flyway 的 Java 和 SQL 迁移目录、同一次测试的网页压缩包摘要写入镜像标签。服务器按镜像摘要拉取并核对提交号和网页包，使用上一次成功发布的 `release.env` 判断变更。首次升级没有历史摘要时会执行一次完整发布。CI 不会远程覆盖服务器脚本、Compose 或 Nginx 配置。
+
+| 触发条件 | 服务器动作 |
+| --- | --- |
+| 后端和迁移摘要均相同 | 原子切换网关静态目录，校验 HTTPS 首页，失败恢复原目录。保留 API 镜像和数据库，不触发备份 |
+| 普通后端升级 | 复用北京时间当天最近一份校验通过的完整备份。没有可复用备份时先做全量导出 |
+| 迁移变化或缺少上次发布的摘要 | 已有数据库的部署强制新建完整备份，再启动候选 API。健康检查或网页切换失败会回退应用，数据库保持迁移后的状态 |
+| 每天北京时间 03:00 | `academic-backup.timer` 启动独立全量备份，与部署共用 `deploy.lock`，错过的定时任务在启动后补跑 |
+
+备份仅存放在本机 `/opt/academic-platform/backups`。导出前按最大历史备份估算空间，预留 12 GiB 并限制本次文件大小。`pg_dump -Fc` 先写临时文件，校验关键表目录和整份归档可读后才转正。校验凭据记录文件设备、inode、大小和修改时间，文件发生变化后需复验。按完成时间合并轮换定时和部署前备份，只保留最近 **3 份**。多次迁移可在一天内占用多个名额。校验失败会停止清理并保留旧备份。完整读取不能替代隔离恢复演练，也无法防范整机磁盘损坏。
+
+更新旧服务器时先核对部署锁及本机配置，保留已有密钥和卷。按 `bootstrap.sh` 的安装路径同步 `backup.sh`、`web-release.py`、两个 `academic-backup.*` 单元和 `deploy.sh`。网关须挂载 `./web:/srv/academic-web:ro` 并加载本版 `serve.conf`，先做 `nginx -t` 再单独重建网关。脚本和网关应先于新工作流生效。用以下命令核对定时器与归档。
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now academic-backup.timer
+systemctl list-timers --all academic-backup.timer
+sudo journalctl -u academic-backup.service -n 30 --no-pager
+sudo find /opt/academic-platform/backups -maxdepth 1 -type f -name '*.dump' -printf '%T+ %s %f\n' | sort -r
+```
+
+## 首次部署失败与脚本更新（历史记录）
 
 2026 年 12 月 4 日 21:04（北京时间），从工作站使用项目 CA 直连 `https://1.94.41.142:8080/api/reference`，TCP 连接失败，未取得 HTTP 响应。PR #4 仍在等待合入 main。此探针只记录公网入口状态，服务器内的旧任务和锁状态需要在主机上核实。
 

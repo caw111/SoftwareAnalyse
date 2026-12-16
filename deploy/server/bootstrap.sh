@@ -13,8 +13,10 @@ install -m 644 "$source_dir/nginx.conf" "$root/nginx.conf"
 install -m 755 "$source_dir/prepare-tls.sh" /usr/local/sbin/academic-prepare-tls
 /usr/local/sbin/academic-prepare-tls --init
 install -m 644 "$source_dir/academic-api-cert.service" "$source_dir/academic-api-cert.timer" /etc/systemd/system/
+install -m 755 "$source_dir/backup.sh" "$source_dir/web-release.py" /usr/local/lib/academic-platform/
+install -m 644 "$source_dir/academic-backup.service" "$source_dir/academic-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now academic-api-cert.timer
+systemctl enable --now academic-api-cert.timer academic-backup.timer
 install -m 755 "$source_dir/deploy.sh" /usr/local/sbin/academic-deploy
 install -m 755 "$source_dir/ssh-deploy-gateway.py" /usr/local/lib/academic-platform/ssh-deploy-gateway
 if [[ ! -f $root/secrets.env ]]; then

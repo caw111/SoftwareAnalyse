@@ -3,6 +3,15 @@ name: CI and deployment
 on:
   push:
     branches: [Group2, main]
+    # A documentation-only push must not displace a pending production run.
+    paths-ignore:
+      - 'docs/**'
+      - 'images/**'
+      - 'Submit/**'
+      - '**/*.md'
+      - '**/*.pdf'
+      - '需求分析/**'
+      - '汇报成果/**'
   pull_request:
     branches: [Group2, main]
   workflow_dispatch:
@@ -18,7 +27,7 @@ permissions:
 
 # PR updates may cancel obsolete checks. Main pushes never interrupt deployment.
 concurrency:
-  group: academic-ci-${{ github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
+  group: academic-ci-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -27,6 +36,7 @@ env:
   CRAWL_PRECHECK_ENABLED: 'false'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   IMAGE_NAME: ghcr.io/caw111/softwareanalyse-api
+  RELEASE_PATHS: backend frontend/web deploy/server .github/workflows/ci.yml scripts/prepare-web-image.py scripts/package-web.py
 
 jobs:
   hosted-performance:
@@ -343,6 +353,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      release_tree: ${{ steps.image.outputs.release_tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -352,6 +363,11 @@ jobs:
         with:
           name: api-jar-${{ github.sha }}
           path: backend/build/libs/
+      - name: Download the tested web bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: academic-web-${{ github.sha }}
+          path: ${{ runner.temp }}/web
       - name: Check the JAR checksum
         working-directory: backend
         run: sha256sum --check build/libs/academic-platform-api.jar.sha256
@@ -400,12 +416,20 @@ jobs:
               break
             fi
           done
+          backend=$(git ls-tree -r HEAD -- backend | sha256sum | cut -d' ' -f1)
+          migrations=$(git ls-tree -r HEAD -- backend/src/main/{resources,java}/db/migration | sha256sum | cut -d' ' -f1)
+          web=$(sha256sum "$RUNNER_TEMP/web/academic-web.tar.gz" | cut -d' ' -f1)
+          tree=$(git ls-tree -rz HEAD -- $RELEASE_PATHS | grep -zvE '\.(md|pdf)$' | sha256sum | cut -d' ' -f1)
+          printf 'release_tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
           docker buildx create --name academic-ci-builder --driver docker-container --use
           docker buildx build \
             --platform linux/amd64 \
             --file "$recipe" \
             "${target[@]}" \
             --build-arg "REVISION=$GITHUB_SHA" \
+            --label "io.academic.backend=$backend" \
+            --label "io.academic.migrations=$migrations" \
+            --label "io.academic.web=$web" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag "$IMAGE_NAME:$GITHUB_SHA" \
@@ -444,20 +468,46 @@ jobs:
           rm -f "$DOCKER_CONFIG/config.json"
 
   deploy:
-    name: Deploy API and verify readiness
+    name: Deploy the current main release and verify readiness
     needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse' && vars.ENABLE_SERVER_DEPLOYMENT == 'true'
     runs-on: ubuntu-24.04
-    # Allow for a 60-minute pull, catalog backup, index migrations and rollback.
-    timeout-minutes: 150
+    # Include a running daily dump, the registry pull, backup, migrations and rollback.
+    timeout-minutes: 195
     environment: production
     concurrency:
       group: academic-production
       cancel-in-progress: false
     permissions:
       packages: read
+      contents: read
     steps:
+      - name: Download the same verified web bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: academic-web-${{ github.sha }}
+          path: ${{ runner.temp }}/web
+      - name: Read the main tree just before deployment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+      - name: Skip superseded releases without interrupting an active deployment
+        id: current
+        env:
+          TESTED_TREE: ${{ needs.publish.outputs.release_tree }}
+        run: |
+          set -euo pipefail
+          current=$(git ls-tree -rz HEAD -- $RELEASE_PATHS | grep -zvE '\.(md|pdf)$' | sha256sum | cut -d' ' -f1)
+          if [[ "$current" == "$TESTED_TREE" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'A newer main release is pending. Skipped SSH deployment.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Pull the exact digest through the restricted SSH gateway
+        if: steps.current.outputs.deploy == 'true'
         shell: bash
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
@@ -484,9 +534,11 @@ jobs:
           trap 'rm -f "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir "$ssh_dir"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          # The forced command reads two bounded lines. Neither token nor private
-          # key is placed in command arguments, a repository file, or the log.
-          printf '%s\n%s\n' "$REGISTRY_USER" "$GHCR_TOKEN" |
+          # Two bounded credential lines followed by the image-bound web bundle.
+          {
+            printf '%s\n%s\n' "$REGISTRY_USER" "$GHCR_TOKEN"
+            cat "$RUNNER_TEMP/web/academic-web.tar.gz"
+          } |
             ssh -F /dev/null -T \
               -i "$ssh_dir/key" -p "$DEPLOY_PORT" \
               -o BatchMode=yes -o IdentitiesOnly=yes \
