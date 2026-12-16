@@ -1,5 +1,5 @@
-# PR #5's deployed image. CI verifies its JAR against the tested release before reuse.
-FROM ghcr.io/caw111/softwareanalyse-api@sha256:bf10382627125c4492f819a782dcbff596447d5a37e012884406ba558c41dd60 AS cached
+# Full runtime deployed by run 49725527974 (a024658). Pin a full image, never a delta.
+FROM ghcr.io/caw111/softwareanalyse-api@sha256:7fac9c1ae8742ee367d3bcef15af4efd95a063213087bd5c626e746bf182455b AS cached
 
 FROM cached AS web
 COPY --chown=10001:10001 web/ /srv/academic-static/api/web/
