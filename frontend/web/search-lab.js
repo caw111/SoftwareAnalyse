@@ -560,7 +560,10 @@
     const q = params.get('q');
     if (q) {
       const run = button('混合检索',()=>hybrid(params,state,signal),'page-link');
-      (results.querySelector('.search-suggestions') || document.querySelector('#result-summary')).append(' ',run);
+      run.prepend(elem('span','icon i-graph'));
+      const external = results.querySelector('.external-action');
+      if (external) external.before(run);
+      else document.querySelector('#result-summary').append(' ',run);
       const cards = results.querySelectorAll('[data-work-id]');
       data.items.forEach((item,i)=>{if (cards[i]) explain(item,cards[i],q,data.exactLookup);});
     }

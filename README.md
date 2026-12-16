@@ -54,7 +54,9 @@ $env:BAIDU_TRANSLATE_API_KEY = Read-Host -MaskInput '百度翻译 API Key'
 .\scripts\start-local.ps1
 ```
 
-如果开通的是通用文本翻译，使用 `BAIDU_TRANSLATE_APP_ID` 和 `BAIDU_TRANSLATE_SECRET_KEY` 两个环境变量。两种百度凭据都配置时优先使用 API Key。百度凭据齐备时，扩展检索把显式提交的关键词发给百度翻译。已有本地后端需先停止再重新启动，以读取新环境变量。[百度 API Keys 管理](https://fanyi-api.baidu.com/manage/apiKey)
+如果开通的是通用文本翻译，也可使用 `BAIDU_TRANSLATE_APP_ID` 和 `BAIDU_TRANSLATE_SECRET_KEY` 两个环境变量。两种百度凭据都配置时优先使用 API Key。已有本地后端需先停止再重新启动，以读取新环境变量。[百度 API Keys 管理](https://fanyi-api.baidu.com/manage/apiKey)
+
+启用百度翻译后，网页版默认在提交普通关键词且零命中时把检索词发送给百度翻译，自动补查一次。可在搜索框下关闭「零结果时用百度翻译扩展」。也可点击「百度翻译扩展检索」手动补查。右键点击该按钮或点旁边的语种下拉箭头，可按名称或代码选择 1 至 4 个目标语种。「保存」用于后续检索，「保存并检索」立即应用。设置保存在当前浏览器，清除扩展会恢复原结果。
 
 **Ollama。** 未配置百度凭据时，可使用本地模型。
 

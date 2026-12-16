@@ -24,6 +24,7 @@
   <script defer src="discovery.js"></script>
   <script defer src="constellation.js"></script>
   <script defer src="insights.js"></script>
+  <script defer src="translation.js"></script>
   <script defer src="portal.js"></script>
   <script defer src="search-lab.js"></script>
   <link rel="stylesheet" href="preferences.css">
@@ -72,6 +73,9 @@
           <a id="save-search" href="account.html#subscriptions"><span class="icon i-pin"></span>保存检索</a>
           <a href="lists.html" data-hub><span class="icon i-books"></span>专题书单</a>
           <a href="community.html" data-hub><span class="icon i-person"></span>课题组</a>
+          <label class="auto-translation" hidden title="仅将检索关键词发送给百度翻译">
+            <input type="checkbox" id="auto-translation" checked>零结果时用百度翻译扩展
+          </label>
         </nav>
         <nav class="topic-search" data-section="catalog" aria-labelledby="topic-search-heading">
           <h2 id="topic-search-heading">研究主题</h2>

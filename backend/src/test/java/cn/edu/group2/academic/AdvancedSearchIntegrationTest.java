@@ -84,6 +84,14 @@ class AdvancedSearchIntegrationTest {
     JsonNode search(Map<String,List<String>> parameters) throws Exception {return ok("GET","/api/works?"+query(parameters),null,null);}
     List<String> resultIds(JsonNode response) {var found=new ArrayList<String>();for(var item:response.get("items")) found.add(item.get("id").asText());return found;}
     List<String> names(JsonNode response) {var reverse=new HashMap<String,String>();ids.forEach((key,id)->reverse.put(id,key));return resultIds(response).stream().map(id->reverse.getOrDefault(id,"UNEXPECTED:"+id)).toList();}
+    @Test void languageCatalogIsAvailableWithoutProviderCredentials() throws Exception {
+        var response=request("GET","/api/works/expansions",null,null);
+        assertEquals(200,response.statusCode());
+        var languages=json.readTree(response.body());
+        assertEquals(201,languages.size());
+        assertTrue(languages.valueStream().anyMatch(item->item.path("code").asText().equals("jp")
+            && item.path("zh").asText().equals("日语") && item.path("en").asText().equals("Japanese")));
+    }
     @Test void offersLocalExpansionForKnownTermsWithoutAProvider() throws Exception {
         var parameters=fixedParameters();
         parameters.put("q",List.of("变异测试"));

@@ -48,7 +48,8 @@ final class SearchAgent {
     @Value("${app.search-agent.intent-enabled:${APP_SEARCH_AGENT_INTENT_ENABLED:true}}") boolean intentEnabled=true;
     @Value("${app.search-agent.token:${APP_SEARCH_AGENT_TOKEN:}}") String token="";
     @Value("${app.search-agent.timeout-ms:${APP_SEARCH_AGENT_TIMEOUT_MS:5000}}") int timeoutMs=5000;
-    private final Cache<String,List<String>> cache=Caffeine.newBuilder().maximumSize(256).expireAfterWrite(Duration.ofMinutes(15)).build();
+    private record ExpansionKey(String query,List<String> languages) {}
+    private final Cache<ExpansionKey,List<String>> cache=Caffeine.newBuilder().maximumSize(256).expireAfterWrite(Duration.ofMinutes(15)).build();
 
     SearchAgent(ObjectMapper json,@Value("${app.search-agent.url}") String baseUrl,@Value("${app.search-agent.model}") String model,
                 @Value("${app.search-agent.languages}") String languages,BaiduSearchTranslation baidu) {
@@ -56,9 +57,10 @@ final class SearchAgent {
         this.baidu=baidu;
         slots=new Semaphore(baidu.enabled()?1:2);
         this.model=model.strip();
-        targetLanguages=Arrays.stream(languages.split(",",-1)).map(String::strip).distinct().toList();
-        if(targetLanguages.size()>SearchExpansion.MAX_ALTERNATIVES||targetLanguages.stream().anyMatch(tag->!LANGUAGE.matcher(tag).matches()))
+        var configured=Arrays.stream(languages.split(",",-1)).map(String::strip).distinct().toList();
+        if(configured.size()>SearchExpansion.MAX_ALTERNATIVES||configured.stream().anyMatch(tag->!LANGUAGE.matcher(tag).matches()))
             throw new IllegalArgumentException("扩展检索需要 1 至 4 个逗号分隔的语言标签");
+        targetLanguages=baidu.enabled()?configured.stream().map(BaiduSearchTranslation::languageCode).distinct().toList():configured;
         instructions=INSTRUCTIONS.formatted(String.join(", ",targetLanguages));
         if(baidu.enabled()||this.model.isEmpty()) {
             endpoint=null;
@@ -73,6 +75,15 @@ final class SearchAgent {
     }
 
     boolean enabled() {return baidu.enabled()||endpoint!=null;}
+
+    boolean usesBaidu() {return baidu.enabled();}
+
+    List<String> defaultLanguages() {return targetLanguages;}
+
+    boolean canTranslate(String query) {
+        return usesBaidu() && SearchExpansion.validVariant(query) && !SearchIntent.identifier(query)
+            && !SearchTerms.queryTerms(query).isEmpty();
+    }
 
     boolean intentConfigured() {return intentEnabled && endpoint!=null;}
 
@@ -108,18 +119,27 @@ final class SearchAgent {
     }
 
     List<String> expand(String input) {
+        return expand(input,null);
+    }
+
+    List<String> expand(String input,List<String> languages) {
         if(!enabled()) throw new ApiException(503,"SEARCH_AGENT_DISABLED","当前服务未启用扩展检索");
+        if(languages!=null && (!usesBaidu() || languages.isEmpty() || languages.size()>SearchExpansion.MAX_ALTERNATIVES
+                || languages.stream().anyMatch(code->code==null || !BaiduSearchTranslation.LANGUAGES.containsKey(code))
+                || languages.stream().distinct().count()!=languages.size()))
+            throw ApiException.bad("请选择 1 至 4 个不同的百度翻译目标语种");
         String query=Objects.toString(input,"").strip();
         if(!SearchExpansion.validVariant(query)) throw ApiException.bad("扩展检索需要 160 字以内的单行关键词");
         var terms=SearchTerms.query(query);
         if(terms.isEmpty()||SearchIntent.identifier(query)) return List.of();
-        return cache.get(query,key->generate(key,terms));
+        var request=new ExpansionKey(query,languages==null?targetLanguages:List.copyOf(languages));
+        return cache.get(request,key->generate(key,terms));
     }
 
-    private List<String> generate(String query,List<String> terms) {
+    private List<String> generate(ExpansionKey request,List<String> terms) {
         if(!slots.tryAcquire()) throw new ApiException(429,"SEARCH_AGENT_BUSY","扩展检索暂时繁忙，请稍后重试");
         try {
-            var candidates=baidu.enabled()?baidu.translate(query,targetLanguages):generateWithOllama(query);
+            var candidates=usesBaidu()?baidu.translate(request.query(),request.languages()):generateWithOllama(request.query());
             return SearchExpansion.selectAlternatives(terms,candidates).stream().map(SearchExpansion.Alternative::query).toList();
         } catch(InterruptedException ex) {
             Thread.currentThread().interrupt();
