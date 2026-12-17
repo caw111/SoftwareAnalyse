@@ -69,10 +69,12 @@ function showAuthForm() {
   const tab = location.hash.slice(1);
   if (!registration) loginTab.href = sections.has(tab) ? location.hash : '#login';
   syncHeader(loginTab.hash.slice(1));
-  document.querySelector('#auth-heading').textContent = registration ? '注册账号' : '登录工作台';
+  const heading = registration ? '注册账号' : '登录工作台';
+  document.querySelector('#auth-heading').textContent = heading;
+  window.setPageTitle(heading);
   document.querySelector('#auth-intro').textContent = registration
-    ? '建立个人文献库，申请科研身份，认领研究成果。'
-    : '整理收藏，跟进阅读，回到上一次检索。';
+    ? '注册后可收藏成果、申请科研身份并认领本人贡献。'
+    : '登录后可查看收藏、阅读记录和申请进度。';
   loginForm.hidden = registration;
   registerForm.hidden = !registration;
   loginTab.parentElement.hidden = !registration;
@@ -158,7 +160,7 @@ function renderIdentity() {
   role.textContent = roleNames[user.role] || user.role;
   document.querySelector('#workspace-user').replaceChildren(literal(name),role);
   document.querySelector('.workspace-avatar').textContent = Array.from(name.trim())[0]?.toUpperCase() || '';
-  document.querySelector('#workspace-title').textContent = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
+  document.querySelector('[data-desk=workspace]').lastChild.textContent = user.role === 'ADMIN' ? '申请审核' : '我的申请';
   document.querySelector('.desk-section-label').textContent = user.role === 'ADMIN' ? '平台管理' : '研究与账号';
   deskTools.replaceChildren();
   for (const [key,label] of Object.entries(workspaceTools(user))) {
@@ -224,6 +226,19 @@ function displayDesk() {
   const section = sections.get(tab);
   syncHeader(tab);
   const route = section || Object.hasOwn(workspaceTools(user),tab) || tab === 'claim' ? tab : 'workspace';
+  const labels = {library:'我的收藏',reading:'阅读记录',searches:'检索历史',claim:'申请详情',...workspaceTools(user)};
+  const home = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
+  const page = labels[route] || home;
+  const groups = {
+    '收藏与阅读':['library','reading','searches','lab','compare'],
+    '订阅与通知':['subscriptions','inbox'],
+    '账号设置':['profile','resume','privacy','quota'],
+    '成果与申请':['outcomes','statistics','claim'],
+    '数据管理':['admin','crawl']
+  };
+  const group = Object.keys(groups).find(key => groups[key].includes(route));
+  document.querySelector('#workspace-title').textContent = group || home;
+  window.setPageTitle(page);
   for (const item of deskNav.querySelectorAll('[data-desk]')) {
     if (item.dataset.desk === route) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -341,5 +356,6 @@ mountRecovery(document.querySelector('.recovery'),request);
 if (location.hash === '#card') {
   const card = document.querySelector('#research-card');
   card.hidden = false;
+  window.setPageTitle('学术名片');
   publicCard(card,request,intent.get('scholar'));
 } else restoreSession();

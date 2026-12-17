@@ -74,16 +74,18 @@ async function run() {
     const button = name => page.getByRole('button',{name,exact:true});
     await page.locator('article[data-work-id="p1"]').waitFor();
     assert.deepEqual(await page.evaluate(() => window.rendered),['2872','p1']);
+    assert.equal(await page.locator('.query-subject').innerText(),'ai');
+    assert.match(await page.title(),/^ai · 检索结果/);
     assert.match(await page.locator('#result-summary').innerText(),/213,778/);
     assert.match(await page.locator('#pagination').innerText(),/最多可浏览 1,001 页/);
     assert.equal(await link('下一页').count(),0);
-    await button('复制快照链接').click();
+    await button('复制本页链接').click();
     assert.equal(await page.evaluate(() => window.snapshot),home+'?q=ai&revision=2872&page=1000');
     await page.locator('#advanced-search > summary').click();
     await page.locator('#reference-status').filter({hasText:'暂无可用领域'}).waitFor();
     assert.equal(await page.locator('select[name=institution]').isDisabled(),true);
     assert.equal(await page.locator('select[name=jcr]').isVisible(),false);
-    await link('最新目录首页').click();
+    await link('用最新数据重查').click();
     await page.locator('#reference-status').filter({hasText:'来源机构按整篇论文匹配'}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('revision'),'2873');
     assert.equal(new URL(page.url()).searchParams.get('page'),null);
@@ -112,6 +114,7 @@ async function run() {
     await page.locator('.result-link').first().click();
     await page.locator('#detail h1').waitFor();
     assert.equal(await page.evaluate(() => window.renderedDetail),paper.title);
+    assert.equal(await page.title(),paper.title + ' · 论文详情 · 学术成果平台');
     await page.goto(home+'?q=ai&page=1001');
     await link('保留条件，返回第一页').click();
     await page.locator('article[data-work-id="p1"]').waitFor();
@@ -119,6 +122,7 @@ async function run() {
     assert.equal(searches.at(-1).get('page'),'0');
     saved = true;
     await page.goto(home);
+    assert.equal(await page.locator('#results-heading').innerText(),'全部成果');
     await page.locator('article[data-work-id="p1"]').waitFor();
     await page.locator('[data-view="statistics"]').first().click();
     await page.locator('.snapshot-status').filter({hasText:'R2872 → R2873'}).waitFor();

@@ -581,7 +581,7 @@
     [/^(\d+)\s*区$/, 'Tier $1'],
     [/^(\d{4}) 年$/, '$1'],
     [/^(.+)（当前版本不可用）$/, '$1 (unavailable in this version)'],
-    [/^复制快照链接 · 固定目录 (R\d+)，第 (\d+) 页$/, 'Copy snapshot link · Catalog $1, page $2'],
+    [/^链接保留数据版本 (R\d+)，第 (\d+) 页$/, 'Copy snapshot link · Catalog $1, page $2'],
     [/^共 ([\d,]+) 项成果$/, '$1 results'],
     [/^共 ([\d,]+) 篇论文$/, '$1 papers'],
     [/^arXiv (.+) 精确匹配(?: ·)?$/, 'Exact match for arXiv $1'],

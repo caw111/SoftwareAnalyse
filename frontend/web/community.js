@@ -288,6 +288,16 @@
   Hub.start(async()=>{
     const tabs=el('nav',null,'hub-tabs');
     const mode=['forum','cases','feed','teams'].find(k=>query.has(k))||(!token()&&!ids.length&&!query.has('team')?'feed':'teams');
+    const pages = {
+      teams:['课题组协作','与组员共享文献，分配阅读任务，记录组会。'],
+      forum:['学术问答','围绕研究问题或具体成果提问和回复。'],
+      cases:['举报与屏蔽','查看举报处理进度、提交申诉或管理屏蔽名单。'],
+      feed:['社区动态','查看热门检索词、论文下载榜和关注动态。']
+    };
+    const [heading,description] = pages[query.has('team') ? 'teams' : mode];
+    document.querySelector('.hub-intro h1').textContent = heading;
+    document.querySelector('.hub-intro p').textContent = description;
+    window.setPageTitle(heading);
     for(const [k,name] of Object.entries({teams:'我的课题组',forum:'学术问答',cases:'举报与屏蔽',feed:'社区动态'})){
       const a=link(name,route({[k]:1}));if(k===mode)a.setAttribute('aria-current','page');tabs.append(a);
     }

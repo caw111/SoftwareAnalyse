@@ -386,18 +386,18 @@
   });
 
   function snapshotControls(data) {
-    const latest = routeLink('最新目录首页', {revision:null, page:null}, 'snapshot-latest');
-    latest.title = '最新目录首页 · 保留检索条件';
-    const copy = el('button','page-link snapshot','复制快照链接');
+    const latest = routeLink('用最新数据重查', {revision:null, page:null}, 'snapshot-latest');
+    latest.title = '保留检索条件，用最新数据从第一页开始查询';
+    const copy = el('button','page-link snapshot','复制本页链接');
     copy.type = 'button';
     const url = changedUrl({revision:data.revision, page:data.page || null});
-    copy.title = '复制快照链接 · 固定目录 R' + data.revision + '，第 ' + (data.page + 1) + ' 页';
+    copy.title = '链接保留数据版本 R' + data.revision + '，第 ' + (data.page + 1) + ' 页';
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(url.href);
         copy.textContent = '已复制';
         copy.classList.add('copied');
-        setTimeout(()=>{copy.textContent='复制快照链接';copy.classList.remove('copied')},2400);
+        setTimeout(()=>{copy.textContent='复制本页链接';copy.classList.remove('copied')},2400);
       } catch {
         const field = el('input');
         field.readOnly = true;
@@ -599,8 +599,8 @@
       ? topicName + ' · 共 ' + format.format(data.total) + ' 篇论文'
       : '共 ' + format.format(data.total) + ' 项成果';
     if (data.quickSearch) {
-      summary.textContent = topic ? topicName + ' · 快速结果' : '快速结果';
-      summary.append(' · ', routeLink('完整检索与精确总数', { complete: 'true', page: null }, 'page-link'));
+      summary.textContent = topic ? topicName + ' · 部分结果' : '部分结果';
+      summary.append(' · ', routeLink('查看全部结果和准确总数', { complete: 'true', page: null }, 'page-link'));
     }
     if (data.exactLookup) {
       summary.prepend('精确匹配 · ');
@@ -690,6 +690,30 @@
   const {renderStats, renderDetail} = window.AcademicInsights.create({
     statistics, detail, el, types, format, routeLink, externalLink, directoryLink, notice, render
   });
+
+  function describeView(view, state) {
+    if (view === 'detail') {
+      window.setPageTitle('成果详情');
+      return;
+    }
+    const stats = view === 'statistics';
+    const filtered = ['q','topic','type','from','to','variant',...advancedKeys].some(key => state.get(key));
+    const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
+    const topicName = topic && window.uiSource(topic);
+    const subject = state.get('q') || state.get('booleanQuery');
+    const type = state.getAll('type').length === 1 && types[state.get('type')];
+    const label = stats ? (filtered ? '筛选结果统计' : '全部成果统计')
+      : !filtered ? '全部成果' : type ? type + '检索结果' : '检索结果';
+    const heading = document.querySelector(stats ? '#stats-heading' : '.search-intro h1');
+    heading.textContent = stats || filtered ? label : '检索学术成果';
+    if (subject || topicName) {
+      const scope = el('span','query-subject',subject || topicName);
+      if (subject) scope.translate = false;
+      heading.append(scope);
+    }
+    if (!stats) document.querySelector('#results-heading').textContent = filtered ? '符合条件的成果' : '全部成果';
+    window.setPageTitle(label,subject || topicName);
+  }
 
   function syncNavigation(view, liveDashboard=false) {
     const scope = new URLSearchParams(location.search).get('dataset') === 'demo' ? '?dataset=demo' : '';
@@ -821,6 +845,7 @@
     for (const key of multiKeys) form.elements.namedItem('extra_' + key).value = state.getAll(key).slice(1).join('\n');
     const target = view === 'detail' ? detail : view === 'statistics' ? statistics : results;
     syncNavigation(view);
+    describeView(view,state);
     syncTopics(topic);
     showRevision(state.get('revision'));
     for (const node of document.querySelectorAll('[data-dataset-label]')) node.textContent = dataset === 'demo' ? '演示数据' : '真实数据';
@@ -907,6 +932,7 @@
         }, request);
       }
       else {
+        window.setPageTitle(types[data.type] ? types[data.type] + '详情' : '成果详情',data.title);
         renderDetail(data);
         document.dispatchEvent(new CustomEvent('academic:detail', {detail:{work:data,detail}}));
       }
