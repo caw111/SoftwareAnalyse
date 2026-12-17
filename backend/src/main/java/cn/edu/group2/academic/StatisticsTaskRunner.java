@@ -23,6 +23,11 @@ public class StatisticsTaskRunner {
         if(enabled) executeOne();
     }
 
+    @Scheduled(initialDelay=15000,fixedDelayString="${app.statistics.snapshot-poll-ms:60000}")
+    public void refreshSnapshots() {
+        if(enabled) catalog.refreshStatistics(15*60_000L);
+    }
+
     boolean executeOne() {
         var lease=tasks.claimNext();
         if(lease==null) return false;

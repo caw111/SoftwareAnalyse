@@ -28,6 +28,8 @@ public class CatalogService {
     private final CatalogReleaseService releases;
     private final JournalRankingService rankings;
     private final boolean postgres;
+    private final StatisticsSnapshots snapshots;
+    @Value("${app.statistics.worker-enabled:true}") private boolean automaticStatistics;
     private final int statisticsInlineLimit;
     private final TransactionTemplate catalogReadTransaction;
     private final TransactionTemplate statisticsReadTransaction;
@@ -53,7 +55,9 @@ public class CatalogService {
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
     private final Cache<Query,Map<String,Object>> optionCache=Caffeine.newBuilder().maximumSize(16).expireAfterAccess(Duration.ofMinutes(10)).build();
     public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases,JournalRankingService rankings,
-                          PlatformTransactionManager transactions,@Value("${app.statistics.inline-limit:10000}") int statisticsInlineLimit) {
+                          PlatformTransactionManager transactions,StatisticsSnapshots snapshots,
+                          @Value("${app.statistics.inline-limit:10000}") int statisticsInlineLimit) {
+        this.snapshots=snapshots;
         this.statisticsInlineLimit=statisticsInlineLimit;
         catalogReadTransaction=new TransactionTemplate(transactions);
         catalogReadTransaction.setReadOnly(true);
@@ -723,13 +727,26 @@ public class CatalogService {
     }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> stats(Query q) {
+        return stats(q,false);
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> stats(Query q,boolean allowPrevious) {
         requireAvailable(q);
         var scope=StatisticsTaskService.normalized(q,q.revision());
-        var snapshots=db.rows("SELECT result_json FROM statistics_task WHERE snapshot_key=? AND state='SUCCESS' ORDER BY sequence_no DESC LIMIT 1",
+        var manual=db.rows("SELECT result_json FROM statistics_task WHERE snapshot_key=? AND state='SUCCESS' ORDER BY sequence_no DESC LIMIT 1",
             StatisticsTaskService.key(json,scope));
-        if(!snapshots.isEmpty()) return json.readValue(snapshots.getFirst().get("resultJson").toString(), new tools.jackson.core.type.TypeReference<Map<String,Object>>() {});
+        if(!manual.isEmpty()) return json.readValue(manual.getFirst().get("resultJson").toString(), new tools.jackson.core.type.TypeReference<Map<String,Object>>() {});
         var ready=statsCache.getIfPresent(scope);
         if(ready!=null) return ready;
+        var saved=snapshots.load(scope,allowPrevious);
+        if(saved!=null) return saved;
+        // An unpinned dashboard never starts an expensive scan. During initial warmup
+        // keep polling the latest completed scope, even if imports advance the catalog.
+        if(allowPrevious&&automaticStatistics&&StatisticsSnapshots.scheduled(scope))
+            return Map.of("statisticsStatus","PROCESSING","awaitingSnapshot",true,
+                "notes","后台正在生成首份统计，完成后会自动显示。");
+        var progress=pendingPublicStatistics(scope);
+        if(progress!=null) return progress;
         var filter=filter(scope);
         var overview=overviewCache.get(scope,key->statisticsOverview(key,filter));
         var metrics=(Map<?,?>)overview.get("metrics");
@@ -738,10 +755,20 @@ public class CatalogService {
 
         return scheduleStatistics(scope,overview);
     }
-    Map<String,Object> pendingPublicStatistics(Query query) {
-        var scope=StatisticsTaskService.normalized(query,query.revision());
-        var ready=statsCache.getIfPresent(scope);
-        if(ready!=null) return ready;
+    void refreshStatistics(long minimumInterval) {
+        long revision=releases.resolve(null);
+        for(String dataset:List.of("real","demo")) {
+            for(String type:List.of("","PAPER")) {
+                var scope=StatisticsSnapshots.standard(dataset,type,revision);
+                // Keep one queue slot for interactive filters and coalesce new revisions while busy.
+                if(pendingStatistics.size()>=2) return;
+                if(pendingStatistics.stream().anyMatch(q->q.dataset().equals(dataset)&&q.type().equals(type)
+                    &&StatisticsSnapshots.scheduled(q))) continue;
+                if(snapshots.due(scope,minimumInterval)) scheduleStatistics(scope,null);
+            }
+        }
+    }
+    private Map<String,Object> pendingPublicStatistics(Query scope) {
         var overview=overviewCache.getIfPresent(scope);
         if(pendingStatistics.contains(scope)) return statisticsProgress(scope,overview,"PROCESSING");
         if(failedStatistics.getIfPresent(scope)!=null) return statisticsProgress(scope,overview,"FAILED");
@@ -772,6 +799,8 @@ public class CatalogService {
                 var base=overview==null?overviewCache.get(scope,key->statisticsOverview(key,filter)):overview;
                 return aggregate(scope,filter,base,partial->overviewCache.put(scope,partial));
             });
+            long completed=snapshots.save(scope,result);
+            result.put("snapshotAt",completed);
             statsCache.put(scope,result);
         } catch(RuntimeException ex) {
             failedStatistics.put(scope,true);

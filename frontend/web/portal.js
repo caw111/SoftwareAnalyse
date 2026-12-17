@@ -691,7 +691,7 @@
     statistics, detail, el, types, format, routeLink, externalLink, directoryLink, notice, render
   });
 
-  function syncNavigation(view) {
+  function syncNavigation(view, liveDashboard=false) {
     const scope = new URLSearchParams(location.search).get('dataset') === 'demo' ? '?dataset=demo' : '';
     document.querySelector('.brand').href = './' + scope;
     document.querySelector('[data-directory]').href = 'directory.html' + scope;
@@ -699,7 +699,9 @@
     for (const section of document.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== view;
     for (const link of document.querySelectorAll('[data-view]')) {
       const target = link.dataset.view;
-      link.href = changedUrl({ view: target === 'catalog' ? null : target, work: null });
+      const url = changedUrl({ view: target === 'catalog' ? null : target, work: null });
+      if (target === 'statistics' && liveDashboard) url.searchParams.delete('revision');
+      link.href = url;
       link.dataset.route = '';
       if (target === view || (target === 'catalog' && view === 'detail')) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
@@ -833,7 +835,7 @@
     pagination.replaceChildren();
     summary.textContent = '';
     target.setAttribute('aria-busy', 'true');
-    target.replaceChildren(el('p', 'loading-state', view === 'statistics' ? '正在读取统计概览，首次计算可能需要一些时间…' : '正在读取…'));
+    target.replaceChildren(el('p', 'loading-state', view === 'statistics' ? '正在读取统计结果…' : '正在读取…'));
     const params = new URLSearchParams();
     const revision = state.get('revision');
     if (revision !== null) params.set('revision', revision);
@@ -852,6 +854,7 @@
     }
     const endpoint = workId ? '/api/works/' + encodeURIComponent(workId) : view === 'statistics' ? '/api/statistics' : '/api/works';
     try {
+      if (view === 'statistics' && revision === null) params.set('latestSnapshot','true');
       let data = await readCatalog(endpoint, params, request.signal);
       if (data.searchStatus) {
         params.delete('quick');
@@ -870,7 +873,12 @@
       if (data.revision != null && String(data.revision) !== state.get('revision')) {
         history.replaceState(null, '', changedUrl({ revision: data.revision }));
         displayedQuery = location.search;
-        syncNavigation(view);
+        // Initial catalog reads pin the result list. Its default statistics tab can use
+        // a completed dashboard. Explicit revision links and filtered views stay pinned.
+        const dashboard = view === 'catalog' && revision === null &&
+          [...params.keys()].every(key => ['dataset','sort','quick','page','size','type'].includes(key)) &&
+          (!params.has('type') || (params.getAll('type').length === 1 && params.get('type') === 'PAPER'));
+        syncNavigation(view, dashboard);
       }
       showRevision(data.revision);
       requestAnimationFrame(() => { if (!request.signal.aborted) referenceOptions(); });
@@ -881,8 +889,21 @@
         resumeList();
       }
       else if (view === 'statistics') {
-        params.set('revision', data.revision);
-        await renderStats(data, () => readCatalog(endpoint, params, request.signal), request);
+        if (!data.awaitingSnapshot) {
+          params.set('revision', data.revision);
+          params.delete('latestSnapshot');
+        }
+        await renderStats(data, async () => {
+          const update = await readCatalog(endpoint, params, request.signal);
+          if (data.awaitingSnapshot && !request.signal.aborted && update.revision != null) {
+            history.replaceState(null, '', changedUrl({revision:update.revision}));
+            displayedQuery = location.search;
+            syncNavigation(view);
+            showRevision(update.revision);
+            referenceOptions();
+          }
+          return update;
+        }, request);
       }
       else {
         renderDetail(data);

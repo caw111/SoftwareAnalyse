@@ -331,6 +331,18 @@ window.AcademicInsights = Object.freeze({
         }
       }
       statistics.replaceChildren(grid);
+      if (data.snapshotAt) {
+        const stamp = el('div','snapshot-status');
+        const time = el('time','',new Date(data.snapshotAt).toLocaleString());
+        time.dateTime = new Date(data.snapshotAt).toISOString();
+        stamp.append(el('span','','统计生成时间'),time);
+        if (data.currentRevision > data.revision) {
+          stamp.append(el('span','', 'R' + data.revision + ' → R' + data.currentRevision),
+            el('span','','当前展示上次完成的统计，后台会自动更新'));
+        }
+        stamp.append(routeLink('查看最新统计',{revision:null},'page-link'));
+        statistics.prepend(stamp);
+      }
       if (data.metrics?.total) {
         const scope = new URLSearchParams(location.search);
         for (const name of ['page','size','view','complete','work','keyword']) scope.delete(name);

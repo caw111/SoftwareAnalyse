@@ -38,6 +38,8 @@
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:24px 0;
   background:linear-gradient(105deg,#151d33,#121828 46%,#191831)
 }
+#statistics .snapshot-status {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;color:var(--muted);font-size:.88rem}
+#statistics .snapshot-status .page-link {margin-left:auto}
 #statistics .stat-grid:empty {display:none}
 #statistics .stat-card {position:relative;min-width:0;padding:0 var(--pad)}
 #statistics .stat-card+.stat-card {border-left:1px solid #303951}
