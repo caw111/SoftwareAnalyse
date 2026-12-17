@@ -115,6 +115,38 @@ async function run() {
     await page.locator('#detail h1').waitFor();
     assert.equal(await page.evaluate(() => window.renderedDetail),paper.title);
     assert.equal(await page.title(),paper.title + ' · 论文详情 · 学术成果平台');
+    await page.goto(home);
+    const by = page.locator('#search-by');
+    const primary = page.locator('.query-label input');
+    await primary.fill('Alice');
+    await by.selectOption('author');
+    assert.equal(await primary.getAttribute('name'),'author');
+    assert.equal(await primary.inputValue(),'Alice');
+    await primary.press('Enter');
+    await page.locator('.search-intro h1').filter({hasText:'按作者检索论文'}).waitFor();
+    await page.locator('article[data-work-id="p1"]').waitFor();
+    assert.equal(searches.at(-1).get('author'),'Alice');
+    assert.equal(searches.at(-1).has('q'),false);
+    await page.reload();
+    assert.equal(await by.inputValue(),'author');
+    await page.locator('#advanced-search > summary').click();
+    await page.locator('input[name=sourceInstitution]').fill('University');
+    await page.locator('input[name=q]').fill('Testing');
+    await button('应用筛选').click();
+    await page.locator('.query-subject').filter({hasText:'Testing'}).waitFor();
+    for (const [field,value] of Object.entries({author:'Alice',sourceInstitution:'University',q:'Testing'})) {
+      assert.equal(new URL(page.url()).searchParams.get(field),value);
+      assert.equal(await page.locator('input[name='+field+']').count(),1);
+    }
+    await page.goBack();
+    await page.locator('.query-label input[name=author]').waitFor();
+    await page.locator('select[name=type]').selectOption('PATENT');
+    assert.equal(await by.inputValue(),'q');
+    assert.equal(await by.locator('option[value=author]:disabled').count(),1);
+    assert.equal(await page.locator('input[name=author]').isDisabled(),true);
+    await button('检索').click();
+    await page.locator('.search-intro h1').filter({hasText:'授权专利检索结果'}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('author'),false);
     await page.goto(home+'?q=ai&page=1001');
     await link('保留条件，返回第一页').click();
     await page.locator('article[data-work-id="p1"]').waitFor();

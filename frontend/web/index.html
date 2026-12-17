@@ -46,11 +46,22 @@
   <main class="catalog-main" id="catalog-main">
     <div class="search-region">
       <div class="masthead">
-        <div class="search-intro" data-section="catalog">
-          <h1>检索学术成果</h1>
+        <div class="scope-row">
+          <div class="search-intro" data-section="catalog">
+            <h1>检索学术成果</h1>
+          </div>
+          <label class="type-select"><span class="sr-only">成果类型</span><select name="type" form="search-form"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
         </div>
         <div class="search-line" role="search" aria-label="成果检索">
-          <label class="type-select"><span class="sr-only">成果类型</span><select name="type" form="search-form"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
+          <label class="type-select"><span class="sr-only">检索字段</span>
+            <select id="search-by">
+              <option value="q">关键词</option>
+              <option value="author">作者</option>
+              <option value="sourceInstitution">署名机构</option>
+              <option value="venue">期刊或会议</option>
+              <option value="field">研究领域</option>
+            </select>
+          </label>
           <label class="query-label"><span class="sr-only">检索关键词</span>
             <input form="search-form" name="q" type="search" placeholder="输入题名、关键词、DOI 或 arXiv ID" maxlength="500" aria-keyshortcuts="/">
           </label>
@@ -83,7 +94,7 @@
             <label class="sort-by" data-section="catalog"><span class="sr-only">排序</span><span class="icon i-sort" aria-hidden="true"></span><select name="sort"><option value="relevance">相关度排序</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
           </header>
           <details class="advanced" id="advanced-search">
-            <summary><span class="icon i-filter" aria-hidden="true"></span>更多筛选</summary>
+            <summary><span class="icon i-filter" aria-hidden="true"></span>高级检索</summary>
             <div class="filter-content">
               <h2>成果年份与每页条数</h2>
               <div class="filters primary-filters">
@@ -100,9 +111,10 @@
                 <label hidden>中科院分区 <select name="cas"><option value="">全部分区</option></select></label>
               </div>
               <small id="boolean-search-help">支持 AND、OR、NOT、括号和英文双引号。短语按题名和摘要匹配。</small>
-              <h2>数据来源、作者与机构</h2>
+              <h2>同时满足以下条件</h2>
               <div class="filters">
                 <label>数据目录 <select name="dataset"><option value="real">真实数据</option><option value="demo">演示数据</option></select></label>
+                <label id="secondary-query" hidden>检索关键词 </label>
                 <label>作者姓名 <input name="author" maxlength="200" placeholder="支持部分姓名"></label>
                 <label>来源机构 <input name="sourceInstitution" list="source-institutions" maxlength="300" placeholder="按论文署名机构筛选"></label><datalist id="source-institutions"></datalist>
                 <label>历史署名机构 <select name="institution"><option value="">全部机构</option></select></label>

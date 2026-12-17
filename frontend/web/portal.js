@@ -64,6 +64,8 @@
       control.disabled = noPapers;
       control.parentElement.title = noPapers ? '此条件仅适用于论文' : '';
     }
+    for (const option of searchBy.options) option.disabled = form.elements[option.value].disabled;
+    if (mainInput.disabled) showSearchField('q');
   }
   const splitLines = value => String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const externalForm = document.querySelector('#external-search-form');
@@ -157,6 +159,42 @@
   const backTop = document.querySelector('#back-top');
   const applied = document.querySelector('#applied-filters');
   const queryField = form.elements.q;
+  const searchBy = document.querySelector('#search-by');
+  const mainLabel = document.querySelector('.query-label');
+  const fieldTitles = {author:'按作者检索论文',sourceInstitution:'按署名机构检索论文',venue:'按期刊或会议检索',field:'按研究领域检索'};
+  const fieldSlots = {q:document.querySelector('#secondary-query')};
+  for (const key of Object.keys(fieldTitles)) fieldSlots[key] = form.elements[key].parentElement;
+  let mainInput = queryField;
+
+  // Each field keeps one real form control and its validation, hints and URL parameter.
+  function showSearchField(key, carryText=false) {
+    const next = form.elements[key];
+    if (next.disabled || next === mainInput) return;
+    if (carryText && !next.value && mainInput.value.length <= next.maxLength) {
+      next.value = mainInput.value;
+      mainInput.value = '';
+    } else if (carryText && mainInput.value) {
+      advanced.open = true;
+    }
+    const oldSlot = fieldSlots[mainInput.name];
+    oldSlot.append(mainInput);
+    oldSlot.hidden = false;
+    mainInput.removeAttribute('aria-keyshortcuts');
+    next.setAttribute('form',form.id);
+    next.setAttribute('aria-keyshortcuts','/');
+    mainLabel.append(next);
+    mainLabel.title = '';
+    fieldSlots[key].hidden = true;
+    searchBy.value = key;
+    mainLabel.querySelector('span').textContent = key === 'q' ? '检索关键词' : window.uiSource(searchBy.selectedOptions[0]);
+    mainInput = next;
+  }
+  searchBy.addEventListener('change',() => {
+    showSearchField(searchBy.value,true);
+    mainInput.focus();
+    referenceOptions();
+    applyChanges.hidden = false;
+  });
   const applyChanges = document.querySelector('#apply-changes');
   let lastSelection;
   let displayedQuery;
@@ -187,10 +225,10 @@
   });
   document.addEventListener('keydown',event => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
-    if (event.key === '/' && !event.target.closest('input,select,textarea,[contenteditable]') && queryField.getClientRects().length) {
+    if (event.key === '/' && !event.target.closest('input,select,textarea,[contenteditable]') && mainInput.getClientRects().length) {
       event.preventDefault();
-      queryField.focus();
-      queryField.select();
+      mainInput.focus();
+      mainInput.select();
     }
     if (event.key === 'Escape' && !event.target.matches('input[type=search]:not(:placeholder-shown)')) {
       const drawer = event.target.closest('details[open]');
@@ -315,7 +353,7 @@
   }
 
   async function referenceOptions() {
-    if (!advanced.open) return;
+    if (!advanced.open && !['field','sourceInstitution'].includes(mainInput.name)) return;
     const revision = new URL(location.href).searchParams.get('revision');
     const dataset = form.elements.dataset.value;
     const scope = dataset + ':' + revision;
@@ -707,10 +745,12 @@
     const filtered = ['q','topic','type','from','to','variant',...advancedKeys].some(key => state.get(key));
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
     const topicName = topic && window.uiSource(topic);
-    const subject = state.get('q') || state.get('booleanQuery');
+    const key = Object.keys(fieldTitles).find(name => state.get(name));
+    const subject = state.get('q') || state.get('booleanQuery') || (key && state.get(key));
     const type = state.getAll('type').length === 1 && types[state.get('type')];
     const label = stats ? (filtered ? '筛选结果统计' : '全部成果统计')
-      : !filtered ? '全部成果' : type ? type + '检索结果' : '检索结果';
+      : !filtered ? '全部成果' : key && !state.get('q') && !state.get('booleanQuery') ? fieldTitles[key]
+      : type ? type + '检索结果' : '检索结果';
     const heading = document.querySelector(stats ? '#stats-heading' : '.search-intro h1');
     heading.textContent = stats || filtered ? label : '检索学术成果';
     if (subject || topicName) {
@@ -862,6 +902,7 @@
       fromYear: state.get('from') || '', toYear: state.get('to') || ''
     })) form.elements.namedItem(field).value = value;
     updateTypeFilters();
+    showSearchField(Object.keys(fieldSlots).find(key => state.get(key) && !form.elements[key].disabled) || 'q');
     applyChanges.hidden = true;
     renderFilterTags(state);
     form.elements.namedItem('toYear').setCustomValidity('');
@@ -989,10 +1030,10 @@
   document.querySelector('.search-region').addEventListener('input',event => {
     if (event.target.form === form && !['sort','size','q'].includes(event.target.name)) applyChanges.hidden = false;
   });
-  // These two controls are associated via the form attribute in the masthead.
+  // The type selector and current primary field are outside the form.
   form.elements.type.addEventListener('input',updateTypeFilters);
   form.elements.type.addEventListener('change',updateTypeFilters);
-  queryField.addEventListener('input',() => toYear.setCustomValidity(''));
+  mainLabel.addEventListener('input',() => toYear.setCustomValidity(''));
   for (const field of [form.elements.sort,form.elements.size]) {
     field.addEventListener('change', () => {
       const key = field.name;
