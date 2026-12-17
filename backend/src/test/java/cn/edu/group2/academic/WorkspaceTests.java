@@ -105,6 +105,12 @@ class WorkspaceTests {
             if(n==2||n==10) {
                 assertEquals(n,response.path("rows").size());
                 assertEquals("private method",response.path("rows").get(0).path("fields").path("method").asText());
+                var facts=response.path("rows").get(0).path("evidence");
+                assertFalse(facts.path("summary").asText("").isBlank());
+                assertFalse(facts.path("authors").isEmpty());
+                assertFalse(facts.toString().contains("private method"));
+                var saved=call(token,"me/lab/comparisons/"+response.path("id").asText(),null,200);
+                assertEquals(facts,saved.path("rows").get(0).path("evidence"));
                 call(other,"me/lab/comparisons/"+response.path("id").asText(),null,404);
             }
         }

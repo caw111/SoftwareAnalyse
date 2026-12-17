@@ -15,14 +15,14 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 class StudyReader {
     private static final Map<String,String> FIELDS=Map.of(
-        "question","目标|问题|探讨|旨在|研究|aim|problem|investigat|objective",
+        "question","目标|问题|探讨|旨在|研究|aim|problem|investigat|objective|purpose|this (study|paper)|we (examine|explore)",
         "contribution","提出|贡献|改善|提升|propos|contribut|improv",
-        "method","方法|算法|采用|模型|分析|method|model|approach|algorithm|analy",
+        "method","方法|算法|采用|模型|分析|访谈|问卷|method|model|approach|algorithm|analy|interview|survey|qualitative|experiment",
         "dataset","数据集|数据源|样本|dataset|corpus|sample",
         "baseline","基线|对照|baseline|benchmark|compar",
         "metrics","指标|精度|率|结果|准确|%|metric|accuracy|auc|f1|score|result",
         "limitations","局限|不足|尚不|不能|威胁|limit|threat|however|unable",
-        "sample","样本|受试|参与者|sample|participants?|subjects?",
+        "sample","样本|受试|参与者|受访者|sample|participants?|subjects?|respondents?|interviewees?",
         "conditions","条件|环境|设置|交叉验证|setting|environment|cross.validation",
         "openSource","开源|源代码|代码公开|open.source|github|code is available");
     static Set<String> editableFields(){return FIELDS.keySet();}

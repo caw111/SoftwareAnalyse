@@ -31,6 +31,11 @@
 .account-page .comparison thead th:first-child { z-index:3; }
 .account-page .comparison .page-link,.account-page #research-card .lab-record .page-link { background:none; padding:0; border:0; color:var(--periwinkle); }
 .account-page .comparison textarea { min-height:64px; }
+.account-page .comparison td { line-height:1.6; overflow-wrap:anywhere; }
+.account-page .comparison th small { display:block; font-weight:400; margin-top:.35rem; }
+.account-page .comparison [data-diff=true] th small { color:var(--accent); font-weight:600; }
+.account-page .comparison [hidden] { display:none; }
+.account-page .comparison thead .page-link { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
 .account-page .recovery .desk-form { margin-top:1rem; }
 .account-page .recovery > summary { color:var(--accent); font-size:.84rem; }
 .account-page #research-card .desk-heading div { flex:1; }

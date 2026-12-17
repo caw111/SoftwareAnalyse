@@ -20,7 +20,10 @@ public class ReadingLab {
     private final CatalogReleaseService releases;
     private final ObjectMapper json;
 
-    ReadingLab(Db db,AuthService auth,PrivateImport imports,CatalogService catalog,CatalogReleaseService releases,ObjectMapper json) {
+    private final StudyReader reader;
+
+    ReadingLab(Db db,AuthService auth,PrivateImport imports,CatalogService catalog,CatalogReleaseService releases,ObjectMapper json,StudyReader reader) {
+        this.reader=reader;
         this.db=db; this.auth=auth; this.imports=imports; this.catalog=catalog; this.releases=releases; this.json=json;
     }
 
@@ -182,6 +185,20 @@ public class ReadingLab {
         return Map.of("ok",true);
     }
 
+    // Keep the public snapshot independent of annotations, including when saving a draft.
+    private Map<String,Object> evidence(Map<String,Object> work) {
+        var extracted=reader.analyze(work,"","extract");
+        var facts=new LinkedHashMap<String,Object>();
+        if (work.get("contributors") instanceof List<?> people)
+            facts.put("authors",people.stream().filter(Map.class::isInstance)
+                .map(v->Objects.toString(((Map<?,?>)v).get("name"),"")).filter(v->!v.isBlank()).toList());
+        for (String key:List.of("keywords","directions","summary"))
+            if (extracted.containsKey(key)) facts.put(key,extracted.get(key));
+        if (extracted.get("fields") instanceof Map<?,?> excerpts)
+            excerpts.forEach((key,value)->facts.put(key.toString(),value));
+        return facts;
+    }
+
     record Compare(@Size(max=36) String id,@Size(max=100) String name,@NotBlank String dataset,Long revision,
                    @NotNull @Size(min=2,max=10) List<@NotBlank @Size(max=36) String> ids,
                    @Size(max=10) Map<String,@NotNull @Size(max=11) Map<String,@NotNull @Size(max=1000) String>> edits) {}
@@ -212,6 +229,7 @@ public class ReadingLab {
             }
             var row=new LinkedHashMap<String,Object>();
             for (String key:List.of("title","year","doi","venue","contentRevision")) row.put(key,work.get(key));
+            row.put("evidence",evidence(work));
             row.put("id",id);row.put("fields",fields);
             rows.add(row);
         }
