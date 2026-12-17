@@ -149,7 +149,15 @@ public class CollaborationService implements ResearchBlockPolicy {
             }
             case "INVITE","APPROVE","REMOVE","ROLE","TRANSFER" -> {
                 if(!user.equals(owner))throw ApiException.forbidden();
-                String target=lookup(text(c.username()));
+                String target;
+                if(c.action().equals("INVITE")) {
+                    String handle=Objects.toString(c.username(),"").strip().replaceFirst("^[@＠]","").strip();
+                    if(handle.isBlank()) throw ApiException.bad("请输入对方在本站注册的用户名");
+                    var matches=db.rows("SELECT id FROM app_user WHERE username=? AND closed_at IS NULL",handle.toLowerCase(Locale.ROOT));
+                    if(matches.isEmpty()) throw ApiException.bad("无法邀请该账号。请核对本站用户名，或请对方先注册。");
+                    target=matches.getFirst().get("id").toString();
+                    if(target.equals(owner)) throw ApiException.bad("你已是组长，无需邀请自己");
+                } else target=lookup(text(c.username()));
                 if(target.equals(owner))throw ApiException.bad("不能修改自己的成员角色");
                 if(!c.action().equals("REMOVE") && blocked(user,target))throw ApiException.forbidden();
                 var access="EDITOR".equals(c.access())?"EDITOR":"READER";
