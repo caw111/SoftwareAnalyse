@@ -25,9 +25,9 @@ on:
 permissions:
   contents: read
 
-# PR updates may cancel obsolete checks. Main pushes never interrupt deployment.
+# Allow main checks to overlap an older deployment. Serialize the two writers below.
 concurrency:
-  group: academic-ci-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
+  group: academic-ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_id || github.event_name == 'workflow_dispatch' && inputs.hosted_performance && 'hosted-performance' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -343,6 +343,9 @@ jobs:
           compression-level: 0
 
   local-release:
+    concurrency:
+      group: academic-windows-release
+      queue: max
     name: Publish the tested Windows package to GitHub Releases
     needs: [backend-h2, backend-postgres, windows-desktop]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'caw111/SoftwareAnalyse'
@@ -467,14 +470,23 @@ jobs:
           recipe=backend/Dockerfile.runtime
           context=backend
           target=()
+          mode=full
+          bytes=$(stat -c %s backend/build/libs/academic-platform-api.jar)
+          payload=$bytes
           for layer in web jar-delta; do
             if [[ -d "$RUNNER_TEMP/web-image/$layer" ]]; then
               recipe=backend/Dockerfile.web-runtime
               context="$RUNNER_TEMP/web-image"
               target=(--target "$layer")
+              mode=$layer
+              payload=$(find "$context/$layer" -type f -printf '%s\n' | awk '{n+=$1} END {print n}')
               break
             fi
           done
+          if [[ "$mode" == full ]]; then
+            echo "::warning::Full JAR transfer. Check the pinned runtime, recipe, dependencies and 40 MiB limit."
+          fi
+          echo "Release layer: $mode, payload $payload bytes, tested JAR $bytes bytes (before compression)." >> "$GITHUB_STEP_SUMMARY"
           backend=$(git ls-tree -r HEAD -- backend | sha256sum | cut -d' ' -f1)
           migrations=$(git ls-tree -r HEAD -- backend/src/main/{resources,java}/db/migration | sha256sum | cut -d' ' -f1)
           web=$(sha256sum "$RUNNER_TEMP/web/academic-web.tar.gz" | cut -d' ' -f1)
@@ -536,7 +548,8 @@ jobs:
     environment: production
     concurrency:
       group: academic-production
-      cancel-in-progress: false
+      # Slower older builds must not evict newer builds before the main-tree check.
+      queue: max
     permissions:
       packages: read
       contents: read
