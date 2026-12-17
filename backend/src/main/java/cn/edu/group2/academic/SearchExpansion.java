@@ -175,10 +175,14 @@ final class SearchExpansion {
         return List.of(normalize(en.add(tail).toString()),normalize(zh.add(tail).toString()));
     }
 
+    // Extra translations must not alter the persisted ConceptIndex vector dimensions.
+    private static final List<List<String>> EXPANSION_TERMS=java.util.stream.Stream.concat(
+        TERMS.stream(),java.util.stream.Stream.of(List.of("模型路由","model routing"))).toList();
+
     static List<String> glossaryVariants(String input) {
         if(!validVariant(input)) return List.of();
         String normalized=normalize(input);
-        return TERMS.stream().filter(group->group.stream().anyMatch(term->normalize(term).equals(normalized)))
+        return EXPANSION_TERMS.stream().filter(group->group.stream().anyMatch(term->normalize(term).equals(normalized)))
             .findFirst().map(group->selectAlternatives(SearchTerms.query(input),group.subList(0,2)).stream().map(Alternative::query).toList())
             .orElse(List.of());
     }

@@ -537,7 +537,14 @@
         if (allowAuto && auto.checked && !variants.length && !state.has('variant') &&
             data.page === 0 && data.total === 0 && !data.items.length && !data.quickSearch &&
             !data.exactLookup && !state.get('booleanQuery')) {
-          queueMicrotask(()=>expand(true));
+          // A known bilingual term can be searched directly without a provider round trip.
+          // Explicit language selections still use the requested translation service.
+          queueMicrotask(()=>{
+            if (signal.aborted || !group.isConnected || !auto.checked || queryField.value.trim() !== query) return;
+            const local = window.CatalogTranslation.localTerms(baidu);
+            if (local.length) navigate(changedUrl({variant:local,page:null}),{replace:true});
+            else expand(true);
+          });
         }
       }
     }

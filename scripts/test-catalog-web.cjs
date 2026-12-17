@@ -262,7 +262,7 @@ async function run() {
       const items = p.get('q')==='有结果' || variants.length && p.get('q')!=='仍为空' ? [paper] : [];
       return route.fulfill({json:{revision:2873,page:Number(p.get('page')||0),size:10,total:items.length,items,
         effectiveFilters:{variants},dataset:'real',searchAgentEnabled:true,
-        baiduTranslation:{defaultLanguages:['en','zh','ru'],canTranslate:p.get('q')!=='10.1234/demo'}}});
+        baiduTranslation:{defaultLanguages:['en','zh','ru'],localTerms:p.get('q')==='模型路由'?['model routing']:[],canTranslate:p.get('q')!=='10.1234/demo'}}});
     });
     const submit = async q=>{
       await page.locator('input[name=q]').fill(q);
@@ -274,6 +274,11 @@ async function run() {
     await submit('有结果');
     await page.locator('.result-card').first().waitFor();
     assert.equal(translations.length,0);
+    await submit('模型路由');
+    await page.locator('.variant-chip').filter({hasText:'model routing'}).waitFor();
+    assert.equal(translations.length,0);
+    assert.equal(searches.at(-1).get('type'),'PAPER');
+    assert.equal(searches.at(-1).get('revision'),'2873');
     await submit('固态电池');
     await link('清除扩展').waitFor();
     assert.deepEqual(translations,[{q:'固态电池',languages:['en','zh','ru']}]);

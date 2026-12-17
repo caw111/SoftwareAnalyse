@@ -174,5 +174,9 @@
     }
     load();
   }
-  window.CatalogTranslation = {auto,languages,choose};
+  function localTerms(config) {
+    if (saved.languages || !Array.isArray(config.localTerms)) return [];
+    return config.localTerms.filter(term=>config.defaultLanguages.includes(/\p{Script=Han}/u.test(term)?'zh':'en'));
+  }
+  window.CatalogTranslation = {auto,languages,choose,localTerms};
 })();
