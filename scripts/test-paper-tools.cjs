@@ -28,7 +28,8 @@ async function run() {
     page.setDefaultTimeout(6000);
     page.on('pageerror', e => errors.push(e.message));
     const home = 'http://127.0.0.1/api/web/';
-    let blocked = false;
+    let blocked = false, oversized = false;
+    const retries = [];
     await page.route('**/*', async route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -45,7 +46,13 @@ async function run() {
       }
       if (p === '/api/works') return route.fulfill({json:{revision:3,dataset:'real',size:10,page:0,total:2,
         items:[work,{...work,id:'w2',title:'Excluded second title'}]}});
-      if (p === '/api/works/w1') return route.fulfill({json:{...work,revision:3}});
+      if (p === '/api/works/w1') return route.fulfill({json:{...work,revision:3,contentRevision:2,
+        paperAccess:{oaPdfUrl:'https://example.org/fixture.pdf',downloadSupported:true}}});
+      if (p === '/api/works/w1/open-pdf') {
+        retries.push(url.search);
+        if (oversized) return route.fulfill({status:413});
+        return route.fulfill({contentType:'application/pdf',body:'%PDF-1.5\n%%EOF'});
+      }
       if (p === '/api/works/selection') return route.fulfill({json:[work]});
       if (p.endsWith('/connections')) return route.fulfill({json:{citing:[{id:'w2',title:'Citing article'}],related:[]}});
       return route.abort();
@@ -62,10 +69,17 @@ async function run() {
     const save = page.getByRole('button',{name:'下载 PDF'});
     const [pdf] = await Promise.all([page.waitForEvent('download'),save.click()]);
     assert.equal(pdf.suggestedFilename(),work.title + '.pdf');
-    assert.deepEqual(events,[{workId:'w1'}]);
+    await page.waitForFunction(()=>document.querySelector('.download-status').textContent.includes('已交给'));
+    assert.deepEqual(retries,[]);
     blocked = true;
+    const [retry] = await Promise.all([page.waitForEvent('download'),save.click()]);
+    assert.equal(retry.suggestedFilename(),work.title + '.pdf');
+    assert.deepEqual(retries,['?contentRevision=2']);
+    oversized = true;
     await save.click();
     await page.getByRole('link',{name:'来源阅读页'}).waitFor();
+    assert.match(await page.locator('.download-status').innerText(),/8 MiB/);
+    assert.deepEqual(events,[{workId:'w1'},{workId:'w1'}]);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
     // Exercise the real supplement editor with both an empty and a previously saved claim.
     const captures = await page.evaluate(async () => {

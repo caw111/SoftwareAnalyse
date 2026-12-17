@@ -30,6 +30,37 @@ class PaperAccessTest {
     JsonNode access(String id,Long revision) {return json.valueToTree(catalog.detail(id,revision)).get("paperAccess");}
     String doi() {return "10.5555/access-"+Db.id();}
     Map<String,Object> references(List<?> refs) {return new LinkedHashMap<>(Map.of("references",refs,"referenceTotal",refs.size(),"referencesSource","Fixture references","referencesEvidenceUrl","https://example.org/references"));}
+    @Test void downloadReadsOnlyCurrentPublishedOpenPdfAndChecksItsBytes() {
+        String url="https://aclanthology.org/2026.arabicnlp-sharedtasks.8.pdf";
+        var access=Map.of("oaPdfUrl",url,"oaSource","OpenAlex","oaEvidenceUrl","https://api.openalex.org/works/W7224435773");
+        String id=publish(paper(doi(),Map.of("paperAccess",access),"OPEN",false));
+        var work=catalog.detail(id,null);
+        long revision=(Long)work.get("contentRevision");
+        assertEquals(true,((Map<?,?>)work.get("paperAccess")).get("downloadSupported"));
+        var transport=mock(RegisteredSourceTransport.class);
+        var download=new OpenPaperDownload(catalog,transport);
+        assertEquals(409,assertThrows(ApiException.class,()->download.download(id,revision+1)).status);
+        verifyNoInteractions(transport);
+        byte[] file="%PDF-1.6".getBytes(StandardCharsets.US_ASCII);
+        Map<String,List<String>> headers=Map.of("content-type",List.of("application/pdf"));
+        when(transport.get(eq(URI.create(url)),anyMap()))
+            .thenReturn(new RegisteredSourceTransport.Response(200,headers,file))
+            .thenReturn(new RegisteredSourceTransport.Response(200,headers,new byte[12]))
+            .thenReturn(new RegisteredSourceTransport.Response(302,headers,file))
+            .thenThrow(new CrawlFailure("RESPONSE_TOO_LARGE","too large",false));
+        var saved=download.download(id,revision);
+        assertArrayEquals(file,saved.getBody());
+        assertEquals("attachment",saved.getHeaders().getContentDisposition().getType());
+        for (int status:List.of(502,502,413))
+            assertEquals(status,assertThrows(ApiException.class,()->download.download(id,revision)).status);
+        for (String invalid:List.of("https://example.org/paper.pdf",url+"?other",url+"#section","http://aclanthology.org/2024.1.pdf",
+                "https://aclanthology.org:99/2026.a.pdf","https://arxiv.org/robots.txt","https://arxiv.org/html/2101.12345"))
+            assertTrue(OpenPaperDownload.source(work,invalid).isEmpty());
+        assertEquals("https://arxiv.org/pdf/2101.12345",OpenPaperDownload.source(work,"https://arxiv.org/pdf/2101.12345.pdf").orElseThrow().toString());
+        work.put("lifecycleState","RETRACTED");
+        assertTrue(OpenPaperDownload.source(work,url).isEmpty());
+    }
+
     @Test void booleanExpressionsAndDirectFullTextWorkTogetherThroughTheCatalogApi() throws Exception {
         String marker="probe"+Db.id().replace("-","");
         var links=Map.of("oaSource","Fixture","oaEvidenceUrl","https://example.org/evidence");

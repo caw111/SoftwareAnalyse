@@ -123,6 +123,7 @@ public class PaperAccessService {
         String doi=Objects.toString(work.get("doi"),"");long revision=((Number)work.get("revision")).longValue();boolean simulated=Boolean.TRUE.equals(work.get("simulated"));
         var result=new LinkedHashMap<String,Object>();result.put("publisherUrl",doi.isBlank()?null:doiUrl(doi));
         result.put("oaStatus",work.get("oaStatus"));for(String key:List.of("oaSource","oaEvidenceUrl","oaLandingPage","oaPdfUrl","referencesSource","referencesEvidenceUrl")) result.put(key,text(data,key));
+        if (OpenPaperDownload.source(work,text(data,"oaPdfUrl")).isPresent()) result.put("downloadSupported",true);
         var references=new ArrayList<Map<String,Object>>();
         var dois=new LinkedHashSet<String>();var openAlexIds=new LinkedHashSet<String>();
         if(data.get("references") instanceof List<?> list) for(Object item:list) {

@@ -203,26 +203,40 @@
     button.addEventListener('click',async () => {
       button.disabled = true;
       note.textContent = '正在读取开放全文…';
-      window.academicTrends?.download(work.id);
+      let failure = '浏览器未能保存文件，请在';
       try {
-        // Do not send credentials, proxy arbitrary URLs through the API or count simple page views.
-        const response = await fetch(reader.href,{credentials:'omit',referrerPolicy:'no-referrer',
-          signal:AbortSignal.timeout(30000)});
-        if (!response.ok || !response.body || Number(response.headers.get('content-length')) > 64000000) throw Error();
+        const get = url => fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000)});
+        let response = await get(reader.href).catch(()=>null);
+        if (!response?.ok && info.downloadSupported) {
+          note.textContent = '正在通过本站读取开放全文…';
+          response = await get('/api/works/'+encodeURIComponent(work.id)+'/open-pdf?'+new URLSearchParams({contentRevision:work.contentRevision}));
+          if (response.status === 413) failure = '文件超过本站 8 MiB 的下载上限，请在';
+          if (response.status === 409) failure = '论文版本已更新，请刷新页面或在';
+          if (response.status === 429) failure = '本站下载繁忙，请稍后重试或在';
+        }
+        if (!response?.ok || !response.body) throw Error();
         const stream = response.body.getReader(), chunks = [];
         let bytes = 0;
         while (true) {
           const {done,value} = await stream.read();
           if (done) break;
-          if ((bytes += value.length) > 64000000) { await stream.cancel(); throw Error(); }
+          if ((bytes += value.length) > 64000000 || Number(response.headers.get('content-length')) > 64000000) {
+            failure = '文件超过 64 MB，请在';
+            await stream.cancel();
+            throw Error();
+          }
           chunks.push(value);
         }
         const blob = new Blob(chunks,{type:'application/pdf'});
-        if (!(await blob.slice(0,5).text()).startsWith('%PDF-')) throw Error();
+        if (!(await blob.slice(0,5).text()).startsWith('%PDF-')) {
+          failure = '来源未返回 PDF，请在';
+          throw Error();
+        }
         tools.save(blob,work.title.replace(/[\\/:*?"<>|]/g,'_').slice(0,100) + '.pdf');
+        window.academicTrends?.download(work.id);
         note.textContent = '已交给浏览器保存。';
       } catch {
-        note.replaceChildren('无法直接下载，请在',external('来源阅读页',reader.href),'中使用下载或另存为。');
+        note.replaceChildren(failure,external('来源阅读页',reader.href),'中使用下载或另存为。');
       } finally { button.disabled = false; }
     });
     actions.append(reader,button,note);
