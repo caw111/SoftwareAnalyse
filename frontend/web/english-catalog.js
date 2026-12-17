@@ -250,6 +250,7 @@
     "同意发送原问题并解析": "Send question and analyze",
     "解析服务暂时不可用，原问题已保留。": "Analysis unavailable. Your question has been kept.",
     "先在站内提取检索条件，确认后才执行检索。": "We identify filters locally and wait for your confirmation before searching.",
+    "返回修改问题": "Edit question",
     "提取条件": "Extract filters",
     "我有权上传此文件，同意在站内提取首页文字。": "I have permission to upload this file and agree to extract text from its first page.",
     "支持 5 MB 以内的 PDF。文件传至本站解析，不保留原件。也可手动输入。": "Upload a PDF up to 5 MB. The server reads the first page and discards the file. You can also enter the details manually.",

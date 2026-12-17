@@ -77,6 +77,15 @@ async function run(page) {
   assert.equal(await find('移除扩展词 '+english).count(),0);
   await modal.locator('input').first().fill(term);
   await find('移除扩展词 '+english).click();
+  await find('返回修改问题').click();
+  const original=modal.locator('input').first();
+  assert.equal(await original.inputValue(),question);
+  await original.fill(question.replace('2023','2022'));
+  await find('提取条件').click();
+  await modal.locator('[name=intent-from]').waitFor();
+  assert.equal(await modal.locator('[name=intent-from]').inputValue(),'2022');
+  assert.equal(await q.inputValue(),question);
+  assert.equal(searches,before);
   await find('关闭').click();
   await page.locator('#search-intent').click();
   await find('按上方条件检索').click();
@@ -114,7 +123,7 @@ async function run(page) {
   await modal.getByLabel('DOI',{exact:true}).fill('10.99999/course.defects.27');
   await find('按 DOI 检索').click();
   await status.filter({hasText:'1 项'}).waitFor();
-  assert.equal(models,2);
+  assert.equal(models,3);
   localDoi='10.99999/course.defects.27';
   console.log('relax and manual PDF fallback OK');
 
