@@ -75,6 +75,8 @@ async function audit() {
     await page.goto(home+'?dataset=demo&work=p1');
     await page.locator('.detail-title').waitFor();
     await verify('paper');
+    const options = page.getByRole('link',{name:'Full-text options'});
+    assert.match(await options.getAttribute('href'),/relations\.html\?dataset=demo&revision=7&id=p1#fulltext-access$/);
     assert.equal(await page.locator('.detail-title').innerText(),paper.title);
     assert.equal(await page.locator('.detail-abstract').innerText(),paper.abstractText);
     await page.goto(home+'?dataset=demo&view=statistics');
