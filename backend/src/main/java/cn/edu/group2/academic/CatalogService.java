@@ -462,7 +462,9 @@ public class CatalogService {
             rows=unrankedPage(scope,RESULT_COLUMNS,order,args);
         } else {
             rows=quickKeywordPage(q,scope,terms);
-            if(rows.isEmpty()&&q.page()==0) return null;
+            // A bounded candidate scan cannot prove a short first page is complete.
+            // Let the controller run its normal full search (including async fallback).
+            if(q.page()==0&&rows.size()<=q.size()) return null;
         }
         boolean hasMore=rows.size()>q.size();
         if(hasMore) rows=rows.subList(0,q.size());
