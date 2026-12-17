@@ -52,11 +52,16 @@ async function run(){
     const jump=name=>p.getByRole('link',{name,exact:true});
     const boxes=p.locator('.choose-work');
     await boxes.first().waitFor();
-    await p.locator('input[name=q]').fill('2023 至 2025 年的软件缺陷预测论文');
     await p.locator('#search-intent').click();
+    const question = p.locator('.lab-dialog input').first();
+    await question.fill(await question.getAttribute('placeholder'));
+    await btn('提取条件').click();
     await btn('按上方条件检索').waitFor();
     assert.equal(await p.locator('[name=intent-from]').inputValue(),'2023');
     assert.equal(await p.locator('[name=intent-to]').inputValue(),'2025');
+    assert.equal(await p.locator('[name=intent-type]').inputValue(),'PAPER');
+    assert.equal(await p.locator('.lab-dialog input').first().inputValue(),'软件缺陷预测');
+    assert.equal(await p.locator('.lab-dialog .lab-alert').count(),0);
     await capture(p,'intent');
     await btn('按上方条件检索').click();
     await p.locator('#result-summary').filter({hasText:'36'}).waitFor();

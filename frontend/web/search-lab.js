@@ -149,7 +149,7 @@
     const modal = dialog('从研究问题中提取检索条件');
     const {body,footer,close} = modal;
     const original = input(query.value);
-    original.placeholder = '找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。';
+    original.placeholder = '找 2023 至 2025 年的软件缺陷预测论文';
     original.required = true;
     const ordinary = button('直接搜索原句',()=>{
       if (!original.value.trim()) return;
@@ -160,7 +160,7 @@
     function editQuestion() {
       request?.abort();
       body.removeAttribute('aria-busy');
-      body.replaceChildren(field('研究问题',original),hint('先在站内提取检索条件，确认后才执行检索。'));
+      body.replaceChildren(field('研究问题',original),hint('可提取检索词、年份和成果类型。请先核对条件，再执行检索。'));
       footer.replaceChildren(button('提取条件',()=>parse(),'lab-button lab-primary'));
       original.focus();
       original.select();
