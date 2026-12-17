@@ -3,6 +3,7 @@ import datetime as dt
 from decimal import Decimal
 from pathlib import Path
 import runpy
+import shlex
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
@@ -42,6 +43,48 @@ class FakeApi:
 
 
 class HistoricalCollectionTest(unittest.TestCase):
+    def test_installed_service_removes_count_target_and_keeps_guards(self):
+        unit = Path(__file__).resolve().parents[1] / 'deploy/server/academic-backfill-openalex-million.service'
+        settings = dict(line.split('=', 1) for line in unit.read_text(encoding='utf-8').splitlines() if '=' in line)
+        command = shlex.split(settings['ExecStart'])
+        self.assertFalse(any(word.startswith('--target-real-papers') for word in command))
+        self.assertIn('--guard-backups', command)
+        self.assertIn('--prioritize-ai-software', command)
+        self.assertEqual(command[command.index('--field-id') + 1], '17')
+        reserve = int(command[command.index('--min-free-gib') + 1])
+        self.assertGreaterEqual(reserve, 30)
+        self.assertGreater(int(command[command.index('--required-free-gib') + 1]), reserve)
+        self.assertEqual(settings['RestartPreventExitStatus'], '75')
+
+    def test_backup_guard_tracks_growth_and_fails_closed(self):
+        check = driver['check_storage']
+        # Use one byte per GiB for the fixture.
+        with TemporaryDirectory() as directory, patch.dict(check.__globals__, ROOT=Path(directory),
+                GIB=1, free_bytes=Mock(return_value=60)), patch('shutil.disk_usage') as usage:
+            backups = Path(directory) / 'backups'
+            backups.mkdir()
+            (backups / 'unmanaged.dump').write_bytes(b'x')
+            with self.assertRaises(driver['LowSpace']):
+                check(30, True)
+            valid = backups / 'daily-20261216T190004Z.dump'
+            valid.write_bytes(b'x')
+            usage.return_value.free = 35
+            check(30, True)
+            valid.write_bytes(b'x' * 12)
+            with self.assertRaisesRegex(driver['LowSpace'], '38.00'):
+                check(30, True)
+            usage.return_value.free = 38
+            check(30, True)
+            usage.side_effect = OSError('volume unavailable')
+            with self.assertRaises(driver['LowSpace']):
+                check(30, True)
+
+    def test_low_database_space_or_measurement_error_blocks_start(self):
+        check = driver['check_storage']
+        for free in [Mock(return_value=30*driver['GIB']-1), Mock(side_effect=RuntimeError('df failed'))]:
+            with patch.dict(check.__globals__, free_bytes=free), self.assertRaises(driver['LowSpace']):
+                check(30, True)
+
     def test_inclusive_months_and_leap_day(self):
         days = list(driver['months'](dt.date(2024, 2, 2), dt.date(2024, 3, 1)))
         self.assertEqual(days, [('2024-02-02', '2024-02-29'), ('2024-03-01', '2024-03-01')])

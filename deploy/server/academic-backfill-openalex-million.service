@@ -1,5 +1,5 @@
 [Unit]
-Description=Collect computer science papers until the catalog contains one million real papers
+Description=Resume historical computer science papers within disk and free quota limits
 Wants=network-online.target
 Requires=docker.service
 After=network-online.target docker.service
@@ -8,8 +8,9 @@ After=network-online.target docker.service
 Type=exec
 UMask=0077
 WorkingDirectory=/root/academic-paper-backfill
-ExecStart=/usr/bin/python3 -u /root/academic-paper-backfill/backfill-papers.py --source openalex --field-id 17 --prioritize-ai-software --from-date 2015-01-01 --until-date 2026-11-30 --newest-first --target-real-papers 1000000 --required-free-gib 95 --min-free-gib 20
+ExecStart=/usr/bin/python3 -u /root/academic-paper-backfill/backfill-papers.py --source openalex --field-id 17 --prioritize-ai-software --from-date 2015-01-01 --until-date 2026-11-30 --newest-first --required-free-gib 35 --min-free-gib 30 --guard-backups
 Restart=on-failure
+RestartPreventExitStatus=75
 RestartSec=10min
 
 [Install]

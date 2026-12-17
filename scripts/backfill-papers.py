@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import sys
 import time
 
@@ -55,6 +56,33 @@ def require_space(min_gib):
     if available < min_gib * GIB:
         raise LowSpace(f'数据库卷剩余 {available / GIB:.2f} GiB，低于设置的 {min_gib} GiB。')
     return available
+
+
+def check_storage(min_gib, guard_backups, *, report=False):
+    # The incoming dump is written before rotation. Keep WAL and operating room
+    # even if the database and the backups share a filesystem.
+    try:
+        available = require_space(min_gib)
+        if guard_backups:
+            directory = ROOT / 'backups'
+            if not directory.is_dir() or directory.is_symlink():
+                raise LowSpace('无法核对备份目录，暂停补采。')
+            dumps = [p.stat().st_size for p in directory.iterdir()
+                     if re.fullmatch(r'(daily|pre-([a-f0-9]{40}|search-phase1))-\d{8}T\d{6}Z\.dump', p.name)
+                     and not p.is_symlink() and p.is_file()]
+            if not dumps or not max(dumps):
+                raise LowSpace('没有可估算下一次备份大小的历史归档，暂停补采。')
+            free = shutil.disk_usage(directory).free
+            reserve = max(min_gib * GIB, 20 * GIB + (3 * max(dumps) + 1) // 2)
+            if report:
+                print(f'数据库卷可用 {available/GIB:.2f} GiB，备份卷可用 {free/GIB:.2f} GiB，'
+                      f'最大备份 {max(dumps)/GIB:.2f} GiB，备份卷需保留 {reserve/GIB:.2f} GiB。', flush=True)
+            if free < reserve:
+                raise LowSpace(f'备份卷可用 {free/GIB:.2f} GiB，不足 {reserve/GIB:.2f} GiB，暂停补采。')
+    except LowSpace:
+        raise
+    except (OSError, RuntimeError, IndexError, ValueError) as exc:
+        raise LowSpace('无法确认磁盘可用空间，暂停补采。') from exc
 
 
 def capacity_baseline(scope, required, reserve):
@@ -369,6 +397,7 @@ def main():
     parser.add_argument('--required-free-gib', type=int, metavar='GIB',
                         help='首次开工需有的空间（按全量估算并包含保留空间），同范围记录初次核验')
     parser.add_argument('--min-free-gib', type=int, metavar='GIB', help='数据库卷低于该可用空间时暂停新任务')
+    parser.add_argument('--guard-backups', action='store_true', help='同时为下一次全库备份和运行空间留出余量')
     args = parser.parse_args()
     if not hasattr(os, 'geteuid') or os.geteuid() != 0:
         parser.error('请在生产服务器 root 终端运行。')
@@ -383,6 +412,8 @@ def main():
         parser.error('--target-real-papers 应为正整数。')
     if args.min_free_gib is not None and args.min_free_gib < 1:
         parser.error('--min-free-gib 应至少为 1。')
+    if args.guard_backups and not args.min_free_gib:
+        parser.error('--guard-backups 需要 --min-free-gib。')
     if args.required_free_gib is not None and args.required_free_gib < (args.min_free_gib or 1):
         parser.error('--required-free-gib 应包含保留空间。')
     if (args.source == 'openalex' and not args.preflight_only
@@ -391,6 +422,12 @@ def main():
         parser.error('OpenAlex 请先用 --preflight-only 核对数据库卷。启动时指定 --min-free-gib '
                      '及大于该值的 --required-free-gib（预计数据增长空间加保留空间）。')
 
+    def monitor():
+        check_storage(args.min_free_gib, args.guard_backups)
+
+    if args.min_free_gib:
+        threshold = args.required_free_gib if args.preflight_only and args.required_free_gib else args.min_free_gib
+        check_storage(threshold, args.guard_backups, report=True)
     api = Api()
     api.login()
     target = args.issn.strip().upper() if args.source == 'crossref' else args.field_id or args.query.strip()
@@ -417,11 +454,11 @@ def main():
 
     def preflight():
         if args.min_free_gib is not None:
-            require_space(args.min_free_gib)
+            monitor()
         if args.source == 'openalex':
             check_allowance(active_source(api, args.source), wait=True,
                             refresh=after_reset, operation=operation)
-            require_space(args.min_free_gib)
+            monitor()
 
     with (ROOT / f'backfill-{args.source}.lock').open('a') as lock:
         try:
@@ -447,7 +484,7 @@ def main():
             total.update(scan(api, index, args.source, target, first, last,
                               20 if args.source == 'crossref' else 100,
                               preflight, args.resume_failed,
-                              (lambda: require_space(args.min_free_gib)) if args.min_free_gib else None,
+                              monitor if args.min_free_gib else None,
                               after_batch, partition))
             count += 1
             print(f'{args.source} {first} 至 {last} {partition or ""} 已完成核对。', flush=True)
@@ -463,5 +500,8 @@ if __name__ == '__main__':
         main()
     except TargetReached:
         print('真实论文累计目标已达到，补采结束。', flush=True)
+    except LowSpace as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        sys.exit(75)
     except (OSError, http.client.HTTPException, HttpError, RuntimeError, ValueError) as exc:
         sys.exit(str(exc))
