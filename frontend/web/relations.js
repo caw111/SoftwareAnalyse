@@ -989,7 +989,13 @@ async function run() {
   for(const link of document.querySelectorAll('[data-catalog]')) {
     const target=new URL(link.href);target.searchParams.set('dataset',dataset);link.href=target.href;
   }
-  document.querySelector('h1').textContent=labels[view]||'科研关联';
+  const headings = {
+    graph:'成果关系与来源证据', report:options.project ? '项目成果报告' : '机构成果统计报告',
+    desk:'成果关联申请与审核', requests:'论文全文申请与回复', monitor:'服务运行与任务监控'
+  };
+  const heading = Object.hasOwn(headings, view) ? headings[view] : '科研关联';
+  document.querySelector('h1').textContent = heading;
+  window.setPageTitle(heading);
   const nav=document.querySelector('#research-nav');
   for(const [key,label] of Object.entries(labels)) {
     if(key==='graph'&&!options.id) continue;

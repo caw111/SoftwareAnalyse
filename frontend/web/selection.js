@@ -40,7 +40,11 @@
     const params=new URLSearchParams(state);
     for(const k of ['page','work','revision','view'])params.delete(k);
     document.querySelector('#save-search').href='account.html?'+new URLSearchParams({dataset,revision,query:params.toString()})+'#subscriptions';
-    for(const link of document.querySelectorAll('[data-hub]'))link.search=new URLSearchParams({dataset});
+    for (const link of document.querySelectorAll('[data-hub]')) {
+      const url = new URL(link.href);
+      url.searchParams.set('dataset',dataset);
+      link.href = url;
+    }
   }
   function mount(host,choices,works){
     const label=document.createElement('label'), all=document.createElement('input');

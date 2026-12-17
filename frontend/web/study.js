@@ -32,7 +32,7 @@
   function discovery(config,host){
     const scope=field('方向或主题，例如「软件缺陷预测」','','text',500);
     const research=field('研究问题','','text',500);
-    const rules=field('问题拆分与纳排条件','按方法、数据来源和指标比较。排除与主题无关或不可核对的记录。','area',1400);
+    const rules=field('问题拆分与论文筛选标准','按方法、数据来源和指标比较。排除与主题无关或不可核对的记录。','area',1400);
     const initialRules=rules.input.value;
     suggest(rules,()=>ui(initialRules));
     const from=field('起始年','','number'),to=field('结束年','','number');
@@ -43,7 +43,7 @@
       scope,research,row(from,to),rules,outside);
     for(const input of query.querySelectorAll('input,textarea'))input.oninput=()=>{epoch++;results.replaceChildren()};
     query.append(primary('确认范围并检索',async()=>{
-      if(!val(scope)||!val(rules))throw Error('请填写主题、问题拆分与纳排条件。');
+      if(!val(scope)||!val(rules))throw Error('请填写主题、问题拆分与论文筛选标准。');
       const current=++epoch,term=val(scope),a=val(from),b=val(to);
       if([a,b].some(y=>y&&!/^\d{4}$/.test(y))||a&&b&&a>b)throw Error('请输入有效的年份范围。');
       const params={type:'PAPER',q:term,dataset,size:20,excludeRetracted:true};
@@ -125,7 +125,7 @@
         }
         status.textContent=res.items.length?'仅显示前 10 条，已在候选中的论文不能重复添加。':'未找到匹配论文，请检查题名、年份与 DOI。';
       }),status),hits);
-      box.append(primary('进入纳排核对',()=>{
+      box.append(primary('选择要研读的论文',()=>{
         const selection=choices.filter(s=>s.chosen.input.checked).map(s=>s.id);
         if(!selection.length||selection.length>20)throw Error('请选择 1 至 20 篇论文。');
         const userRules=val(rules),defaultRules=suggestions.has(rules.input);
@@ -146,7 +146,7 @@
     const all=await api('works/selection','POST',{dataset,revision,workIds:ids},true);
     if(all.length!==ids.length)throw Error('选集已变更，请核对后重新选择。');
     const question=field('研究问题',context?.question||query.get('q')||'这些论文采用了哪些方法？结论是否一致？','text',500);
-    const plan=field('问题拆分、研究时间、来源与纳排条件','对比研究方法、实验指标、局限和结论。仅检查所选目录中的公开摘要。','area',3000);
+    const plan=field('问题拆分、研究时间、来源与论文筛选标准','对比研究方法、实验指标、局限和结论。仅检查所选目录中的公开摘要。','area',3000);
     const initialQuestion=question.input.value,initialPlan=plan.input.value;
     if(!context?.question&&!query.get('q'))suggest(question,()=>ui(initialQuestion));
     suggest(plan,context?.renderPlan||(()=>ui(initialPlan)));
@@ -170,7 +170,7 @@
       if(work.type==='PAPER')container.append(window.researchFiles(work.id));
       form.append(container);
     }
-    const create=primary('确认纳排并创建任务',async()=>{
+    const create=primary('确认选文并创建研读任务',async()=>{
       const workIds=choices.filter(r=>r.use.input.checked).map(r=>r.work.id);
       const excluded=Object.fromEntries(choices.filter(r=>!r.use.input.checked).map(r=>[r.work.id,val(r.why)]));
       if(!workIds.length || workIds.length>20 || Object.values(excluded).some(x=>!x))throw Error('请纳入 1 至 20 篇论文，并填写每篇排除理由。');
@@ -349,10 +349,10 @@
     if(d.lastError)info.append(el('p',d.lastError,'hub-alert'));
     if(actions.includes(d.state))info.append(muted('处理时请保持页面打开。若离开后进度停在「正在研读」，可暂停并继续。'));
     const list=el('details');
-    list.append(el('summary','核对纳排记录 · 目录 R'+d.catalogRevision));
+    list.append(el('summary','核对入选和排除的论文 · 目录 R'+d.catalogRevision));
     for(const w of d.papers)list.append(paper(w,d.dataset,d.snapshotWarning?w.revision:d.catalogRevision));
     for(const [id,reason] of Object.entries(d.excluded))list.append(row(muted('已排除 '+id),raw(muted(reason))));
-    info.append(list,button('下载纳排记录',()=>{
+    info.append(list,button('下载论文筛选记录',()=>{
       const manifest={question:d.question,plan:d.plan,dataset:d.dataset,revision:d.catalogRevision,
         selected:d.selected,excluded:d.excluded,engine:d.engine,modelCalls:d.modelCalls};
       PaperTools.save(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),ui('研读选集.json'));
@@ -366,6 +366,9 @@
     if(active)active.replaceChildren(el('span',states[d.state]),' · ',raw(el('span',d.question)));
   }
   Hub.start(async()=>{
+    const heading = project ? '研读进度与综述' : Hub.ids.length ? '确认所选论文与研读计划' : '选择论文并制定研读计划';
+    document.querySelector('.hub-intro h1').textContent = heading;
+    window.setPageTitle(heading);
     const config=await api(path);
     const grid=el('div',null,'hub-grid'), side=el('aside',null,'hub-side');
     host=el('div',null,'hub-stack');

@@ -7,7 +7,69 @@
   const systemTheme = matchMedia('(prefers-color-scheme: light)');
   const root = document.documentElement;
   const labels = new Map(Object.entries({
-    "探索学术成果":"Explore research",
+    "检索学术成果": "Search research outputs",
+    "全部成果": "All research outputs",
+    "全部成果统计": "Statistics for all outputs",
+    "成果统计": "Research statistics",
+    "筛选结果统计": "Statistics for filtered results",
+    "符合条件的成果": "Matching results",
+    "提取检索条件": "Extract filters",
+    "从研究问题中提取检索条件": "Extract filters from a research question",
+    "订阅检索结果": "Set search alert",
+    "成果年份与每页条数": "Year range and page size",
+    "检索表达式、全文与期刊分区": "Search expression, full text and journal rankings",
+    "数据来源、作者与机构": "Sources, authors and affiliations",
+    "同时筛选多个值或按成果类型筛选": "Combine values or filter by output type",
+    "在 OpenAlex 和 arXiv 中查找论文": "Search OpenAlex and arXiv for papers",
+    "外部论文库": "External",
+    "按新条件检索": "Apply filters",
+    "收藏、历史与共著图谱": "Saved works, history and coauthors",
+    "用最新数据重查": "Search latest data",
+    "复制本页链接": "Copy page link",
+    "保留检索条件，用最新数据从第一页开始查询": "Search the latest catalog from page one with current filters",
+    "查看全部结果和准确总数": "Get full results and exact count",
+    "部分结果": "Partial results",
+    "注册后可收藏成果、申请科研身份并认领本人贡献。": "Save works, verify your researcher status and claim your contributions.",
+    "登录后可查看收藏、阅读记录和申请进度。": "Sign in to see your saved works, reading history and applications.",
+    "论文研读": "Paper review",
+    "成果关联申请与审核": "Propose and review research links",
+    "申请详情": "Application details",
+    "机构资料、历史名称与关联学者": "Institution details, former names and affiliated scholars",
+    "学者主页": "Scholar profile",
+    "机构详情": "Institution details",
+    "成果关系与来源证据": "Research links and evidence",
+    "项目成果报告": "Project outputs report",
+    "机构成果统计报告": "Institutional outputs report",
+    "论文全文申请与回复": "Full-text requests and replies",
+    "服务运行与任务监控": "Service health and job monitoring",
+    "课题组协作": "Research groups",
+    "围绕研究问题或具体成果提问和回复。": "Ask and answer questions about research topics and specific works.",
+    "查看举报处理进度、提交申诉或管理屏蔽名单。": "Track reports, appeal decisions and manage blocked users.",
+    "查看热门检索词、论文下载榜和关注动态。": "Browse popular queries, paper downloads and updates from people you follow.",
+    "共享书单": "Shared reading list",
+    "用所选成果创建书单": "Create a list from selected works",
+    "公开专题书单": "Public reading lists",
+    "研读进度与综述": "Review progress and synthesis",
+    "确认所选论文与研读计划": "Review selected papers and plan",
+    "选择论文并制定研读计划": "Select papers and plan your review",
+    "确认选文并创建研读任务": "Confirm selection and create review",
+    "选择要研读的论文": "Select papers for review",
+    "下载论文筛选记录": "Download screening log",
+    "根据论文题录与摘要提取证据，比较研究方法并起草综述。": "Use paper records and abstracts to compare methods and draft a review.",
+    "按阅读顺序整理成果，添加导读并分享书单。": "Arrange works in reading order, add an introduction and share your list.",
+    "收藏与阅读": "Saved works and reading",
+    "订阅与通知": "Alerts and notifications",
+    "账号设置": "Account settings",
+    "成果与申请": "Works and applications",
+    "数据管理": "Data management",
+    "科研项目详情": "Project details",
+    "科研项目检索结果": "Project search results",
+    "获奖详情": "Award details",
+    "获奖检索结果": "Award search results",
+    "论文详情": "Paper details",
+    "论文检索结果": "Paper search results",
+    "授权专利详情": "Granted patent details",
+    "授权专利检索结果": "Granted patent search results",
     "速览":"Preview",
     "成果速览":"Record preview",
     "关闭速览":"Close preview",
@@ -512,7 +574,7 @@
   }
   for (const [zh,en] of Object.entries({
     '我的研读':'My studies','新建研读':'New study','拟定研究范围':'Research scope','研究问题':'Research question',
-    '起始年':'Start year','结束年':'End year','问题拆分与纳排条件':'Subquestions and selection criteria',
+    '起始年':'Start year','结束年':'End year','问题拆分与论文筛选标准':'Subquestions and selection criteria',
     '确认范围并检索':'Confirm and search','补充候选的题名或 DOI':'Additional title or DOI','查找补充论文':'Find more papers',
     '添加候选':'Add candidate','进入纳排核对':'Review selection','处理方式':'Reading mode','纳入':'Include',
     '排除理由':'Reason for exclusion','确认纳排并创建任务':'Confirm selection and create study',
@@ -739,6 +801,21 @@
     }
     window.dispatchEvent(new CustomEvent('academic-languagechange', {detail:{language}}));
   }
+  // Keep the browser tab in sync with in-page navigation. Never translate record names or queries.
+  let pageTitle, subject;
+  function updateTitle() {
+    if (!pageTitle) return;
+    const title = document.querySelector('title');
+    title.translate = false;
+    title.textContent = [subject, window.uiText(pageTitle), window.uiText('学术成果平台')].filter(Boolean).join(' · ');
+  }
+  window.setPageTitle = (label, name) => {
+    pageTitle = label;
+    subject = name;
+    updateTitle();
+  };
+  window.addEventListener('academic-languagechange', updateTitle);
+
   function restore() {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Fall back to site defaults. */ }

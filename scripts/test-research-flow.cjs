@@ -112,7 +112,7 @@ async function run(){
     await p.goto(current);
     await p.getByText('已选 5 篇',{exact:true}).waitFor();
     await p.locator('.selection-menu').getByRole('link',{name:'研读',exact:true}).click();
-    await btn('确认纳排并创建任务').click();
+    await btn('确认选文并创建研读任务').click();
     await btn('研读下一篇').click();
     await p.getByText(/1 \/ 5 篇/).waitFor();
     await btn('暂停').click();
@@ -130,7 +130,7 @@ async function run(){
     await revise.click();
     assert.equal(await sample.inputValue(),'核对原始样本');
     const file=p.waitForEvent('download');
-    await btn('下载纳排记录').click();
+    await btn('下载论文筛选记录').click();
     const selection=JSON.parse(await readFile(await (await file).path(),'utf8'));
     assert.deepEqual(selection.selected,[...chosen]);
     assert.equal(selection.dataset,'demo');
@@ -169,8 +169,8 @@ async function run(){
     await p.getByText(/已在候选中的论文不能重复添加/).waitFor();
     assert.equal(externalCount,1);
     await p.getByRole('checkbox',{name:/站内/}).first().uncheck();
-    await btn('进入纳排核对').click();
-    await btn('确认纳排并创建任务').waitFor();
+    await btn('选择要研读的论文').click();
+    await btn('确认选文并创建研读任务').waitFor();
     await p.getByLabel('排除理由').first().fill('不符合样本要求');
     assert.ok((await p.getByLabel(/问题拆分、研究时间/).inputValue()).includes('2024'));
     await p.setViewportSize({width:1280,height:800});

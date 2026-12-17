@@ -65,7 +65,7 @@ async function audit() {
     assert.ok(csv.includes(paper.title));
     assert.doesNotMatch(csv.split('\r\n')[0],/[\u3400-\u9fff]/);
     await page.locator('[data-language="zh-CN"]').evaluate(button=>button.click());
-    assert.match(await page.locator('#search-intent').innerText(),/智能解析/);
+    assert.match(await page.locator('#search-intent').innerText(),/提取检索条件/);
     assert.equal(await page.locator('input[name=q]').inputValue(),'abc');
     await page.locator('[data-language="en"]').evaluate(button=>button.click());
     await page.locator('#search-intent').click();

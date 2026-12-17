@@ -146,7 +146,7 @@
     footer.append(apply);
   }
   document.querySelector('#search-intent')?.addEventListener('click',() => {
-    const modal = dialog('智能解析');
+    const modal = dialog('从研究问题中提取检索条件');
     const {body,footer,signal,close} = modal;
     const original = input(query.value);
     original.placeholder = '找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。';

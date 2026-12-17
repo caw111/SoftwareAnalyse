@@ -227,7 +227,7 @@ function profile(person, items, more) {
   info.append(heading,names,more);
   title.translate = false;
   title.textContent = person.name;
-  document.title = person.name + ' · 学术成果平台';
+  window.setPageTitle('学者主页',person.name);
   hint.textContent = '';
   body.append(info);
   return info;
@@ -310,6 +310,10 @@ async function scholar(state, api, signal) {
 async function org(state, api, signal) {
   const result = await api('/api/institutions/' + id(state.id) + '?' + params({revision:state.revision}));
   if (signal.aborted) return;
+  title.translate = false;
+  title.textContent = result.name;
+  hint.textContent = '机构资料、历史名称与关联学者';
+  window.setPageTitle('机构详情',result.name);
   const scope = {dataset:state.dataset,revision:result.catalogRevision,institution:result.id};
   showContext(null,scope.revision);
   const actions = controls(link('查找当前学者',href({view:'scholars',...scope})),
@@ -389,7 +393,7 @@ async function render() {
   title.textContent = modes[section];
   hint.textContent = descriptions[section];
   context.replaceChildren();
-  document.title = modes[section] + ' · 学术成果平台';
+  window.setPageTitle(modes[section]);
   status.textContent = '';
   body.replaceChildren();
   const pending = node('p','正在读取资料…','directory-loading');

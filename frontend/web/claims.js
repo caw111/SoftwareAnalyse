@@ -140,6 +140,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     return back;
   }
   function heading(view, title, ...actions) {
+    if (!view.signal.aborted) window.setPageTitle?.(title);
     const bar = node('div', null, 'desk-heading');
     bar.append(node('h2', title), ...actions);
     view.body.append(bar);
@@ -345,7 +346,12 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       v.message.textContent = notice;
       const nav = node('div',null,'action-bar');
       nav.append(backButton(),button('刷新详情',() => detail(id)));
-      heading(v, c.targetLabel || kinds[c.kind], nav);
+      heading(v, kinds[c.kind] || '申请详情', nav);
+      if (c.targetLabel && c.targetLabel !== kinds[c.kind]) {
+        const target = node('p', c.targetLabel, 'desk-note');
+        target.translate = false;
+        v.body.append(target);
+      }
       if (isNamedTarget(c)) v.body.querySelector('.desk-heading h2').translate = false;
       v.body.append(statusTag(c.state), material({
         '申请类型':kinds[c.kind], '申请编号':c.id, '申请对象编号':c.targetId !== c.id ? c.targetId : null,

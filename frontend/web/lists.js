@@ -138,6 +138,9 @@
     return share?api('shared/lists','POST',{token:share},true):api('topics/'+encodeURIComponent(id),'GET',undefined,true);
   }
   async function start(){
+    const heading = share || topic ? '共享书单' : ids.length ? '用所选成果创建书单' : listId ? '我的书单' : '公开专题书单';
+    document.querySelector('.hub-intro h1').textContent = heading;
+    window.setPageTitle(heading);
     if(share || topic) {
       try {root.replaceChildren(show(await load(topic,false)))}
       catch(e){if(e.status!==404)throw e;root.replaceChildren(panel('无法访问书单',muted('链接已撤销、已更换或不存在。')))}
