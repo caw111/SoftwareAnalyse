@@ -50,7 +50,12 @@ public class CatalogController {
     }
     private Object read(jakarta.servlet.http.HttpServletRequest request,MultiValueMap<String,String> parameters) {
         boolean progress="respond-async".equalsIgnoreCase(request.getHeader("Prefer"));
-        if(request.getRequestURI().endsWith("statistics")) return statistics(catalog.requestQuery(parameters),progress);
+        if(request.getRequestURI().endsWith("statistics")) {
+            var stats=new LinkedMultiValueMap<>(parameters);
+            boolean latest=SearchCriteria.bool(stats,"latestSnapshot",false)&&!stats.containsKey("revision");
+            stats.remove("latestSnapshot");
+            return statistics(catalog.requestQuery(stats),progress,latest);
+        }
         boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
         var filters=new LinkedMultiValueMap<>(parameters);
         boolean quick=SearchCriteria.bool(parameters,"quick",false);
@@ -97,12 +102,11 @@ public class CatalogController {
         enhanced.put("searchGlossaryVariants",variants);
         return enhanced;
     }
-    private Object statistics(CatalogService.Query query,boolean progress) {
-        if(!progress) return catalog.stats(query);
-        var pending=catalog.pendingPublicStatistics(query);
-        if(pending!=null) return pending.containsKey("metrics")?pending:ResponseEntity.accepted().body(pending);
+    private Object statistics(CatalogService.Query query,boolean progress,boolean latest) {
+        if(!progress) return catalog.stats(query,latest);
         try {
-            return catalog.stats(query);
+            var result=catalog.stats(query,latest);
+            return result.containsKey("metrics")?result:ResponseEntity.accepted().body(result);
         } catch(QueryTimeoutException ex) {
             return ResponseEntity.accepted().body(catalog.deferStatistics(query));
         }

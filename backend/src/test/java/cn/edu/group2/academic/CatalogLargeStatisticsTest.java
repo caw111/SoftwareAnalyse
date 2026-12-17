@@ -15,6 +15,42 @@ class CatalogLargeStatisticsTest {
     @Autowired Db db;
     @Autowired ImportService imports;
     @Autowired CatalogService catalog;
+    @Autowired StatisticsSnapshots snapshots;
+
+    @Test void backgroundRefreshPersistsDetailsAndOnlyFallsBackForTheSameUnpinnedScope() {
+        String field=Db.id();
+        long revision=publish(field,"background");
+        var all=StatisticsSnapshots.standard("demo","",revision);
+        var papers=StatisticsSnapshots.standard("demo","PAPER",revision);
+        // Automatic refresh runs before any public requests for these scopes.
+        assertTimeoutPreemptively(Duration.ofSeconds(30),()->{
+            do {
+                catalog.refreshStatistics(0);
+                Thread.sleep(75);
+            } while(snapshots.load(all,false)==null||snapshots.load(papers,false)==null);
+        });
+        var saved=snapshots.load(all,false);
+        assertNotNull(saved.get("coverage"));
+        assertNotNull(saved.get("hotspots"));
+        assertFalse(snapshots.due(all,0));
+        long next=publish(field,"later");
+        var latest=StatisticsSnapshots.standard("demo","",next);
+        assertTrue(snapshots.due(latest,0));
+        assertFalse(snapshots.due(latest,900000));
+        assertNull(snapshots.load(latest,false));
+        var previous=catalog.stats(latest,true);
+        assertEquals(revision,((Number)previous.get("revision")).longValue());
+        assertEquals(next,previous.get("currentRevision"));
+        assertEquals(saved.get("snapshotAt"),previous.get("snapshotAt"));
+        assertNull(previous.get("statisticsStatus"));
+        var filtered=catalog.query("","PAPER","","",field,2024,2024,"demo","year",1,10,next);
+        assertNull(snapshots.load(StatisticsTaskService.normalized(filtered,next),true));
+        assertEquals(next,catalog.stats(latest).get("revision"));
+        var newer=StatisticsSnapshots.standard("demo","",publish(field,"newest"));
+        var exact=catalog.freshStatistics(newer);
+        snapshots.save(newer,exact);
+        assertEquals(newer.revision(),((Number)snapshots.load(newer,false).get("revision")).longValue());
+    }
 
     @Test void completedDetailsKeepTheSameCatalogVersionAsTheOverview() {
         String field=Db.id();

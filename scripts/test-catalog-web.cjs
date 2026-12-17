@@ -13,7 +13,8 @@ async function run() {
     const root = path.join(__dirname,'../frontend/web');
     const home = 'http://127.0.0.1/api/web/';
     const paper = {id:'p1',type:'PAPER',title:'Query optimization',year:2025,simulated:false};
-    let waiting = true, external = 0;
+    let waiting = true, external = 0, saved = false, warming = false;
+    const statsRequests = [];
     await page.addInitScript(() => {
       document.addEventListener('academic:catalog', event => {
         const {state,results} = event.detail;
@@ -44,6 +45,15 @@ async function run() {
         return route.fulfill({json:{institutions:[{id:'I1',name:'甲大学'}],fields:[{name:'Computer Science'}],
           journalRankings:[{scheme:'JCR',tier:'Q2',editionYear:2025}],
           sourceInstitutions:[{name:'Fixture University'}]}});
+      }
+      if (pathname === '/api/statistics' && saved) {
+        statsRequests.push(p);
+        if (warming) {
+          warming = false;
+          return route.fulfill({status:202,json:{statisticsStatus:'PROCESSING',awaitingSnapshot:true}});
+        }
+        return route.fulfill({json:{revision:2872,currentRevision:2873,snapshotAt:1700000000000,
+          metrics:{total:1,papers:1,citationKnown:0,openPapers:0}}});
       }
       if (pathname === '/api/statistics') return route.fulfill({json:waiting ? {revision,statisticsStatus:'PROCESSING'} :
         {revision,metrics:{total:1,papers:1,citationKnown:0,openPapers:0}}});
@@ -107,6 +117,27 @@ async function run() {
     await page.locator('article[data-work-id="p1"]').waitFor();
     assert.equal(searches.at(-1).get('q'),'ai');
     assert.equal(searches.at(-1).get('page'),'0');
+    saved = true;
+    await page.goto(home);
+    await page.locator('article[data-work-id="p1"]').waitFor();
+    await page.locator('[data-view="statistics"]').first().click();
+    await page.locator('.snapshot-status').filter({hasText:'R2872 → R2873'}).waitFor();
+    assert.equal(statsRequests.length,1);
+    assert.equal(statsRequests[0].get('latestSnapshot'),'true');
+    assert.ok(!statsRequests[0].has('revision'));
+    assert.equal(new URL(page.url()).searchParams.get('revision'),'2872');
+    assert.equal(await page.locator('[data-wait]').count(),0);
+    await page.goto(home+'?view=statistics&revision=2872');
+    await page.locator('.snapshot-status').waitFor();
+    assert.equal(statsRequests.at(-1).get('revision'),'2872');
+    assert.ok(!statsRequests.at(-1).has('latestSnapshot'));
+    warming = true;
+    await page.goto(home+'?view=statistics');
+    await page.locator('.snapshot-status').waitFor({timeout:9000});
+    assert.equal(new URL(page.url()).searchParams.get('revision'),'2872');
+    assert.equal(statsRequests.at(-1).get('latestSnapshot'),'true');
+    assert.ok(!statsRequests.at(-1).has('revision'));
+    saved = false;
     await page.goto(home+'?view=statistics');
     await button('暂停自动更新').click();
     waiting = false;
