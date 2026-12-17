@@ -44,7 +44,7 @@ async function exercisePreferences(browser, base) {
   try {
     await page.goto(new URL('?dataset=demo', base).href);
     const q = page.locator('.query-label input');
-    const select = page.locator('.type-select select');
+    const select = page.locator('select[name=type]');
     await page.locator('.result-card').first().waitFor();
     assert.equal(await page.locator('html').getAttribute('data-appearance'), 'light');
     await q.fill('藏品 & My research');
