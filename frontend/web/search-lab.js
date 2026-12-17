@@ -133,9 +133,9 @@
       });
     }
     for (const warning of warnings) notes.append(elem('p','lab-alert',warning));
-    notes.append(hint('已保留其他筛选条件。确认后将按上方条件检索。'));
+    notes.append(hint('按上方条件检索会应用编辑后的检索词和筛选条件。直接搜索原句会保留原有筛选，忽略本次提取的条件和扩展词。'));
     const [,from,to] = pending.map(entry => entry.editor);
-    const apply = button('确认检索',()=>{
+    const apply = button('按上方条件检索',()=>{
       const warning = '结束年份不能早于起始年份。';
       to.setCustomValidity(from.value && to.value && +from.value > +to.value ? (window.uiText?.(warning) ?? warning) : '');
       if (pending.some(({editor})=>!editor.reportValidity())) return;
@@ -151,7 +151,11 @@
     const original = input(query.value);
     original.placeholder = '找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。';
     original.required = true;
-    const ordinary = button('普通检索',()=>{ close(); submit(original.value); });
+    const ordinary = button('直接搜索原句',()=>{
+      if (!original.value.trim()) return;
+      close();
+      submit(original.value);
+    });
     async function parse(allowModel = false) {
       if (!original.value.trim()) { original.focus(); original.reportValidity(); return; }
       const q = original.value.trim();

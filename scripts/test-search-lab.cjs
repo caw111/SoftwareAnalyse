@@ -61,12 +61,14 @@ async function run(page) {
   assert.equal(models,0);
   const before=searches;
   await page.locator('#search-intent').click();
-  await find('确认检索').waitFor();
+  await find('按上方条件检索').waitFor();
   assert.equal(await q.inputValue(),question);
   assert.equal(models,1);
   assert.equal(searches,before);
   const modal=page.locator('.lab-dialog');
   assert.equal(await modal.locator('input').first().inputValue(),term);
+  assert.ok(await find('直接搜索原句').isVisible());
+  assert.match(await modal.innerText(),/忽略本次提取的条件和扩展词/);
   assert.equal(await modal.locator('[name=intent-from]').inputValue(),'2023');
   assert.equal(await modal.locator('[name=intent-to]').inputValue(),'2025');
   assert.equal(await modal.locator('[name=intent-type]').inputValue(),'PAPER');
@@ -77,7 +79,7 @@ async function run(page) {
   await find('移除扩展词 '+english).click();
   await find('关闭').click();
   await page.locator('#search-intent').click();
-  await find('确认检索').click();
+  await find('按上方条件检索').click();
   await status.filter({hasText:'36 项'}).waitFor();
   const scope=new URL(page.url()).searchParams;
   assert.equal(scope.get('variant'),english);

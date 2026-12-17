@@ -54,11 +54,11 @@ async function run(){
     await boxes.first().waitFor();
     await p.locator('input[name=q]').fill('2023 至 2025 年的软件缺陷预测论文');
     await p.locator('#search-intent').click();
-    await btn('确认检索').waitFor();
+    await btn('按上方条件检索').waitFor();
     assert.equal(await p.locator('[name=intent-from]').inputValue(),'2023');
     assert.equal(await p.locator('[name=intent-to]').inputValue(),'2025');
     await capture(p,'intent');
-    await btn('确认检索').click();
+    await btn('按上方条件检索').click();
     await p.locator('#result-summary').filter({hasText:'36'}).waitFor();
     const chosen=[];
     async function select(n){
