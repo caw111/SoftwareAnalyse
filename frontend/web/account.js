@@ -97,6 +97,7 @@ function clearSession(message) {
   syncCatalogLinks();
   token = '';
   user = null;
+  document.dispatchEvent(new CustomEvent('academic:identity', {detail:null}));
   destroyWorkspace?.();
   destroyWorkspace = null;
   content.replaceChildren();
@@ -149,6 +150,7 @@ async function request(path, { method = 'GET', body, signal, recovering = false 
 }
 
 function renderIdentity() {
+  document.dispatchEvent(new CustomEvent('academic:identity', {detail:user}));
   document.querySelector('#monitor-link').hidden = user.role !== 'ADMIN';
   const name = user.displayName || user.username;
   const role = document.createElement('span');

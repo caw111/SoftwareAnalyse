@@ -181,6 +181,14 @@ async function testWorkflows(browser, origin) {
       await reviewer.getByRole('link', { name: label, exact: true }).click();
       await reviewer.getByRole('heading', { name: '探索学术成果' }).waitFor();
       assert.equal(reviewerSession.pages().length, 1);
+      const identity = reviewer.locator('.account-trigger');
+      await identity.waitFor();
+      assert.equal(await identity.textContent(), 'admin');
+      await identity.click();
+      await reviewer.locator('#account-menu a').first().waitFor();
+      await reviewer.keyboard.press('Escape');
+      await reviewer.locator('#account-menu').waitFor({state:'hidden'});
+      await identity.click();
       await reviewer.getByRole('link', { name: '个人工作台' }).click();
       await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
     }
@@ -357,6 +365,9 @@ async function testWorkflows(browser, origin) {
     assert.equal(task.status(),202);
     await button(applicant, '退出登录').click();
     await applicant.locator('#auth-message').filter({ hasText: '已退出登录' }).waitFor();
+    await applicant.locator('.workspace-link').waitFor();
+    assert.equal(await applicant.locator('.workspace-link').textContent(), '登录');
+    assert.ok(await applicant.locator('.account-trigger').isHidden());
     await applicant.reload();
     await applicant.locator('#login-form button').waitFor();
     assert.equal(await applicant.locator('#workspace-panel').isVisible(), false);
