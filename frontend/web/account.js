@@ -19,7 +19,7 @@ const deskTools = document.querySelector('#desk-tools');
 const roleNames = { USER: '普通用户', RESEARCHER: '科研人员', ADMIN: '管理员' };
 const intent = new URLSearchParams(location.search);
 let oauth = intent.has('state') && (intent.has('code') || intent.has('error')) ? intent : null;
-if (oauth) history.replaceState(null,'',location.pathname + '#resume');
+if (oauth) history.replaceState(null,'',location.pathname + '#profile');
 const sessionKey = 'academic-workspace-session';
 const cookieRoutes = new Set(['/api/auth/login', '/api/auth/restore', '/api/auth/logout']);
 const tabStorage = (() => {

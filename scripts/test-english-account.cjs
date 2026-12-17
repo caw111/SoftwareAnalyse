@@ -59,6 +59,12 @@ async function run() {
         {title:'新增或修订的研究成果 · R1',href:'./',id:'abc',deliveryState:'INBOX',category:'SUBSCRIPTION',reasons:['登录'],createdAt:stamp}
       ],muted:[],unread:1,page:0,size:20,total:1});
       await render('profile',personal.mountProfile);
+      if (!host.querySelector('a[href="https://orcid.org/signin"]') || host.querySelector('input[name=orcid]'))
+        throw Error('Unconfigured ORCID state');
+      await render('profile-link',personal.mountProfile,{oauth:true});
+      if (!host.innerText.includes('Sign in with ORCID and authorize')) throw Error('Missing authorization control');
+      await render('profile-bound',personal.mountProfile,{verifiedOrcid:'0000-0002-1825-0097',oauth:true});
+      if (!host.querySelector('a[href="https://orcid.org/0000-0002-1825-0097"]')) throw Error('Missing verified iD');
       await render('privacy',profile.mountPrivacy,{mail:true,devices:[{isCurrent:true,issuedAt:stamp,expiresAt:stamp}],
         contact:{email:'test@example.org',digest:'DAILY'}});
       const close = host.querySelector('[name=confirmation]').form;

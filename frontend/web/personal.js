@@ -1,3 +1,4 @@
+import {orcidPanel} from './workspace-profile.js';
 import {uiText, inline, original, literal, node, link, field, facts, form, disclosure, params, identifier as id, button, controls, paging} from './ui.js';
 
 const symbols = {
@@ -116,14 +117,14 @@ function readingPreview(items = []) {
   return panel;
 }
 
-export function mountProfile(host, {api, status, signal, user, refreshUser}) {
+export async function mountProfile(host, view) {
+  const {api, status, signal, user, refreshUser} = view;
   const attached = user.scholarId ? link('查看我的公开门户','directory.html?' + params({view:'scholar',id:user.scholarId})) : null;
   if (attached) host.append(attached);
   let version = user.profileVersion;
   const websites = (user.websites || []).map(site => site.label + ' | ' + site.url).join('\n');
   const profile = form([
     field('显示名称','displayName',{value:user.displayName,required:true,maxLength:80}),
-    field('ORCID','orcid',{value:user.orcid,maxLength:80}),
     field('个人简介','aboutMe',{type:'textarea',value:user.aboutMe,maxLength:4000}),
     field('个人网址（每行按「名称 | 网址」填写）','websites',{type:'textarea',value:websites,maxLength:12000})
   ],'保存个人资料',async values => {
@@ -133,17 +134,18 @@ export function mountProfile(host, {api, status, signal, user, refreshUser}) {
       if (split < 1 || !line.slice(split+1).trim()) throw new Error('请为每个网址填写名称和地址。');
       return {label:line.slice(0,split).trim(),url:line.slice(split+1).trim()};
     });
-    const updated = await api('/api/me/profile',{method:'POST',body:{...payload,version}});
+    const updated = await api('/api/me/profile',{method:'POST',body:{...payload,version,orcid:user.orcid || ''}});
     if (signal.aborted) return;
     version = updated.profileVersion;
     await refreshUser();
     if (!signal.aborted) status.textContent = '个人资料已保存。';
   },status);
   profile.classList.add('profile-form');
-  profile.elements.orcid.placeholder = '0000-0000-0000-0000';
   profile.elements.aboutMe.placeholder = '介绍你的研究方向、兴趣和经历';
   profile.elements.websites.placeholder = '个人主页 | https://example.org';
   host.append(profile);
+  const binding = await api('/api/me/orcid');
+  if (!signal.aborted) host.append(orcidPanel(binding,view));
 }
 
 export async function mountOutcomes(host, {api,status,signal,user}) {

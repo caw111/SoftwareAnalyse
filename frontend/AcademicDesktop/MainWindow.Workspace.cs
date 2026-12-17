@@ -76,7 +76,7 @@ public partial class MainWindow
         EditProfileButton.Visibility = account == null ? Visibility.Collapsed : Visibility.Visible;
         ProfileFields.Visibility = account == null ? Visibility.Collapsed : Visibility.Visible;
         if (account == null) { ProfileEditor.Visibility = Visibility.Collapsed; return; }
-        ProfileOrcid.Text = account.Text("orcid") is { Length: > 0 } orcid ? orcid : "尚未填写";
+        ProfileOrcid.Text = account.Text("verifiedOrcid") is { Length: > 0 } orcid ? orcid : "未绑定，可在网页端个人资料中查看授权状态";
         ProfileAbout.Text = account.Text("aboutMe") is { Length: > 0 } about ? about : "介绍你的研究方向、学术成就或正在关注的问题。";
         CertificationSummary.Text = account.Text("scholarId") is { Length: > 0 } scholar
             ? $"已认证 · {account.Text("scholarName")} · {account.Text("institutionName")}\n门户标识：{scholar}"
@@ -99,7 +99,7 @@ public partial class MainWindow
         ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewInstitutionDistinct.IsChecked = false; ReviewInstitutionDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
         ApplicationEvidence.Clear(); ApplicationWork.ItemsSource = null; ProfileEditor.Visibility = Visibility.Collapsed; ApplicationComposer.Visibility = Visibility.Collapsed;
         AdminMetricCards.Children.Clear(); AdminTypeChart.Children.Clear(); AdminStateChart.Children.Clear(); AdminStatsContext.Text = "";
-        AdminWorks.ItemsSource = null; AdminWorkDetail.Clear(); EditName.Clear(); EditOrcid.Clear(); EditWebsites.Clear(); EditAbout.Clear();
+        AdminWorks.ItemsSource = null; AdminWorkDetail.Clear(); EditName.Clear(); EditWebsites.Clear(); EditAbout.Clear();
         ClearCrawlViews();
         claimsPage = reviewPage = 0; MyClaimReason.Text = "登录后查看本人申请";
     }
@@ -202,7 +202,7 @@ public partial class MainWindow
     private void EditProfile(object sender, RoutedEventArgs e)
     {
         if (account == null) return;
-        EditName.Text = account.Text("displayName"); EditOrcid.Text = account.Text("orcid"); EditAbout.Text = account.Text("aboutMe");
+        EditName.Text = account.Text("displayName"); EditAbout.Text = account.Text("aboutMe");
         EditWebsites.Text = account["websites"] is JsonArray sites ? string.Join("\n", sites.Items().Select(s => s.Text("label") + " | " + s.Text("url"))) : "";
         profileEditVersion = account.Number("profileVersion"); ProfileFields.Visibility = Visibility.Collapsed; ProfileEditor.Visibility = Visibility.Visible;
         EditName.Focus(); EditName.BringIntoView();
@@ -219,7 +219,7 @@ public partial class MainWindow
         }).ToArray();
         try
         {
-            account = await api.Post("api/me/profile", new { displayName = EditName.Text.Trim(), orcid = EditOrcid.Text.Trim(), websites = sites, aboutMe = EditAbout.Text.Trim(), version = profileEditVersion });
+            account = await api.Post("api/me/profile", new { displayName = EditName.Text.Trim(), orcid = account!.Text("orcid"), websites = sites, aboutMe = EditAbout.Text.Trim(), version = profileEditVersion });
             ProfileEditor.Visibility = Visibility.Collapsed; UpdateAccount(); ShowMessage("个人资料已保存。");
         }
         catch (ApiFailure ex) when (ex.Status == 409)

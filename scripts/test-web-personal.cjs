@@ -42,6 +42,13 @@ async function exercise(browser,base) {
     await login(password);
     await heading('我的申请');
     await sizeCheck('home');
+    await page.goto(home+'#profile');
+    await page.locator('a[href="https://orcid.org/signin"]').waitFor();
+    assert.equal(await page.locator('input[name=orcid]').count(),0);
+    await page.locator('.profile-form textarea[name=aboutMe]').fill('本人简介');
+    await button('保存个人资料').click();
+    await status('个人资料已保存');
+    await sizeCheck('profile');
     await button('私人研读库').click();
     await page.getByText('导入 BibTeX、RIS 或 DOI 清单',{exact:true}).click();
     await label('粘贴记录，DOI 每行一个').fill('10.9999/a\n10.9999/b\n10.9999/c\n10.9999/d\n10.9999/e\n10.9999/a\n10.9999/e\nbad');

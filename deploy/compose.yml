@@ -24,6 +24,9 @@ services:
     image: academic-platform-api:0.4.0
     environment:
       APP_DEMO: "false"
+      APP_PUBLIC_ORIGIN: ${APP_PUBLIC_ORIGIN:-}
+      APP_ORCID_CLIENT_ID: ${APP_ORCID_CLIENT_ID:-}
+      APP_ORCID_CLIENT_SECRET: ${APP_ORCID_CLIENT_SECRET:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       DB_URL: jdbc:postgresql://db:5432/academic
       DB_USER: academic

@@ -83,7 +83,7 @@ public partial class MainWindow
                 version = account.Number("profileVersion")
             });
             await LoadProfile();
-            AssertSmoke(ProfileName.Text == "界面验收 · 科研人员" && ProfileOrcid.Text == "0000-0002-1825-0097" &&
+            AssertSmoke(ProfileName.Text == "界面验收 · 科研人员" && ProfileOrcid.Text.StartsWith("未绑定", StringComparison.Ordinal) &&
                 ProfileAbout.Text.Contains("合成验收资料") && WebsiteLinks.Children.OfType<Button>().Count() == 2,
                 "个人资料保存后未正确回显。");
             AssertSmoke(WebsiteLinks.Children.OfType<Button>().All(b => Uri.TryCreate(b.ToolTip?.ToString(), UriKind.Absolute, out var link) && link.Scheme == "https"),
