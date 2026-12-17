@@ -522,6 +522,12 @@ function drawGraph(container, graph, adjacent, select, inspect, icon) {
   };
 }
 
+// Use a bounded slice of the live catalog. Never change an explicit search to a sample.
+const exampleYear = '2021';
+function exampleLink() {
+  return link('查看 2021 年真实共著网络','directory.html?view=network&dataset=real');
+}
+
 export function mountNetwork(host, {state, api, status, signal, detailUrl, showContext, icon, compact}) {
   const output = node('section', null, 'network-output');
   const boundaries = new URLSearchParams(location.search);
@@ -542,6 +548,8 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
     const input = Object.fromEntries(values);
     for (const key of ['institution','field']) input[key] = input[key].split(/\r?\n/).map(value => value.trim()).filter(Boolean);
     const scope = {...inherited,...input,type:'PAPER',revision:latest ? null : revision};
+    const example = scope.dataset === 'real' && !graphKeys.some(key => String(scope[key] ?? '').trim());
+    if (example) scope.from = scope.to = exampleYear;
     status.textContent = '';
     message.textContent = '正在计算共著网络…';
     output.setAttribute('aria-busy','true');
@@ -553,14 +561,21 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
       const nextScope = {...scope,revision:graph.revision};
       // Repeated loads can finish after someone has already started typing a path.
       // Keep the current view, inputs and zoom when the graph snapshot is unchanged.
-      if (displayedScope && params(displayedScope) === params(nextScope)) return;
+      const displayKey = params({...nextScope,example});
+      if (displayedScope === displayKey) return;
       chart?.close();
       output.replaceChildren();
-      chart = renderNetwork(output,{api,graph,scope:nextScope,detailUrl,signal,icon});
-      displayedScope = nextScope;
+      if (example) output.append(node('p','未指定检索范围，当前展示真实目录中 2021 年论文的共著网络。输入关键词或年份可切换范围。','directory-note'));
+      chart = renderNetwork(output,{api,graph,scope:nextScope,detailUrl,signal,icon,example});
+      displayedScope = displayKey;
     } catch (error) {
       if (signal.aborted || ticket !== request) return;
       status.textContent = error.message;
+      if (error.code === 'GRAPH_LIMIT' || [408,502,503,504].includes(error.status)) {
+        status.append(node('span',' 请同时指定关键词和年份，或选择一位学者。 '),
+          link('学者目录','directory.html?view=scholars&dataset=' + scope.dataset));
+        if (!example) status.append(' ',exampleLink());
+      }
       if (chart) status.append(node('span',' 下方仍显示前一次成功加载的网络。'));
       if (error.status===410) advanced.open=true;
     } finally {
@@ -594,14 +609,7 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
   }
   signal.addEventListener('abort', () => chart?.close(), {once:true});
   host.append(search,message,output);
-  if (graphKeys.some(key => state[key]) || state.dataset === 'demo' || state.minWeight) load(new FormData(search));
-  else {
-    const welcome = node('div',null,'directory-empty');
-    welcome.append(icon('network'),node('h3','探索论文背后的合作关系'),
-      node('p','选择关键词或年份后加载，或直接体验演示目录中的共著网络。'),
-      controls(link('浏览演示网络','directory.html?view=network&dataset=demo'),button('加载当前范围',()=>search.requestSubmit())));
-    output.append(welcome);
-  }
+  load(new FormData(search));
 }
 
 function listPages(rows, render) {
@@ -615,7 +623,7 @@ function listPages(rows, render) {
   return host;
 }
 
-function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
+function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon,example}) {
   const metrics = graph.metrics;
   const overview = node('section',null,'directory-surface network-main');
   const metricsBar=node('div',null,'network-metrics');
@@ -632,9 +640,9 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
     const empty = node('div',null,'directory-empty');
     empty.append(icon('network'),node('h3','当前范围没有可识别的学者节点'),node('p',metrics.totalPapers ?
       '已匹配论文，但这些署名尚未关联到目录中的学者。' : '可缩短关键词、扩大年份范围或移除其他筛选。'),
-    controls(link('重新选择范围','directory.html?' + params({view:'network',dataset:scope.dataset})),
-      link('浏览演示网络','directory.html?view=network&dataset=demo')));
+    controls(...(example ? [] : [exampleLink()]),link('学者目录','directory.html?view=scholars&dataset=' + scope.dataset)));
     overview.append(empty,notes);
+    return null;
   }
 
   const people = new Map(graph.nodes.map(person => [person.id,person]));

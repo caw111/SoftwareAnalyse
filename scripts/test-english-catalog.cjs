@@ -92,6 +92,41 @@ async function audit() {
       }
       await verify(view);
     }
+    // The production catalog is too large for a full graph and has no demo scholars.
+    const graphPage = home + 'directory.html?view=network';
+    const queries = [];
+    await page.route('**/api/graph?*',route=>{
+      const scope = new URL(route.request().url()).searchParams;
+      queries.push(scope);
+      if (scope.get('dataset') === 'demo') return route.fulfill({json:{...graph,nodes:[],edges:[],metrics:{totalPapers:0}}});
+      if (scope.get('q') === 'broad') return route.fulfill({status:422,json:{code:'GRAPH_LIMIT',message:'Too many scholars'}});
+      if (scope.get('from') === '2026') return route.fulfill({status:503,json:{message:'Request timed out'}});
+      return route.fulfill({json:{...graph,dataset:'real'}});
+    });
+    await page.goto(graphPage);
+    await page.locator('canvas').waitFor();
+    assert.equal(queries.at(-1).get('from'),'2021');
+    assert.equal(queries.at(-1).get('to'),'2021');
+    await verify('real network example');
+    await page.goto(graphPage+'&q=broad&revision=7');
+    const restore = page.getByRole('link',{name:/2021/});
+    await restore.waitFor();
+    assert.equal(queries.at(-1).get('revision'),'7');
+    assert.equal(queries.at(-1).get('from'),null);
+    assert.equal(await page.locator('canvas').count(),0);
+    await verify('network limit');
+    await restore.click();
+    await page.locator('canvas').waitFor();
+    await page.goto(graphPage+'&from=2026&to=2026');
+    await restore.waitFor();
+    assert.equal(queries.at(-1).get('to'),'2026');
+    assert.equal(await page.locator('canvas').count(),0);
+    await page.goto(graphPage+'&dataset=demo');
+    await restore.waitFor();
+    assert.equal(await page.locator('.network-path').count(),0);
+    await restore.click();
+    await page.locator('canvas').waitFor();
+    assert.equal(queries.at(-1).get('dataset'),'real');
     assert.deepEqual(errors,[]);
     console.log('PASS English catalog, intent, paper, statistics, directory, institutions, graph and DOI lookup');
   } finally {await browser.close()}
