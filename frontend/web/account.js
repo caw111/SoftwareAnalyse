@@ -55,12 +55,6 @@ for (const toggle of document.querySelectorAll('.password-toggle input')) {
   });
 }
 
-function syncHeader(tab) {
-  const shelf = sections.has(tab);
-  document.querySelector(shelf ? '.workspace-link' : '.library-link').removeAttribute('aria-current');
-  document.querySelector(shelf ? '.library-link' : '.workspace-link').setAttribute('aria-current','page');
-}
-
 function showAuthForm() {
   if (user) return;
   authAttempt?.abort();
@@ -68,7 +62,6 @@ function showAuthForm() {
   const registration = location.hash === '#register';
   const tab = location.hash.slice(1);
   if (!registration) loginTab.href = sections.has(tab) ? location.hash : '#login';
-  syncHeader(loginTab.hash.slice(1));
   const heading = registration ? '注册账号' : '登录工作台';
   document.querySelector('#auth-heading').textContent = heading;
   window.setPageTitle(heading);
@@ -224,7 +217,6 @@ function displayDesk() {
   content.replaceChildren();
   const [tab,subview] = location.hash.slice(1).split('/');
   const section = sections.get(tab);
-  syncHeader(tab);
   const route = section || Object.hasOwn(workspaceTools(user),tab) || tab === 'claim' ? tab : 'workspace';
   const labels = {library:'我的收藏',reading:'阅读记录',searches:'检索历史',claim:'申请详情',...workspaceTools(user)};
   const home = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';

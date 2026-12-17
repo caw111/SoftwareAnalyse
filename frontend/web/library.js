@@ -27,7 +27,7 @@
     const result = await response.json().catch(() => null);
     if (token() !== session) throw Object.assign(new Error('会话已变更'), {status:401});
     if (!response.ok || result == null)
-      throw Object.assign(new Error(result?.message || '暂时无法同步个人文献库'), {status:response.status});
+      throw Object.assign(new Error(result?.message || '暂时无法同步收藏和历史记录'), {status:response.status});
     return result;
   }
 
@@ -52,7 +52,7 @@
       if (selection !== active || location.search !== search || !summary) return;
       const note = document.createElement('small');
       note.className = 'library-meta';
-      note.textContent = error.status === 401 ? ' 登录已过期，本次检索未记录。' : ' 本次检索未同步到文献库。';
+      note.textContent = error.status === 401 ? ' 登录已过期，本次检索未记录。' : ' 本次检索未保存到检索历史。';
       summary.append(note);
     });
   }
@@ -77,7 +77,7 @@
       saved = value;
       button.textContent = saved ? '已收藏' : '收藏';
       button.setAttribute('aria-pressed', String(saved));
-      button.title = saved ? '取消收藏' : '添加到我的文献库';
+      button.title = saved ? '取消收藏' : '添加到我的收藏';
     }
     update(false);
     if (selected) {
@@ -117,7 +117,7 @@
     actions.append(favorite(work, selected), progress);
     reading.then(result => {
       progress.textContent = '阅读进度 ' + result.progress + '%';
-      progress.title = '在文献库中更新阅读进度';
+      progress.title = '更新阅读进度';
     }, error => {
       progress.textContent = error.status === 401 ? '登录已过期' : '阅读记录未同步';
     });

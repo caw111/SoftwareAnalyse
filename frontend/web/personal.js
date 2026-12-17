@@ -294,7 +294,7 @@ export function mountLibrary(host, {request, section}) {
     const {signal} = current;
     const read = new URLSearchParams({section,page,tag});
     if (folder != null) read.set('folder', folder);
-    status.textContent = '正在读取文献库…';
+    status.textContent = '正在读取个人记录…';
     body.setAttribute('aria-busy','true');
     try {
       const result = await request(api + '?' + read,{signal});

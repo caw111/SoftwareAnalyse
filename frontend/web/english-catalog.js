@@ -306,11 +306,11 @@
     // library.js
     "请先登录": "Sign in first",
     "会话已变更": "Your session changed",
-    "暂时无法同步个人文献库": "Your library could not be synced",
+    "暂时无法同步收藏和历史记录": "Could not sync favorites and history",
     "登录已过期，本次检索未记录。": "Your session expired. This search was not recorded.",
-    "本次检索未同步到文献库。": "This search was not synced to your library.",
+    "本次检索未保存到检索历史。": "This search was not saved to your history.",
     "取消收藏也会移除该条目的文件夹和标签，确认继续？": "Removing this saved item will also remove its folder assignment and tags. Continue?",
-    "在文献库中更新阅读进度": "Update progress in your library",
+    "更新阅读进度": "Update reading progress",
     "登录已过期": "Session expired",
     "阅读记录未同步": "Reading history was not synced",
     // selection.js
