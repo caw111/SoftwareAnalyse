@@ -46,18 +46,8 @@
   <main class="catalog-main" id="catalog-main">
     <div class="search-region">
       <div class="masthead">
-        <section class="discovery-art" data-section="catalog" aria-label="研究主题图谱">
-          <div class="constellation" role="group" tabindex="0" aria-label="拖动或用左右方向键旋转图谱，选择主题检索论文，Home 键复位">
-            <a data-map-topic="artificial-intelligence" href="?topic=artificial-intelligence" data-route aria-label="图谱检索人工智能">人工智能</a>
-            <a data-map-topic="data-mining" href="?topic=data-mining" data-route aria-label="图谱检索数据挖掘">数据挖掘</a>
-            <a data-map-topic="human-computer-interaction" href="?topic=human-computer-interaction" data-route aria-label="图谱检索人机交互">人机交互</a>
-            <a data-map-topic="cybersecurity" href="?topic=cybersecurity" data-route aria-label="图谱检索信息安全">信息安全</a>
-          </div>
-          <button class="map-toggle" type="button" aria-label="展开主题图谱" title="展开主题图谱" aria-expanded="false"><span class="icon i-expand" aria-hidden="true"></span></button>
-        </section>
         <div class="search-intro" data-section="catalog">
-          <h1>学术成果<span>检索</span></h1>
-          <p>探索论文、专利、科研项目与获奖成果</p>
+          <h1>探索学术成果</h1>
         </div>
         <div class="search-line" role="search" aria-label="成果检索">
           <label class="type-select"><span class="sr-only">成果类型</span><select name="type" form="search-form"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
@@ -76,20 +66,6 @@
           <label class="auto-translation" hidden title="仅将检索关键词发送给百度翻译">
             <input type="checkbox" id="auto-translation" checked>零结果时用百度翻译扩展
           </label>
-        </nav>
-        <nav class="topic-search" data-section="catalog" aria-labelledby="topic-search-heading">
-          <h2 id="topic-search-heading">研究主题</h2>
-          <div class="topic-links" id="topics">
-            <a data-topic="artificial-intelligence" data-route href="?topic=artificial-intelligence&amp;sort=year">人工智能</a>
-            <a data-topic="software-testing" data-route href="?topic=software-testing&amp;sort=year">软件测试</a>
-            <a data-topic="software-architecture" data-route href="?topic=software-architecture&amp;sort=year">软件架构</a>
-            <a data-topic="cybersecurity" data-route href="?topic=cybersecurity&amp;sort=year">信息安全</a>
-            <a data-topic="data-mining" data-route href="?topic=data-mining&amp;sort=year">数据挖掘</a>
-            <a data-topic="human-computer-interaction" data-route href="?topic=human-computer-interaction&amp;sort=year">人机交互</a>
-            <a data-topic="distributed-systems" data-route href="?topic=distributed-systems&amp;sort=year">分布式与云计算</a>
-            <a data-topic="databases" data-route href="?topic=databases&amp;sort=year">数据库</a>
-          </div>
-          <button class="more-topics" type="button" aria-controls="topics" aria-expanded="false">更多</button>
         </nav>
         <div class="topic-hint" data-section="catalog">
           <a data-clear-topic data-route href="./" hidden>清除主题</a>
@@ -183,6 +159,29 @@
         <nav id="pagination" aria-label="结果分页"></nav>
       </section>
       <aside class="catalog-rail">
+        <nav class="topic-search" data-section="catalog" aria-labelledby="topic-search-heading">
+          <h2 id="topic-search-heading">研究主题</h2>
+          <div class="topic-links" id="topics">
+            <a data-topic="artificial-intelligence" data-route href="?topic=artificial-intelligence&amp;sort=year">人工智能</a>
+            <a data-topic="software-testing" data-route href="?topic=software-testing&amp;sort=year">软件测试</a>
+            <a data-topic="software-architecture" data-route href="?topic=software-architecture&amp;sort=year">软件架构</a>
+            <a data-topic="cybersecurity" data-route href="?topic=cybersecurity&amp;sort=year">信息安全</a>
+            <a data-topic="data-mining" data-route href="?topic=data-mining&amp;sort=year">数据挖掘</a>
+            <a data-topic="human-computer-interaction" data-route href="?topic=human-computer-interaction&amp;sort=year">人机交互</a>
+            <a data-topic="distributed-systems" data-route href="?topic=distributed-systems&amp;sort=year">分布式与云计算</a>
+            <a data-topic="databases" data-route href="?topic=databases&amp;sort=year">数据库</a>
+          </div>
+          <button class="more-topics" type="button" aria-controls="topics" aria-expanded="false">更多</button>
+        </nav>
+        <section class="discovery-art" data-section="catalog" aria-label="研究主题图谱">
+          <div class="constellation" role="group" tabindex="0" aria-label="拖动或用左右方向键旋转图谱，选择主题检索论文，Home 键复位">
+            <a data-map-topic="artificial-intelligence" href="?topic=artificial-intelligence" data-route aria-label="图谱检索人工智能">人工智能</a>
+            <a data-map-topic="data-mining" href="?topic=data-mining" data-route aria-label="图谱检索数据挖掘">数据挖掘</a>
+            <a data-map-topic="human-computer-interaction" href="?topic=human-computer-interaction" data-route aria-label="图谱检索人机交互">人机交互</a>
+            <a data-map-topic="cybersecurity" href="?topic=cybersecurity" data-route aria-label="图谱检索信息安全">信息安全</a>
+          </div>
+          <button class="map-toggle" type="button" aria-label="展开主题图谱" title="展开主题图谱" aria-expanded="false"><span class="icon i-expand" aria-hidden="true"></span></button>
+        </section>
         <section id="trends" class="trends" tabindex="-1" aria-label="站内热榜"></section>
         <a class="jump-trends" href="#results-heading">返回检索结果</a>
         <nav class="shelf" aria-label="个人文献库">

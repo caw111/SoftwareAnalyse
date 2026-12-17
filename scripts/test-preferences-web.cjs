@@ -27,9 +27,13 @@ async function exercisePreferences(browser, base) {
         const header = document.querySelector('.header-inner').getBoundingClientRect();
         const prefs = document.querySelector('.pref-trigger').getBoundingClientRect();
         const brand = document.querySelector('.brand').getBoundingClientRect();
-        return {overflow:document.documentElement.scrollWidth-innerWidth, header:header.height, out:prefs.right-header.right, row:Math.abs(brand.y+brand.height/2-prefs.y-prefs.height/2)};
+        const rail = innerWidth >= 1100;
+        const main = document.querySelector('main').getBoundingClientRect();
+        return {overflow:document.documentElement.scrollWidth-innerWidth, out:prefs.right-header.right,
+          aligned:rail ? header.right <= main.left && prefs.top > brand.bottom
+            : header.height < 82 && Math.abs(brand.y+brand.height/2-prefs.y-prefs.height/2)<5};
       });
-      assert.ok(bounds.header < 82 && bounds.out<1 && bounds.overflow<=1 && bounds.row<5,
+      assert.ok(bounds.aligned && bounds.out<1 && bounds.overflow<=1,
         [name,width,JSON.stringify(bounds)].join(' '));
       if (process.env.WORKSPACE_SHOTS && [1250,320].includes(width)) {
         await page.screenshot({animations:'disabled',path:process.env.WORKSPACE_SHOTS+'/pref-'+name+'-'+width+'.png'});
@@ -42,7 +46,7 @@ async function exercisePreferences(browser, base) {
     const q = page.locator('.query-label input');
     const select = page.locator('.type-select select');
     await page.locator('.result-card').first().waitFor();
-    assert.equal(await page.locator('html').getAttribute('data-appearance'), 'dark');
+    assert.equal(await page.locator('html').getAttribute('data-appearance'), 'light');
     await q.fill('藏品 & My research');
     await select.selectOption('PAPER');
     const paper = await page.locator('.result-title').first().textContent();
