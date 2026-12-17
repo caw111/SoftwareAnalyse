@@ -21,6 +21,9 @@ async function audit() {
       '/api/trends':{downloads:[],keywords:[],vocabulary:[],minSearchClients:3},
       '/api/reference':{institutions:[],sourceInstitutions:[],fields:[]},
       '/api/statistics':{revision:7,metrics:{total:1,papers:1,citationKnown:0,openPapers:0},types:[{type:'PAPER',count:1}],years:[{year:2025,count:1}]},
+      '/api/scholars':{revision:7,page:0,size:20,total:2,items:[
+        {id:'s1',name:'Alice',bylineInstitutions:['University A','Lab B'],exampleWork:'Example',exampleWorkYear:2025,exampleWorkId:'p1'},
+        {id:'s2',name:'Bob',institutionName:'Institute C',bylineInstitutions:['Old affiliation']}]},
       '/api/graph':graph,
     };
     await page.route('**/*',async route=>{
@@ -84,6 +87,13 @@ async function audit() {
     await verify('statistics');
     for (const view of ['scholars','institutions','network','resolve']) {
       await page.goto(home+'directory.html?view='+view+'&dataset=demo');
+      if(view==='scholars'){
+        const rows=page.locator('.entry-affiliation');
+        await rows.first().waitFor();
+        assert.match(await rows.first().innerText(),/Affiliation · University A · Lab B/);
+        assert.match(await rows.last().innerText(),/Profile institution · Institute C/);
+        assert.equal(await page.locator('.entry-fields a').getAttribute('href'),'./?dataset=demo&revision=7&work=p1');
+      }
       if(view==='network'){
         await page.locator('canvas').waitFor();
         await page.getByRole('button',{name:'By distance'}).click();

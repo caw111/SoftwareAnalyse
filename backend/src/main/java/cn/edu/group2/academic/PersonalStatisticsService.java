@@ -9,7 +9,10 @@ public class PersonalStatisticsService {
     private final Db db;
     private final CatalogService catalog;
     private final InstitutionDirectoryService institutions;
-    PersonalStatisticsService(Db db,CatalogService catalog,InstitutionDirectoryService institutions) {this.db=db;this.catalog=catalog;this.institutions=institutions;}
+    private final ScholarDirectoryService directory;
+    PersonalStatisticsService(Db db,CatalogService catalog,InstitutionDirectoryService institutions,ScholarDirectoryService directory) {
+        this.db=db;this.catalog=catalog;this.institutions=institutions;this.directory=directory;
+    }
 
     // Confirmation is live authorization, not a historical claim about the selected catalog release.
     static final String CONFIRMED="""
@@ -36,6 +39,7 @@ public class PersonalStatisticsService {
             """,id);
         var query=catalog.query("","","","","",null,null,Boolean.TRUE.equals(scholar.get("simulated"))?"demo":"real","year",page,size,revision);
         String rawInstitution=Objects.toString(scholar.get("institutionId"),"");if(!rawInstitution.isBlank()) {String canonical=institutions.canonical(rawInstitution,query.revision());scholar.put("rawInstitutionId",rawInstitution);scholar.put("institutionId",canonical);scholar.put("canonicalInstitutionId",canonical);try {var institution=institutions.profile(canonical,query.revision());scholar.put("institutionName",institution.get("name"));scholar.put("institutionState",institution.get("state"));} catch(ApiException ex) {if(ex.status!=404) throw ex;scholar.put("institutionName","该目录版本尚未登记此机构");scholar.put("institutionState","UNAVAILABLE");}}
+        directory.addBylines(List.of(scholar),query.revision(),Boolean.TRUE.equals(scholar.get("simulated")));
         var confirmed=filter(query,id,"confirmed");var candidates=filter(query,id,"candidates");
         var result=new LinkedHashMap<String,Object>();result.put("scholar",scholar);result.put("section",section);
         result.put("works",catalog.search(query,section.equals("confirmed")?confirmed:candidates));

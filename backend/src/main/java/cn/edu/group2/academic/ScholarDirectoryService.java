@@ -37,20 +37,7 @@ public class ScholarDirectoryService {
         }
         int limit=page==null?100:size;long offset=page==null?0:(long)page*size;var paged=new ArrayList<>(args);paged.add(limit);paged.add(offset);
         var items=db.rows("SELECT s.*,CASE WHEN p.user_id IS NULL THEN FALSE ELSE TRUE END AS claimed FROM scholar s LEFT JOIN portal_binding p ON p.scholar_id=s.id WHERE "+where+" ORDER BY s.name,s.id LIMIT ? OFFSET ?",paged.toArray());
-        if (!needle.isBlank()&&!items.isEmpty()) {
-            String marks=String.join(",",Collections.nCopies(items.size(),"?"));
-            var values=new ArrayList<Object>(List.of(revision,revision,dataset.equals("demo")));
-            items.forEach(item->values.add(item.get("id")));
-            var examples=new HashMap<Object,Object>();
-            for (var example:db.rows("""
-                SELECT scholar_id,title FROM (
-                    SELECT c.scholar_id,w.title,ROW_NUMBER() OVER(PARTITION BY c.scholar_id ORDER BY w.citation_count DESC NULLS LAST,w.year DESC,w.id) AS pos
-                    FROM contributor_revision c JOIN work_revision w ON w.id=c.work_id AND w.revision=c.revision
-                    WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state='ACTIVE' AND c.scholar_id IN (%s)
-                ) ranked WHERE pos=1
-                """.formatted(marks),values.toArray())) examples.put(example.get("scholarId"),example.get("title"));
-            for (var item:items) if(examples.containsKey(item.get("id"))) item.put("exampleWork",examples.get(item.get("id")));
-        }
+        addBylines(items,revision,dataset.equals("demo"));
         for(var item:items) {
             String raw=Objects.toString(item.get("institutionId"),"");if(!raw.isBlank()) {String canonical=institutions.canonical(raw,revision);item.put("canonicalInstitutionId",canonical);try {var profile=institutions.profile(canonical,revision);item.put("institutionName",profile.get("name"));item.put("institutionState",profile.get("state"));} catch(ApiException ex) {if(ex.status!=404) throw ex;item.put("institutionName","该目录版本尚未登记此机构");item.put("institutionState","UNAVAILABLE");}}
             item.put("aliases",aliases(item.get("id").toString(),revision));var declared=fields(item.get("id").toString(),revision);item.put("researchFields",declared.get("fields"));item.put("fieldSourceName",declared.get("sourceName"));item.put("fieldSourceUrl",declared.get("sourceUrl"));
@@ -61,6 +48,42 @@ public class ScholarDirectoryService {
     private static String fieldPredicate(String column,boolean descendants) {return "("+column+"=?"+(descendants?" OR EXISTS(SELECT 1 FROM field_taxonomy_closure ft WHERE ft.descendant="+column+" AND ft.ancestor=? AND ft.revision=(SELECT MAX(fr.revision) FROM field_taxonomy_release fr WHERE fr.revision<=?))":"")+")";}
     private static void addFieldArgs(List<Object> args,String field,boolean descendants,long revision) {args.add(field);if(descendants) {args.add(field);args.add(revision);}}
     private List<Map<String,Object>> aliases(String scholar,long revision) {return db.rows("SELECT a.alias_text,a.evidence_url,r.published_revision AS revision FROM entity_alias a JOIN match_review r ON r.id=a.review_id WHERE a.kind='PERSON' AND a.target_id=? AND r.published_revision<=? ORDER BY a.created_at,a.id",scholar,revision);}
+    // A work byline is evidence for that publication only. Never promote it to the profile institution.
+    void addBylines(List<Map<String,Object>> people,long revision,boolean simulated) {
+        if (people.isEmpty()) return;
+        var byId=new HashMap<Object,Map<String,Object>>();
+        var values=new ArrayList<Object>(List.of(revision,revision,simulated,revision));
+        for (var person:people) {
+            byId.put(person.get("id"),person);
+            values.add(person.get("id"));
+        }
+        String marks=String.join(",",Collections.nCopies(people.size(),"?"));
+        for (var row:db.rows("""
+            SELECT scholar_id,work_id,title,year,raw_affiliations_json,institution_name FROM (
+                SELECT c.scholar_id,w.id AS work_id,w.title,w.year,c.raw_affiliations_json,i.name AS institution_name,
+                    ROW_NUMBER() OVER(PARTITION BY c.scholar_id ORDER BY
+                        CASE WHEN c.raw_affiliations_json<>'[]' OR i.name IS NOT NULL THEN 0 ELSE 1 END,
+                        w.year DESC NULLS LAST,w.citation_count DESC NULLS LAST,w.id,c.position) AS pos
+                FROM contributor_revision c JOIN work_revision w ON w.id=c.work_id AND w.revision=c.revision
+                LEFT JOIN institution i ON i.id=c.institution_id
+                WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state='ACTIVE'
+                  AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=?)
+                  AND c.scholar_id IN (%s)
+            ) ranked WHERE pos=1
+            """.formatted(marks),values.toArray())) {
+            var person=byId.get(row.get("scholarId"));
+            person.put("exampleWork",row.get("title"));
+            person.put("exampleWorkId",row.get("workId"));
+            person.put("exampleWorkYear",row.get("year"));
+            var names=new LinkedHashSet<String>();
+            for (var raw:json.readValue(Objects.toString(row.get("rawAffiliationsJson"),"[]"),List.class)) {
+                String name=Objects.toString(raw instanceof Map<?,?> map ? map.get("name") : raw,"").strip();
+                if (!name.isEmpty()) names.add(org.springframework.web.util.HtmlUtils.htmlUnescape(name));
+            }
+            if (names.isEmpty() && row.get("institutionName")!=null) names.add(row.get("institutionName").toString());
+            if (!names.isEmpty()) person.put("bylineInstitutions",List.copyOf(names));
+        }
+    }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> fields(String id,Long requested) {
         long revision=version(requested);db.one("SELECT s.id FROM scholar s WHERE s.id=? AND NOT EXISTS(SELECT 1 FROM scholar_directory_state sc WHERE sc.scholar_id=s.id AND sc.created_revision>?)",id,revision);long fieldRevision=db.count("SELECT COALESCE(MAX(revision),0) FROM scholar_field_set WHERE scholar_id=? AND revision<=?",id,revision);
