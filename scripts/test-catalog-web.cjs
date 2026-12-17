@@ -331,6 +331,19 @@ async function run() {
     await page.waitForTimeout(400);
     assert.equal(new URL(page.url()).searchParams.has('variant'),false);
     assert.equal(translations.length,6);
+    await page.route('**/api/works/project1*', route=>route.fulfill({json:{
+      id:'project1',type:'PROJECT',title:'项目详情',revision:2873,abstractText:'研究说明',
+      details:{currentOutcomes:'初期成果',startDate:'2025-07-01',projectCategory:'重点项目'}
+    }}));
+    await page.goto(home+'?work=project1');
+    await page.locator('.project-outcomes').waitFor();
+    assert.equal(await page.locator('.detail-summary .detail-abstract').innerText(),'研究说明');
+    assert.equal(await page.locator('.project-outcomes p').innerText(),'初期成果');
+    assert.match(await page.locator('.project-outcomes a').getAttribute('href'),/project=project1/);
+    assert.match(await page.locator('.project-plan').innerText(),/2025-07-01/);
+    assert.match(await page.locator('.project-plan').innerText(),/未提供/);
+    assert.equal(await page.locator('.detail-side dd').first().evaluate(node=>getComputedStyle(node).color),
+      await page.locator('body').evaluate(node=>getComputedStyle(node).color));
     assert.deepEqual(errors,[]);
     console.log('Catalog browser fixtures passed.');
   } finally {

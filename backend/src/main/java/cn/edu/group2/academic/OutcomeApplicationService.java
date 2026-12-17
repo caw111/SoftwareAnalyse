@@ -100,7 +100,7 @@ public class OutcomeApplicationService {
         if(json.writeValueAsString(work.details()).length()>16000) throw ApiException.bad("类型专属资料过长");
         Set<String> allowed=switch(work.type()) {
             case "PATENT" -> Set.of("grantEvidence","applicationDate","publicationNumber","grantPublicationNumber","applicants","patentees","ipc","legalStatus","legalStatusCheckedAt");
-            case "PROJECT" -> Set.of("projectCategory","startDate","endDate","hostInstitutionName");
+            case "PROJECT" -> Set.of("projectCategory","startDate","endDate","hostInstitutionName","currentOutcomes","futurePlan");
             default -> Set.of("awardName","level","category","awardingBody","awardeeInstitutions","nominators");
         };
         if(!allowed.containsAll(work.details().keySet())) throw ApiException.bad("包含当前成果类型不适用的专属字段");

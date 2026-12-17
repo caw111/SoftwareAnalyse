@@ -121,10 +121,16 @@ const extras = {
     ['applicationDate','申请日','date'], ['publicationNumber','公开号'], ['grantPublicationNumber','授权公告号'],
     ['patentees','权利人（每行一个）','textarea'], ['ipc','IPC 分类（每行一个）','textarea'],
     ['legalStatus','当前法律状态'], ['legalStatusCheckedAt','法律状态核验日期','date']],
-  PROJECT: [['projectCategory','项目类别'], ['hostInstitutionName','依托单位原文名称'], ['startDate','计划起始日期','date'], ['endDate','计划结束日期','date']],
+  PROJECT: [['projectCategory','项目类别'], ['hostInstitutionName','依托单位原文名称'], ['startDate','计划起始日期','date'], ['endDate','计划结束日期','date'],
+    ['currentOutcomes','目前成果','textarea',2000], ['futurePlan','未来规划','textarea',2000]],
   AWARD: [['awardName','奖项名称'], ['level','奖励等级'], ['category','奖励类别'], ['awardingBody','授奖机构'],
     ['awardeeInstitutions','正式公布的完成单位（每行一个）','textarea'], ['nominators','提名者（每行一个）','textarea']]
 };
+// A narrative is a single text value even when the author uses multiple paragraphs.
+function detailValue(key, control, value) {
+  if (key === 'currentOutcomes' || key === 'futurePlan') return value;
+  return control.tagName === 'TEXTAREA' ? lines(value) : value;
+}
 const identifiers = {
   PATENT: {application_number: '专利申请号'},
   PROJECT: {source_number: '来源编号', approval_number: '正式批准号', scientific_department_number: '科学部编号'},
@@ -189,7 +195,7 @@ async function supplementForm(host, claim, request) {
     const original = type === work.type ? work : {venue: '', oaStatus: 'UNKNOWN'};
     const details = {...original.details};
     for (const [key, value] of Object.entries(detailValues)) {
-      if (value) details[key] = typeFields[key].tagName === 'TEXTAREA' ? lines(value) : value;
+      if (value) details[key] = detailValue(key, typeFields[key], value);
       else delete details[key];
     }
     return { work: {...original, ...common, type, identifierType, date, details, simulated: dataset === 'demo',
@@ -273,7 +279,7 @@ export async function correctionForm(host, claim, request, workId, report) {
       if (controls.citationCount) edits.citationCount = edits.citationCount === '' ? null : Number(edits.citationCount);
       const details = {...original.details};
       for (const [key,value] of Object.entries(values(attributes))) {
-        if (value) details[key] = attributes[key].tagName === 'TEXTAREA' ? lines(value) : value;
+        if (value) details[key] = detailValue(key, attributes[key], value);
         else delete details[key];
       }
       if (editAccess) {
