@@ -147,6 +147,7 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 [data-appearance=light] :is(.trends-switch,.trends-note) {background:var(--raised)}
 [data-appearance=light] .trends-switch button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
 [data-appearance=light] .trends-list li:nth-child(-n+3):before {color:var(--deep)}
+[data-appearance=light] #statistics {--body:var(--ink)}
 [data-appearance=light] #statistics .type-ring {background:var(--paper)}
 [data-appearance=light] #statistics .stat-grid {background:var(--panel)}
 [data-appearance=light] #detail .detail-header {background:linear-gradient(115deg,#fff,#eef2ff);border-color:var(--line)}
