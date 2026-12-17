@@ -64,6 +64,36 @@ class SearchStatisticsTest {
   assertEquals(2L,catalog.search(shortPage).get("total"));
   assertNull(catalog.quickSearch(q(term+" nonexistenttoken",field,"relevance",0,1,revision),false));
  }
+ @Test void quickBilingualResultsKeepOriginalsFirstAndExplainOnlyAdditionalHits() throws Exception {
+  try(var connection=db.jdbc.getDataSource().getConnection()) {
+   Assumptions.assumeTrue("PostgreSQL".equals(connection.getMetaData().getDatabaseProductName()));
+  }
+  String field=unique(),both=unique(),translated=unique();
+  long revision=publish(
+    paper(both,"模型路由 model routing","","2024",null,List.of(),field),
+    paper(translated,"Model routing for networks","model routing model routing","2025",null,List.of(),field),
+    paper(unique(),"Routing only","","2025",null,List.of(),field),
+    paper(unique(),"Model routing in another field","","2024",null,List.of(),unique()));
+  var parameters=new org.springframework.util.LinkedMultiValueMap<String,String>();
+  parameters.add("field",field);parameters.add("variant","model routing");
+  var criteria=SearchCriteria.from(parameters);
+  var query=catalog.query("模型路由",criteria,null,null,"demo","relevance",0,1,revision);
+  var first=catalog.quickSearch(query,false);
+  assertEquals(true,first.get("hasMore"));
+  var hit=rows(first.get("items")).getFirst();
+  assertEquals("10.77777/"+both,hit.get("doi"));
+  assertFalse(hit.containsKey("expandedMatchQuery"));
+  var next=catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","relevance",1,1,revision),false);
+  assertEquals(false,next.get("hasMore"));
+  var second=rows(next.get("items")).getFirst();
+  assertEquals("10.77777/"+translated,second.get("doi"));
+  assertEquals("model routing",second.get("expandedMatchQuery"));
+  assertFalse(second.containsKey("alternativeScore0"));
+  assertEquals(2L,catalog.search(query).get("total"));
+  assertNull(catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","relevance",0,2,revision),false));
+  parameters.add("variant","routing only");
+  assertNull(catalog.quickSearch(catalog.query("模型路由",SearchCriteria.from(parameters),null,null,"demo","relevance",0,1,revision),false));
+ }
  @Test void normalizedDoiIsExactEvenWhenAnotherAbstractRepeatsIt() {
   String field=unique(),key=unique();String doi="10.77777/"+key;
   long revision=publish(paper(key,"Unrelated exact publication","short","2020",null,List.of(),field),paper(unique(),"Other candidate",(doi+" ").repeat(15),"2026",null,List.of(),field));
