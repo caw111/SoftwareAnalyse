@@ -179,7 +179,7 @@ async function testWorkflows(browser, origin) {
     assert.equal(await button(reviewer, '本人统计').count(), 0);
     for (const label of ['成果检索', '学术成果平台']) {
       await reviewer.getByRole('link', { name: label, exact: true }).click();
-      await reviewer.getByRole('heading', { name: '学术成果检索' }).waitFor();
+      await reviewer.getByRole('heading', { name: '探索学术成果' }).waitFor();
       assert.equal(reviewerSession.pages().length, 1);
       await reviewer.getByRole('link', { name: '个人工作台' }).click();
       await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();

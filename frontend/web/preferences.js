@@ -7,6 +7,7 @@
   const systemTheme = matchMedia('(prefers-color-scheme: light)');
   const root = document.documentElement;
   const labels = new Map(Object.entries({
+    "探索学术成果":"Explore research",
     "速览":"Preview",
     "成果速览":"Record preview",
     "关闭速览":"Close preview",
@@ -553,7 +554,7 @@
   const original = new WeakMap();
   const attrs = ['placeholder','aria-label','aria-description','aria-valuetext','title','alt','data-label'];
   let language = 'zh-CN';
-  let appearance = 'dark';
+  let appearance = 'light';
   const tools = document.createElement('div');
   tools.className = 'pref-tools';
   const trigger = document.createElement('button');
@@ -742,7 +743,7 @@
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Fall back to site defaults. */ }
     language = saved?.language === 'en' ? 'en' : 'zh-CN';
-    appearance = ['dark','light','auto'].includes(saved?.appearance) ? saved.appearance : 'dark';
+    appearance = ['dark','light','auto'].includes(saved?.appearance) ? saved.appearance : 'light';
     render();
   }
   function dismiss() {

@@ -695,6 +695,7 @@
     const scope = new URLSearchParams(location.search).get('dataset') === 'demo' ? '?dataset=demo' : '';
     document.querySelector('.brand').href = './' + scope;
     document.querySelector('[data-directory]').href = 'directory.html' + scope;
+    for (const link of document.querySelectorAll('a[href^="account.html"]:not(#save-search)')) link.search = scope;
     document.querySelector('[data-network]').href = 'directory.html?view=network' + (scope ? '&dataset=demo' : '');
     for (const section of document.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== view;
     for (const link of document.querySelectorAll('[data-view]')) {

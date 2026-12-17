@@ -140,9 +140,9 @@
         ctx.strokeStyle=rgb(nodes[i].tint,focus===i-1?.98:.6);ctx.lineWidth=focus===i-1?1.8:.95;ctx.stroke();
         const label=labels[i-1];
         if (label) {
-          label.style.left = (x+(x<cx?-12:12))+'px';
-          label.style.top = y+'px';
-          label.style.transform = x<cx?'translate(-100%,-50%)':'translateY(-50%)';
+          const left = x < cx ? x - 12 - label.offsetWidth : x + 12;
+          label.style.left = Math.max(5, Math.min(w - label.offsetWidth - 5, left))+'px';
+          label.style.top = Math.max(5, Math.min(h - label.offsetHeight - 5, y - label.offsetHeight/2))+'px';
         }
       }
       for(let i=nodes.length-1;i>=0;i--){
@@ -163,7 +163,9 @@
     function refresh() { if (!frame && visible) frame=requestAnimationFrame(draw); }
     const intersect = new IntersectionObserver(([entry]) => {visible=entry.isIntersecting;refresh()});
     intersect.observe(host);
-    new ResizeObserver(refresh).observe(host);
+    const resize = new ResizeObserver(refresh);
+    resize.observe(host);
+    labels.forEach(link => resize.observe(link));
     if (!labels.length) return;
     labels.forEach((link,i)=>{
       for(const type of ['pointerenter','focus']) link.addEventListener(type,()=>{focus=i;refresh()});
