@@ -51,6 +51,20 @@ public class ClaimService {
         audit.audit(actor.id(),id,"CREATE",null,"DRAFT","创建私有申请草稿");
         return db.one("SELECT * FROM claim WHERE id=?",id);
     }
+    // Both clients use the same readable header in the private, versioned evidence field.
+    // Old drafts can still be opened, but must be completed before review.
+    private static void requireIdentity(String evidence) {
+        String[] parts=evidence.split("\\r?\\n",3);
+        if(parts.length!=3 || !parts[0].startsWith("真实姓名：") || !parts[1].startsWith("所在单位：")
+            || !parts[2].startsWith("工作与研究经历："))
+            throw ApiException.bad("请填写真实姓名、所在单位和工作与研究经历");
+        String name=parts[0].substring("真实姓名：".length()).strip();
+        String affiliation=parts[1].substring("所在单位：".length()).strip();
+        String background=parts[2].substring("工作与研究经历：".length()).strip();
+        if(name.length()>100 || name.codePoints().noneMatch(Character::isLetter)
+            || affiliation.isBlank() || affiliation.length()>300 || background.isBlank())
+            throw ApiException.bad("请填写真实姓名、所在单位和工作与研究经历");
+    }
     private String validateTarget(String kind,String target,String role,String userId) {
         var user=db.one("SELECT role FROM app_user WHERE id=? FOR UPDATE",userId);
         String userRole=user.get("role").toString();
@@ -138,6 +152,7 @@ public class ClaimService {
                 if(!owner||!Set.of("DRAFT","NEED_MORE_INFO").contains(state)) throw ApiException.forbidden();
                 if(state.equals("NEED_MORE_INFO")&&(input.evidence()==null||input.evidence().isBlank()))
                     throw ApiException.bad("请提供补充材料");
+                if(kind.equals("IDENTITY")) requireIdentity(Objects.requireNonNullElse(input.evidence(),claim.get("evidence").toString()));
                 if(input.evidence()!=null) {
                     if(input.evidence().isBlank()) throw ApiException.bad("申请材料不能为空");
                     if(state.equals("NEED_MORE_INFO")||!input.evidence().equals(claim.get("evidence")))
@@ -188,7 +203,10 @@ public class ClaimService {
             case "SUPPLEMENT" -> supplements.approve(target,actor,resolution);
             case "PORTAL_NEW" -> portals.approve(target,user,resolution);
             case "INSTITUTION" -> institutions.approve(target,actor,resolution,reason);
-            case "IDENTITY" -> db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",user);
+            case "IDENTITY" -> {
+                requireIdentity(claim.get("evidence").toString());
+                db.update("UPDATE app_user SET role='RESEARCHER' WHERE id=?",user);
+            }
             case "PORTAL" -> {
                 db.one("SELECT id FROM scholar WHERE id=? FOR UPDATE",target);
                 if(db.count("SELECT COUNT(*) FROM portal_binding WHERE scholar_id=?",target)>0) throw ApiException.conflict("门户已有管理绑定，需人工处理争议");

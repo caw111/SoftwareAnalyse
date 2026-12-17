@@ -137,7 +137,7 @@ public partial class MainWindow
             owner.Token = login.Text("token"); account = login["user"]!.DeepClone();
             var admin = await reviewer.Post("api/auth/login", new { username = "admin", password = Environment.GetEnvironmentVariable("ACADEMIC_SMOKE_ADMIN_PASSWORD") ?? "DemoPass2026!" });
             reviewer.Token = admin.Text("token");
-            await CreateAndSubmit("IDENTITY", account.Text("id"), "本机合成账号身份流程验收，机构I1，无真实身份主张。", "");
+            await CreateAndSubmit("IDENTITY", account.Text("id"), "真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：本机合成账号身份流程验收，机构I1，无真实身份主张。", "");
             var identity = (await owner.Get("api/claims")).Items().Single(item => item.Text("kind") == "IDENTITY");
             await ApproveSmokeClaim(reviewer, identity.Text("id"), account.Text("id"));
             account = await owner.Get("api/auth/me"); ConfigureWorkspace(); UpdateAccount();

@@ -412,7 +412,7 @@ class HttpContractTest {
     tools.jackson.databind.JsonNode institutionAction(String id,String action,String token) throws Exception {
         var claim=json.readTree(request("GET","/api/claims/"+id,null,token).body());
         var response=request("POST","/api/claims/"+id+"/actions",json.writeValueAsString(Map.of(
-            "version",claim.get("version").asInt(),"action",action,"reason","机构材料审核依据","evidence","补充后的公开机构核验依据")),token);
+            "version",claim.get("version").asInt(),"action",action,"reason","机构材料审核依据","evidence",claim.path("kind").asText().equals("IDENTITY")?claim.path("evidence").asText():"补充后的公开机构核验依据")),token);
         assertEquals(200,response.statusCode(),response.body());
         return json.readTree(response.body());
     }
@@ -440,7 +440,7 @@ class HttpContractTest {
         assertEquals("USER",me.get("role").asText());
         // The newly registered institution can now be selected for the existing identity-review flow.
         var identity=request("POST","/api/claims",json.writeValueAsString(Map.of("kind","IDENTITY","targetId",me.get("id").asText(),
-            "contributionRole","","evidence","认证机构："+approved+"；人工身份核验材料")),token);
+            "contributionRole","","evidence","真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：认证机构："+approved+"；人工身份核验材料")),token);
         assertEquals(200,identity.statusCode(),identity.body());
         institutionAction(json.readTree(identity.body()).get("id").asText(),"SUBMIT",token);
         assertEquals(409,request("POST","/api/institution-applications/"+id,json.writeValueAsString(Map.of("version",detail.get("version").asInt(),"details",input)),token).statusCode());

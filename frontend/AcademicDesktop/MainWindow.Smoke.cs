@@ -115,7 +115,7 @@ public partial class MainWindow
 
             string institutionId = ((ReferenceItem)CertificationInstitution.Items[0]).Id;
             string evidence = $"合成功能验收；账号 {username}；认证机构 {institutionId}；不代表真实机构认证。";
-            await CreateAndSubmit("IDENTITY", testUserId, evidence, "");
+            await CreateAndSubmit("IDENTITY", testUserId, "真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：" + evidence, "");
             SwitchPage(6); claimsPage = 0; await LoadMine();
             var identity = MyClaims.Items.OfType<ClaimVm>().Single(c => c.Data.Text("kind") == "IDENTITY");
             AssertSmoke(identity.KindLabel == "科研身份核验" && identity.StateLabel == "待审核", "身份申请类型或进度标签不正确。");

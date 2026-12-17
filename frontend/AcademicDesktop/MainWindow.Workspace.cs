@@ -95,7 +95,7 @@ public partial class MainWindow
         MyClaims.ItemsSource = null; MyWorks.ItemsSource = null; ReviewGrid.ItemsSource = null; ImportsGrid.ItemsSource = null;
         AuditGrid.ItemsSource = null; AuditDetail.Clear(); AdminTodoKinds.Children.Clear(); AdminTodoSummary.Text = AdminTodoNotes.Text = "";
         importsPage = auditPage = 0; importsSnapshot = auditSnapshot = null; AdminReviewKind.SelectedIndex = AdminReviewState.SelectedIndex = 0;
-        ReviewEvidence.Clear(); ReviewReason.Clear(); SupplementEvidence.Clear(); CertificationEvidence.Clear();
+        ReviewEvidence.Clear(); ReviewReason.Clear(); SupplementEvidence.Clear(); CertificationEvidence.Clear(); CertificationRealName.Clear();
         ReviewPortalTarget.Clear(); ReviewPortalResolution.Visibility = Visibility.Collapsed; ReviewSupplementDistinct.IsChecked = false; ReviewSupplementDistinct.Visibility = Visibility.Collapsed; ReviewInstitutionDistinct.IsChecked = false; ReviewInstitutionDistinct.Visibility = Visibility.Collapsed; ReviewIndexProgress.Visibility = ReviewIndexNoData.Visibility = Visibility.Collapsed;
         ApplicationEvidence.Clear(); ApplicationWork.ItemsSource = null; ProfileEditor.Visibility = Visibility.Collapsed; ApplicationComposer.Visibility = Visibility.Collapsed;
         AdminMetricCards.Children.Clear(); AdminTypeChart.Children.Clear(); AdminStateChart.Children.Clear(); AdminStatsContext.Text = "";
@@ -242,6 +242,8 @@ public partial class MainWindow
         CertificationStage.Text = bound ? "学术门户已认证。认证信息可在个人主页查看。"
             : identity ? "第 1 步 · 科研身份核验\n先由管理员审核机构身份，通过后在此选择并认领你的学者门户。"
             : "第 2 步 · 学者门户认领\n科研身份已通过，请选择机构和对应的学者门户，提交认领依据。";
+        IdentityDetails.Visibility = identity ? Visibility.Visible : Visibility.Collapsed;
+        CertificationEvidenceTitle.Text = identity ? "工作与研究经历（含核验依据）" : "申请说明与核验材料";
         PortalChoice.Visibility = identity || bound ? Visibility.Collapsed : Visibility.Visible;
         CertificationSubmit.IsEnabled = !bound;
         CertificationSubmit.Content = identity ? "提交身份核验申请" : "提交门户认证申请";
@@ -293,12 +295,16 @@ public partial class MainWindow
         bool identity = account.Text("role") == "USER";
         string target = identity ? account.Text("id") : SelectedId(CertificationScholar);
         if (target == "") throw new InvalidOperationException("请选择对应学者门户；可先按姓名或独立标识查找。");
-        string evidence = $"认证机构：{institution.Name}（{institution.Id}）\n{CertificationEvidence.Text.Trim()}";
+        if (identity && !CertificationRealName.Text.Any(char.IsLetter))
+            throw new InvalidOperationException("请填写真实姓名。");
+        string evidence = identity
+            ? $"真实姓名：{CertificationRealName.Text.Trim()}\n所在单位：{institution.Name}（{institution.Id}）\n工作与研究经历：{CertificationEvidence.Text.Trim()}"
+            : $"认证机构：{institution.Name}（{institution.Id}）\n{CertificationEvidence.Text.Trim()}";
         // TODO: once institution authentication endpoints are registered in the database,
         // offer an explicit confirmation before opening that institution's own login in the default browser.
         // Never infer researcher verification from an external browser navigation alone.
         await CreateAndSubmit(identity ? "IDENTITY" : "PORTAL", target, evidence, "");
-        CertificationEvidence.Clear(); HideCertification(); claimsPage = 0; SwitchPage(6); await LoadMine();
+        CertificationEvidence.Clear(); CertificationRealName.Clear(); HideCertification(); claimsPage = 0; SwitchPage(6); await LoadMine();
         ShowMessage(identity ? "身份核验申请已提交。通过后可继续认领学者门户。" : "门户认证申请已提交，等待管理员审核。");
     });
     private void OpenComposer(WorkVm? work = null)
