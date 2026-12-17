@@ -249,12 +249,16 @@
         <DockPanel Margin="0,0,0,20"><Button x:Name="CloseCertificationButton" DockPanel.Dock="Right" Content="关闭" Click="CloseCertification" Style="{StaticResource Secondary}" Padding="12,7" Margin="10,0,0,0"/><TextBlock Text="学术门户认证" FontSize="20" FontWeight="SemiBold"/></DockPanel>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="CertificationForm">
           <Border Background="#EFF8F5" CornerRadius="8" Padding="14"><TextBlock x:Name="CertificationStage" TextWrapping="Wrap" Foreground="#2E6C62"/></Border>
+          <StackPanel x:Name="IdentityDetails" Visibility="Collapsed">
+            <TextBlock Text="真实姓名" FontWeight="SemiBold" Margin="0,16,0,8"/>
+            <TextBox x:Name="CertificationRealName" AutomationProperties.Name="真实姓名" MaxLength="100"/>
+          </StackPanel>
           <TextBlock Text="认证机构" FontWeight="SemiBold" Margin="0,22,0,8"/><ComboBox x:Name="CertificationInstitution" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="CertificationInstitutionChanged"/>
           <WrapPanel Margin="0,8,0,0"><Button Content="找不到机构？申请注册" Click="NewInstitutionApplication" Style="{StaticResource Secondary}"/><Button Content="刷新机构" Click="RefreshCertificationInstitutions" Style="{StaticResource Secondary}"/></WrapPanel>
           <StackPanel x:Name="PortalChoice" Margin="0,16,0,0"><TextBlock Text="学者门户" FontWeight="SemiBold" Margin="0,0,0,8"/><DockPanel><Button DockPanel.Dock="Right" Content="查找" Click="FindCertificationScholars" Style="{StaticResource Secondary}" Margin="6,0,0,0" Padding="10,7"/><TextBox x:Name="CertificationScholarSearch" ToolTip="姓名或独立学者 ID"/></DockPanel><Button Content="没有本人门户？申请新建" Click="NewPortalApplication" Style="{StaticResource Secondary}"/><ComboBox x:Name="CertificationScholar" DisplayMemberPath="Label" SelectedValuePath="Id" Margin="0,8,0,0"/><TextBlock Text="核对姓名、机构与独立标识，避免同名误认。" Style="{StaticResource Caption}" Margin="0,8,0,0"/></StackPanel>
-            <TextBlock Text="申请说明与核验材料" FontWeight="SemiBold" Margin="0,22,0,8"/>
+            <TextBlock x:Name="CertificationEvidenceTitle" Text="申请说明与核验材料" FontWeight="SemiBold" Margin="0,22,0,8"/>
           <Grid><TextBox x:Name="CertificationEvidence" Height="210" MaxLength="7000" VerticalContentAlignment="Top" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
-            <TextBlock Text="请说明真实姓名、所在机构 / 院系、职务或学籍信息，并提供机构主页、公开学者页面等可核验链接；请勿填写密码或证件完整号码。" Margin="12" Foreground="#8D9DA5" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=CertificationEvidence}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+            <TextBlock Text="请说明职务或学籍、研究方向和代表性工作，可附机构主页或论文链接。请勿填写密码或证件号码。" Margin="12" Foreground="#8D9DA5" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=CertificationEvidence}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
           </Grid>
           <TextBlock Text="申请将发送给管理员。材料仅本人和审核人员可见，可在“我的申请”跟踪进度。" Style="{StaticResource Caption}" Margin="0,12,0,18"/>
           <TextBlock x:Name="CertificationError" Foreground="#A54B35" TextWrapping="Wrap" Margin="0,0,0,12"/>

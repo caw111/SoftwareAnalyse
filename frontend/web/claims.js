@@ -38,6 +38,58 @@ function memo(value, limit = 10000) {
   input.maxLength = limit;
   return input;
 }
+// Keep private application data out of the public profile and the review queue summary.
+function identityFields(host, previous = '') {
+  const parsed = /^真实姓名：([^\r\n]*)\r?\n所在单位：([^\r\n]*)\r?\n工作与研究经历：([\s\S]*)$/.exec(previous);
+  const name = node('input'), affiliation = node('input');
+  name.maxLength = 100;
+  affiliation.maxLength = 300;
+  name.value = parsed?.[1] || '';
+  affiliation.value = parsed?.[2] || '';
+  const experience = memo(parsed?.[3] ?? previous, 9500);
+  const fields = [name,affiliation,experience];
+  for (const input of fields) {
+    input.required = true;
+    input.addEventListener('input',()=>input.setCustomValidity(''));
+  }
+  const upload = node('input');
+  upload.type = 'file';
+  upload.accept = '.txt,.md,text/plain,text/markdown';
+  const status = node('p',null,'desk-note');
+  status.setAttribute('role','status');
+  upload.onchange = async () => {
+    const file = upload.files[0];
+    if (!file) return;
+    upload.disabled = true;
+    try {
+      if (!/\.(txt|md)$/i.test(file.name) || file.size > 40000) throw Error();
+      const text = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).trim();
+      const combined = [experience.value.trim(),text].filter(Boolean).join('\n');
+      if (!text || text.includes('\0') || combined.length > experience.maxLength) throw Error();
+      experience.value = combined;
+      experience.setCustomValidity('');
+      status.textContent = '材料已追加到经历栏，请核对后再提交。';
+    } catch {
+      status.textContent = '请上传非空的 UTF-8 文本文件，合并后不超过 9500 字。';
+    } finally { upload.disabled = false; upload.value = ''; }
+  };
+  host.append(node('p','材料仅用于人工审核，不会自动公开。请勿填写证件号码或密码。','desk-note'),
+    field('真实姓名',name),field('所在单位',affiliation),
+    field('工作与研究经历',experience),
+    node('p','请说明职务、研究方向和代表性工作，可附机构主页或论文链接。','desk-note'),
+    field('导入经历材料（可选，TXT 或 Markdown）',upload),status);
+  return () => {
+    if (upload.disabled) return null;
+    for (const input of fields) {
+      if (!input.value.trim() || input.value.length>input.maxLength || (input===name && !/\p{L}/u.test(input.value))) {
+        input.setCustomValidity(uiText('请填写真实姓名、所在单位和工作与研究经历'));
+        input.reportValidity();
+        return null;
+      }
+    }
+    return '真实姓名：'+name.value.trim()+'\n所在单位：'+affiliation.value.trim()+'\n工作与研究经历：'+experience.value.trim();
+  };
+}
 function statusTag(state) {
   const tag = node('span', states[state] || state, 'state-tag');
   tag.dataset.state = state;
@@ -322,15 +374,19 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     }
     const save = node('button','保存草稿','primary-button');
     save.type = 'submit';
-    form.append(field('申请说明及核验依据',evidence),save);
+    const identity = kind === 'IDENTITY' ? identityFields(form) : null;
+    if (!identity) form.append(field('申请说明及核验依据',evidence));
+    form.append(save);
     host.append(form);
     form.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
       if (!targetId) { v.message.textContent = '请先查找并选择申请对象。'; return; }
+      const material = identity ? identity() : evidence.value.trim();
+      if (!material) return;
       save.disabled = true;
       try {
-        const claim = await v.api('/api/claims',{method:'POST',body:{kind,targetId,contributionRole,evidence:evidence.value.trim()}});
+        const claim = await v.api('/api/claims',{method:'POST',body:{kind,targetId,contributionRole,evidence:material}});
         await saved(claim);
       } catch (err) { error(v,err); } finally { save.disabled = false; }
     };
@@ -409,13 +465,20 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
               }}).catch(err => error(edit,err));
             }));
           }
+          const identity = c.kind === 'IDENTITY' ? identityFields(controls,c.evidence) : null;
           const evidence = memo(c.evidence);
           const send = button(c.state === 'DRAFT' ? '提交审核' : '补充并重新提交',() => {
+            if (identity) {
+              const material = identity();
+              if (material) action('SUBMIT',{evidence:material});
+              return;
+            }
             if (!evidence.value.trim()) { evidence.setCustomValidity(uiText('请填写核验依据。')); evidence.reportValidity(); return; }
             action('SUBMIT',{evidence:evidence.value.trim()});
           },true);
           evidence.oninput = () => evidence.setCustomValidity('');
-          controls.append(field(c.state === 'DRAFT' ? '提交说明' : '补充材料说明',evidence),send);
+          if (!identity) controls.append(field(c.state === 'DRAFT' ? '提交说明' : '补充材料说明',evidence));
+          controls.append(send);
         }
         if (['REJECTED','WITHDRAWN','NO_DATA'].includes(c.state) && availableKinds(user).includes(c.kind)) {
           const target = ['PORTAL','OUTCOME','CORRECTION'].includes(c.kind) ? c.targetId : null;

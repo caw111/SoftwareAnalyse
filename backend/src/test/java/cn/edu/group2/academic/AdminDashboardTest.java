@@ -25,7 +25,7 @@ class AdminDashboardTest {
     HttpResponse<String> get(String path,String token) throws Exception {var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path));if(token!=null) b.header("Authorization","Bearer "+token);return http.send(b.GET().build(),HttpResponse.BodyHandlers.ofString());}
     @Test void summaryIncludesEveryClaimKindFeedbackAndExpiredLeasesWithoutPrivateMaterials() {
         var owner=user("USER");var before=summary();var kinds=new HashSet<String>();for(var row:before.get("claims")) kinds.add(row.get("kind").asText());assertEquals(new HashSet<>(AdminDashboardService.CLAIM_KINDS),kinds);
-        var draft=claims.create(new ClaimService.Create("IDENTITY",owner.id(),"私有申请材料哨兵，不得出现在待办摘要",""),owner);var pending=action(draft,"SUBMIT",owner);
+        var draft=claims.create(new ClaimService.Create("IDENTITY",owner.id(),"真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：私有申请材料哨兵，不得出现在待办摘要",""),owner);var pending=action(draft,"SUBMIT",owner);
         assertEquals(kind(before,"IDENTITY").get("pending").asLong()+1,kind(summary(),"IDENTITY").get("pending").asLong());var reviewing=action(pending,"TAKE",admin);db.update("UPDATE claim SET lease_until=0 WHERE id=?",reviewing.get("id"));
         assertTrue(summary().get("expiredClaimLeases").asLong()>0);assertFalse(summary().toString().contains("私有申请材料哨兵"));
         var row=json.valueToTree(feedback.create(new FeedbackService.Create("PORTAL","S1","OTHER","私有反馈哨兵","https://example.org/dashboard-feedback",null,null),owner,FeedbackService.clientKey(Db.id())));long waiting=before.get("feedbackPending").asLong();assertEquals(waiting+1,summary().get("feedbackPending").asLong());
@@ -33,7 +33,7 @@ class AdminDashboardTest {
         assertEquals(db.count("SELECT COUNT(*) FROM match_review WHERE state='OPEN'"),summary().get("matchOpen").asLong());
     }
     @Test void adminClaimQueueFiltersKindsAndStatesWithoutChangingWorkflowData() {
-        var a=user("USER");var b=user("USER");var pending=action(claims.create(new ClaimService.Create("IDENTITY",a.id(),"Pending identity",""),a),"SUBMIT",a);var draft=claims.create(new ClaimService.Create("IDENTITY",b.id(),"Draft identity",""),b);
+        var a=user("USER");var b=user("USER");var pending=action(claims.create(new ClaimService.Create("IDENTITY",a.id(),"真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：Pending identity",""),a),"SUBMIT",a);var draft=claims.create(new ClaimService.Create("IDENTITY",b.id(),"Draft identity",""),b);
         var page=json.valueToTree(dashboard.claims("IDENTITY","PENDING_REVIEW",0,100,admin));assertTrue(containsId(page.get("items"),pending.get("id").toString()));assertFalse(containsId(page.get("items"),draft.get("id").toString()));
         for(var row:page.get("items")) {assertEquals("IDENTITY",row.get("kind").asText());assertEquals("PENDING_REVIEW",row.get("state").asText());}
         assertEquals("DRAFT",db.one("SELECT state FROM claim WHERE id=?",draft.get("id")).get("state"));assertEquals(400,assertThrows(ApiException.class,()->dashboard.claims("UNKNOWN","",0,20,admin)).status);

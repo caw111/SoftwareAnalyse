@@ -49,7 +49,7 @@ def main():
     def action(claim, name, token, base=args.url):
         return ok(base, 'POST', f'/api/claims/{claim["id"]}/actions', {'version': claim['version'], 'action': name, 'reason': '功能验证依据', 'evidence': None}, token)
 
-    identity = ok(args.url, 'POST', '/api/claims', {'kind': 'IDENTITY', 'targetId': account['id'], 'evidence': '隔离环境功能验证身份材料', 'contributionRole': ''}, user)
+    identity = ok(args.url, 'POST', '/api/claims', {'kind': 'IDENTITY', 'targetId': account['id'], 'evidence': '真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：隔离环境功能验证身份材料', 'contributionRole': ''}, user)
     identity = action(action(action(identity, 'SUBMIT', user), 'TAKE', admin), 'APPROVE', admin, second)
     assert identity['state'] == 'APPROVED'
     assert ok(args.url, 'GET', '/api/auth/me', token=user)['role'] == 'RESEARCHER'

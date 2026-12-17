@@ -35,7 +35,7 @@ class PlatformIntegrationTest {
         return claims.action(c.get("id").toString(),new ClaimService.Action(((Number)c.get("version")).intValue(),action,"测试审核依据",action.equals("SUBMIT")&&c.get("state").equals("NEED_MORE_INFO")?"补充证据":null),actor);
     }
     Map<String,Object> pending(AuthService.Actor u,String kind,String target,String role) {
-        return action(claims.create(new ClaimService.Create(kind,target,"人工测试证明",role),u),"SUBMIT",u);
+        return action(claims.create(new ClaimService.Create(kind,target,kind.equals("IDENTITY")?"真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：从事软件工程研究":"人工测试证明",role),u),"SUBMIT",u);
     }
     void portal(AuthService.Actor u,String target) {action(action(pending(u,"PORTAL",target,""),"TAKE",admin),"APPROVE",admin);}
     CatalogService.Query query(String q,Long version) {return catalog.query(q,"","","","",null,null,"demo","year",0,20,version);}
@@ -208,26 +208,32 @@ class PlatformIntegrationTest {
         var applicant=user("USER");
         var draft=claims.create(new ClaimService.Create("IDENTITY",applicant.id(),"草稿原始材料",""),applicant);
         String id=draft.get("id").toString();
-        var submitted=claims.action(id,new ClaimService.Action(0,"SUBMIT","","补全后的机构与身份证明"),applicant);
+        for(String incomplete:List.of("只有一段说明","真实姓名：\n所在单位：实验室\n工作与研究经历：研究",
+                "真实姓名：测试者\n所在单位： \n工作与研究经历：研究","真实姓名：测试者\n所在单位：实验室\n工作与研究经历： ")) {
+            assertEquals(400,assertThrows(ApiException.class,
+                ()->claims.action(id,new ClaimService.Action(0,"SUBMIT","",incomplete),applicant)).status);
+        }
+        assertEquals(400,assertThrows(ApiException.class,()->claims.action(id,new ClaimService.Action(0,"SUBMIT","",null),applicant)).status);
+        var submitted=claims.action(id,new ClaimService.Action(0,"SUBMIT","","真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：补全后的机构与身份证明"),applicant);
         assertEquals("PENDING_REVIEW",submitted.get("state"));
-        assertEquals("补全后的机构与身份证明",submitted.get("evidence"));
+        assertEquals("真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：补全后的机构与身份证明",submitted.get("evidence"));
         assertEquals(2,((Number)submitted.get("materialVersion")).intValue());
         var stale=assertThrows(ApiException.class,()->claims.action(id,new ClaimService.Action(0,"SUBMIT","","过期窗口的内容"),applicant));
         assertEquals(409,stale.status);
-        assertEquals("补全后的机构与身份证明",db.one("SELECT evidence FROM claim WHERE id=?",id).get("evidence"));
+        assertEquals("真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：补全后的机构与身份证明",db.one("SELECT evidence FROM claim WHERE id=?",id).get("evidence"));
     }
     @Test void blankDraftMaterialIsRejectedAndOmittedMaterialPreservesLegacyDraft() {
         var applicant=user("USER");
-        var draft=claims.create(new ClaimService.Create("IDENTITY",applicant.id(),"已有的有效材料",""),applicant);
+        var draft=claims.create(new ClaimService.Create("IDENTITY",applicant.id(),"真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：已有的有效材料",""),applicant);
         String id=draft.get("id").toString();
         var invalid=assertThrows(ApiException.class,()->claims.action(id,new ClaimService.Action(0,"SUBMIT","","  "),applicant));
         assertEquals(400,invalid.status);
         var unchanged=db.one("SELECT * FROM claim WHERE id=?",id);
-        assertEquals("DRAFT",unchanged.get("state"));assertEquals("已有的有效材料",unchanged.get("evidence"));
+        assertEquals("DRAFT",unchanged.get("state"));assertEquals("真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：已有的有效材料",unchanged.get("evidence"));
         assertEquals(0,((Number)unchanged.get("version")).intValue());
         assertEquals(1,((Number)unchanged.get("materialVersion")).intValue());
         var submitted=claims.action(id,new ClaimService.Action(0,"SUBMIT","",null),applicant);
-        assertEquals("PENDING_REVIEW",submitted.get("state"));assertEquals("已有的有效材料",submitted.get("evidence"));
+        assertEquals("PENDING_REVIEW",submitted.get("state"));assertEquals("真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：已有的有效材料",submitted.get("evidence"));
         assertEquals(1,((Number)submitted.get("materialVersion")).intValue());
     }
     @Test void supplementPreservesHistoryAndIncreasesMaterialVersion() {
