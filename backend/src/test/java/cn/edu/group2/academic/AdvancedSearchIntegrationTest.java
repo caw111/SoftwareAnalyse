@@ -99,6 +99,8 @@ class AdvancedSearchIntegrationTest {
         assertEquals("mutation testing",suggestions.at("/searchGlossaryVariants/0").asText());
         assertEquals(1,suggestions.path("searchGlossaryVariants").size());
         assertFalse(suggestions.path("searchAgentEnabled").asBoolean());
+        parameters.put("q",List.of("模型路由"));
+        assertEquals("model routing",search(parameters).at("/searchGlossaryVariants/0").asText());
         parameters.put("q",List.of(scope+" 变异测试"));
         assertFalse(search(parameters).has("searchGlossaryVariants"));
     }

@@ -91,7 +91,8 @@ public class CatalogController {
             enhanced.put("searchAgentEnabled",true);
             if(searchAgent.usesBaidu()) {
                 enhanced.put("baiduTranslation",Map.of("defaultLanguages",searchAgent.defaultLanguages(),
-                    "canTranslate",searchAgent.canTranslate(query.q())));
+                    "canTranslate",searchAgent.canTranslate(query.q()),
+                    "localTerms",query.criteria().variants().isEmpty()?SearchExpansion.glossaryVariants(query.q()):List.of()));
             }
             return enhanced;
         }
