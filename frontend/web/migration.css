@@ -113,7 +113,9 @@
 #directory .directory-entry:nth-child(4n) .directory-avatar { --avatar:#62d2ac; }
 #directory .directory-avatar:has(svg) { border-radius:12px; }
 #directory .entry-affiliation { display:flex; align-items:center; gap:.6rem; color:#c0cae1; }
-#directory .entry-affiliation svg { color:#7f90b2; }
+#directory .entry-affiliation svg { color:#7f90b2; flex:none; }
+#directory .entry-affiliation > span, #directory .entry-fields a { min-width:0; overflow-wrap:anywhere; }
+#directory .entry-fields a { display:inline; white-space:normal; text-decoration:underline; text-underline-offset:3px; }
 #directory .directory-entry .action-bar { justify-content:flex-end; gap:1.6rem; }
 #directory-body > :is(.action-bar,.directory-note,.feedback-record) { margin-top:1.1rem; }
 #directory-body > .action-bar { justify-content:center; font-size:.86rem; }

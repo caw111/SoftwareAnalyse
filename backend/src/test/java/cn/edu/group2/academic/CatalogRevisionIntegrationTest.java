@@ -141,6 +141,13 @@ class CatalogRevisionIntegrationTest {
         assertEquals("DEMO-ORCID-0000-0002-1825-0097",contributor.get("scholarId"));
         assertTrue(contributor.get("rawAffiliationsJson").toString().contains("Department A, Example University"));
         assertNull(contributor.get("institutionId"));assertEquals(users,db.count("SELECT COUNT(*) FROM app_user"));assertEquals(portals,db.count("SELECT COUNT(*) FROM portal_binding"));
+        var matches=rows(catalog.scholars(contributor.get("scholarId").toString(),"demo"));
+        assertEquals(1,matches.size());
+        var author=matches.getFirst();
+        assertEquals(id(key),author.get("exampleWorkId"));
+        assertEquals(List.of("Department A, Example University","Example Institute"),author.get("bylineInstitutions"));
+        assertNull(author.get("institutionId"));
+        assertNull(author.get("institutionName"));
         String other=unique();var manual=new ImportService.WorkInput(input.type(),input.title(),input.date(),"10.99998/"+other,null,null,null,input.abstractText(),input.venue(),3,"Crossref","UNKNOWN",true,
             other,input.sourceUrl(),List.of(person),List.of(),List.of(),Map.of(),Map.of("DOI","10.99998/"+other),1000L);
         imports.ingest(new ImportService.Batch(unique(),"Crossref",List.of(manual)),admin);

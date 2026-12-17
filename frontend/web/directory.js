@@ -140,6 +140,15 @@ function filterForm(state) {
   }
   return filter;
 }
+function creditedWork(row,scope) {
+  const credit = node('p',null,'entry-fields');
+  const paper = row.exampleWorkId
+    ? link(row.exampleWork,'./?' + params({...scope,work:row.exampleWorkId}))
+    : node('bdi',row.exampleWork);
+  paper.translate = false;
+  credit.append(node('span','署名成果'),row.exampleWorkYear ? ' · ' + row.exampleWorkYear : '',' · ',paper);
+  return credit;
+}
 function directoryCard(row, scope, people) {
   const card = node('article',null,'directory-entry');
   const avatar = node('span',null,'directory-avatar');
@@ -156,17 +165,21 @@ function directoryCard(row, scope, people) {
   card.append(identity);
   const meta = node('div',null,'entry-meta');
   if (people) {
-    const org = node('p',row.institutionName || '暂未登记机构','entry-affiliation');
-    org.prepend(icon('institutions'));
+    const org = node('p',null,'entry-affiliation');
+    const details = node('span');
+    const byline = row.bylineInstitutions?.join(' · ');
+    const name = row.institutionName || byline;
+    if (name) {
+      const value = node('bdi',name);
+      value.translate = false;
+      details.append(node('span',row.institutionName ? '登记机构' : '署名机构'),' · ',value);
+    } else {
+      details.textContent = '学者资料和署名成果均未提供机构';
+    }
+    org.append(icon('institutions'),details);
     meta.append(org);
     if (row.researchFields?.length) meta.append(node('p',row.researchFields.join('、'),'entry-fields'));
-    if (row.exampleWork) {
-      const credit = node('p',null,'entry-fields');
-      const paper = node('bdi',row.exampleWork);
-      paper.translate = false;
-      credit.append(node('span','署名成果'),' · ',paper);
-      meta.append(credit);
-    }
+    if (row.exampleWork) meta.append(creditedWork(row,scope));
   } else if (row.englishName || row.rorId) meta.append(node('p',row.englishName || 'ROR ' + row.rorId,'entry-affiliation'));
   card.append(meta);
   const primary = link(people ? '查看学者门户' : '查看机构资料',href({...scope,view:people ? 'scholar' : 'institution',id:row.id}));
@@ -268,7 +281,8 @@ async function scholar(state, api, signal) {
   if (person.canonicalInstitutionId && person.institutionState !== 'UNAVAILABLE') {
     actions.append(link('查看机构资料',href({...scope,view:'institution',id:person.canonicalInstitutionId})));
   }
-  const intro = profile(person,[['学者编号',person.id],['机构',person.institutionName],['ORCID',person.orcid],['简介',person.bio]],actions);
+  const intro = profile(person,[['学者编号',person.id],['登记机构',person.institutionName],['署名机构',person.bylineInstitutions],['ORCID',person.orcid],['简介',person.bio]],actions);
+  if (person.bylineInstitutions?.length && person.exampleWork) intro.insertBefore(creditedWork(person,scope),actions);
   const stats = result.statistics;
   const area = node('section',null,'directory-surface profile-works');
   const tabs = controls(...[['confirmed','已确认成果',stats.metrics.total],['candidates','来源候选',result.candidateTotal]].map(([key,label,count]) => {
