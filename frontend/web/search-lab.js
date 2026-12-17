@@ -147,7 +147,7 @@
   }
   document.querySelector('#search-intent')?.addEventListener('click',() => {
     const modal = dialog('从研究问题中提取检索条件');
-    const {body,footer,signal,close} = modal;
+    const {body,footer,close} = modal;
     const original = input(query.value);
     original.placeholder = '找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。';
     original.required = true;
@@ -156,12 +156,25 @@
       close();
       submit(original.value);
     });
+    let request;
+    function editQuestion() {
+      request?.abort();
+      body.removeAttribute('aria-busy');
+      body.replaceChildren(field('研究问题',original),hint('先在站内提取检索条件，确认后才执行检索。'));
+      footer.replaceChildren(button('提取条件',()=>parse(),'lab-button lab-primary'));
+      original.focus();
+      original.select();
+    }
+    const back = button('返回修改问题',editQuestion);
     async function parse(allowModel = false) {
       if (!original.value.trim()) { original.focus(); original.reportValidity(); return; }
+      request?.abort();
+      request = new AbortController();
+      const signal = AbortSignal.any([modal.signal, request.signal]);
       const q = original.value.trim();
       body.replaceChildren(hint(allowModel ? '正在请求模型…' : '正在提取年份、类型和检索词…'));
       body.setAttribute('aria-busy','true');
-      footer.replaceChildren(ordinary);
+      footer.replaceChildren(back,ordinary);
       try {
         const plan = await api('works/intent', json({q,allowModel}, signal));
         if (signal.aborted) return;
@@ -183,16 +196,14 @@
           body.replaceChildren(elem('p','lab-alert','解析服务暂时不可用，原问题已保留。'), originalText);
         }
       } finally {
-        body.removeAttribute('aria-busy');
+        if (!signal.aborted) body.removeAttribute('aria-busy');
       }
     }
+    original.addEventListener('keydown',e=>{
+      if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); parse(); }
+    });
     if (original.value.trim()) parse();
-    else {
-      body.append(field('研究问题',original),hint('先在站内提取检索条件，确认后才执行检索。'));
-      footer.append(button('提取条件',()=>parse(),'lab-button lab-primary'));
-      original.addEventListener('keydown',e=>{if (e.key==='Enter' && !e.isComposing) parse();});
-      original.focus();
-    }
+    else editQuestion();
   });
 
   document.querySelector('#search-pdf')?.addEventListener('click',()=>{
