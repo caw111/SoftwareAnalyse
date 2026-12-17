@@ -72,7 +72,7 @@ class PlatformIntegrationTest {
     OutcomeApplicationService.Details supplementDetails(String identifier,String sourceKey) {
         var record=new ImportService.WorkInput("PROJECT","补录并发及事务测试","2026",null,identifier,"approval_number","测试资助机构",
             "","",null,null,"UNKNOWN",true,sourceKey,"https://example.org/project/"+sourceKey,
-            List.of(new ImportService.Contributor(null,"来源负责人","PI","I1")),List.of("I1"),List.of("软件工程"),Map.of());
+            List.of(new ImportService.Contributor(null,"来源负责人","PI","I1")),List.of("I1"),List.of("软件工程"),Map.of("currentOutcomes","已验证原型","futurePlan","扩大样本"));
         return new OutcomeApplicationService.Details(record,"核验来源及正式编号的私有材料");
     }
     @Test void competingSupplementApprovalsPublishOnlyOneCanonicalOutcome() throws Exception {
@@ -82,6 +82,10 @@ class PlatformIntegrationTest {
         var result=race(()->action(first,"APPROVE",admin),()->action(second,"APPROVE",admin));
         assertEquals(1,result.stream().filter(Boolean::booleanValue).count());
         assertEquals(1,db.count("SELECT COUNT(*) FROM work WHERE identifier=?",identifier));
+        String publishedId=db.one("SELECT id FROM work WHERE identifier=?",identifier).get("id").toString();
+        var details=(Map<?,?>)catalog.detail(publishedId,null).get("details");
+        assertEquals("已验证原型",details.get("currentOutcomes"));
+        assertEquals("扩大样本",details.get("futurePlan"));
         var loser=result.getFirst()?second:first;
         assertEquals(409,assertThrows(ApiException.class,()->action(loser,"APPROVE",admin)).status);
     }

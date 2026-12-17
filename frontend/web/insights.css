@@ -359,3 +359,7 @@
   #statistics .stat-card {padding:0 10px}
   #statistics .stat-card span {font-size:.8rem}
 }
+
+#detail .detail-main .detail-section p + a {display:inline-block;margin-top:12px}
+#detail .project-plan .detail-facts {margin-bottom:12px}
+#detail .detail-jump {flex-wrap:wrap}

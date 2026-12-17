@@ -65,7 +65,7 @@ const labels = {
   oaStatus:'开放获取状态', citationCount:'引用数', citationSource:'引用来源', scholarId:'学者编号',
   rawAffiliations:'原文署名单位', affiliationMatches:'署名匹配', grantEvidence:'授权依据', applicants:'申请人',
   applicationDate:'申请日期', publicationNumber:'公开号', grantPublicationNumber:'授权公告号', ipc:'IPC 分类',
-  patentees:'权利人', legalStatus:'法律状态', legalStatusCheckedAt:'状态核验日期', projectCategory:'项目类别',
+  patentees:'权利人', legalStatus:'法律状态', legalStatusCheckedAt:'状态核验日期', projectCategory:'项目类别', currentOutcomes:'目前成果', futurePlan:'未来规划',
   hostInstitutionName:'依托单位', startDate:'开始日期', endDate:'结束日期', awardName:'奖项名称', level:'奖励等级',
   category:'奖励类别', awardingBody:'授奖机构', awardeeInstitutions:'获奖单位', nominators:'提名者'
 };

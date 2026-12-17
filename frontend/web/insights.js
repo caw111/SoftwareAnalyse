@@ -425,7 +425,8 @@ window.AcademicInsights = Object.freeze({
       const nav = el('nav','detail-jump');
       nav.setAttribute('aria-label','成果详情导航');
       const chapters = [];
-      if (work.abstractText) chapters.push(['摘要','.detail-summary']);
+      if (work.type === 'PROJECT') chapters.push(['研究内容','.detail-summary'],['目前成果','.project-outcomes'],['未来规划','.project-plan']);
+      else if (work.abstractText) chapters.push(['摘要','.detail-summary']);
       if (work.type === 'PAPER') chapters.push(['参考文献','.detail-references'],['关联论文','.connections']);
       chapters.push(['题录','.detail-side']);
       for (const [label,selector] of chapters) {
@@ -524,7 +525,7 @@ window.AcademicInsights = Object.freeze({
       }
       detail.replaceChildren(actions,header);
       if (work.type==='PAPER') displayNotices(work,context,header);
-      if (work.abstractText || work.type === 'PAPER') detail.append(readingTools(work));
+      if (work.abstractText || work.type === 'PAPER' || work.type === 'PROJECT') detail.append(readingTools(work));
       detail.append(main,side);
       const facts = el('dl', 'detail-facts');
       function fact(label, raw, verbatim = false) {
@@ -585,7 +586,34 @@ window.AcademicInsights = Object.freeze({
       }
       section('题录信息', facts, side, 'page');
       side.prepend(links);
-      if (work.abstractText) {
+      if (work.type === 'PROJECT') {
+        function narrative(title, value, className) {
+          const body = el('div');
+          const text = typeof value === 'string' ? value.trim() : '';
+          if (text) {
+            const paragraph = el('p','detail-abstract',text);
+            paragraph.translate = false;
+            body.append(paragraph);
+          } else body.append(el('p','result-meta','已收录的公开资料未提供此项。'));
+          section(title,body,main,'abstract').classList.add(className);
+          return body;
+        }
+        const summary = narrative('研究内容',work.abstractText,'detail-summary');
+        const original = work.sources?.find(source => source.sourceUrl);
+        if (original) summary.append(externalLink('查阅项目原始公告',original.sourceUrl));
+        const outcomes = narrative('目前成果',fields.currentOutcomes,'project-outcomes');
+        const report = el('a','','查看项目成果报告');
+        report.href = 'relations.html?' + new URLSearchParams({...context,view:'report',project:work.id});
+        outcomes.append(report);
+        const plan = narrative('未来规划',fields.futurePlan,'project-plan');
+        if (fields.startDate || fields.endDate) {
+          const schedule = el('dl','detail-facts');
+          for (const key of ['startDate','endDate']) {
+            if (fields[key]) schedule.append(el('dt','',detailLabels[key]),el('dd','',fields[key]));
+          }
+          plan.prepend(schedule);
+        }
+      } else if (work.abstractText) {
         const abstract = el('p','detail-abstract',work.abstractText);
         abstract.translate = false;
         section('摘要', abstract, main, 'abstract').classList.add('detail-summary');
