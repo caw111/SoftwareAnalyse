@@ -85,25 +85,59 @@ export async function mountPrivacy(host,view) {
 }
 
 const labels={avatar:'头像 HTTPS 地址',aliases:'姓名别名',education:'教育经历',employment:'工作经历及任职时间',affiliation:'现任机构',interests:'研究方向',github:'GitHub 主页'};
-const shared={aboutMe:'个人简介',websites:'个人网站',orcid:'手填 ORCID',verifiedOrcid:'已授权 ORCID'};
+const shared={aboutMe:'个人简介',websites:'个人网站',verifiedOrcid:'已授权 ORCID'};
 const types={PAPER:'论文',PROJECT:'科研项目',PATENT:'专利',AWARD:'获奖'};
 const cardUrl=id=>'account.html?'+params({scholar:id})+'#card';
+export function orcidPanel(data,view) {
+  const panel=block('ORCID 账号绑定');
+  const official=(label,path)=>{
+    const a=link(label,'https://orcid.org/'+path);
+    a.target='_blank';a.rel='noopener noreferrer';
+    return a;
+  };
+  const render=linked=>{
+    panel.querySelectorAll(':scope > :not(h3)').forEach(element=>element.remove());
+    if (linked) {
+      panel.append(muted('已通过 ORCID 授权。科研人员身份由平台另行审核。'),
+        controls(official(linked,encodeURIComponent(linked)),action(view,'解除 ORCID 绑定',async()=>{
+          if (!confirm(uiText('解除 ORCID 绑定后，公开名片将不再显示该编号。'))) return;
+          await view.api('/api/me/orcid',{method:'DELETE'});
+          await view.refreshUser?.();
+          if (!view.signal.aborted) render('');
+        })));
+    } else if (data.oauth) {
+      panel.append(muted('前往 ORCID 官网登录并授权，返回本站后完成绑定。'),
+        controls(action(view,'登录 ORCID 并授权',async()=>{
+          const result=await send(view,'/api/me/orcid/start');
+          location.assign(result.href);
+        })));
+    } else {
+      panel.append(muted('本站尚未开通 ORCID 授权。登录官网不会绑定本站账号。'),
+        controls(official('前往 ORCID 官网登录','signin')));
+    }
+    if (!linked && view.user.orcid) {
+      const legacy=muted('历史手填编号仅本人可见，未通过 ORCID 授权。');
+      legacy.append(' ',literal(view.user.orcid));
+      panel.append(legacy);
+    }
+  };
+  render(data.verifiedOrcid);
+  return panel;
+}
+
 export async function mountResume(host,view) {
   const {api,status,user}=view;
   const data=await api('/api/me/resume');
-  const summary=block('科研身份',muted([user.role==='RESEARCHER'?'平台已核验科研人员身份':'尚未核验科研人员身份',
-    '手填 ORCID '+(user.orcid||'未填写'),'授权绑定 '+(data.verifiedOrcid||'未绑定')].join(' · ')));
-  const tools=controls(link('编辑个人资料','#profile'),link('申请与审核','#workspace'),link('申诉反馈','#feedback'));
-  if (data.verifiedOrcid) tools.append(action(view,'解除 ORCID 绑定',async()=>{
-    if(!confirm(uiText('解除授权绑定？手填编号与平台审核状态不受影响。'))) return;
-    await api('/api/me/orcid',{method:'DELETE'});await mountResume(host,view);
-  }));
-  else if (data.oauth) tools.append(action(view,'ORCID 授权',async()=>{location.href=(await send(view,'/api/me/orcid/start')).href;}));
-  else summary.append(muted('本站未配置 ORCID 授权，可通过平台申请核验。'));
+  const summary=block('科研身份',muted(user.role==='RESEARCHER'?'平台已核验科研人员身份':'尚未核验科研人员身份'));
+  const tools=controls(link('个人资料与 ORCID 绑定','#profile'),link('申请与审核','#workspace'),link('申诉反馈','#feedback'));
+  if (data.verifiedOrcid) summary.append(inline(muted(''),[node('span','已授权 ORCID'),literal(data.verifiedOrcid)]));
   summary.append(tools);
   const inputs=Object.entries(labels).map(([key,label])=>field(label,key,{type:['education','employment'].includes(key)?'textarea':['avatar','github'].includes(key)?'url':'text',maxLength:2000,value:data.fields[key]}));
   const visibility=block('名片可见内容',muted('未勾选的字段仅自己可见。公开名片使用已认领的学者姓名，保留原公开署名。'));
-  for (const [key,label] of Object.entries({...labels,...shared})) visibility.append(field('公开'+label,'visible-'+key,{type:'checkbox',value:data.visible.includes(key)}));
+  for (const [key,label] of Object.entries({...labels,...shared})) {
+    if (key==='verifiedOrcid' && !data.verifiedOrcid) continue;
+    visibility.append(field('公开'+label,'visible-'+key,{type:'checkbox',value:data.visible.includes(key)}));
+  }
   const pins=block('代表作 · 最多 5 项');
   for(const work of data.works) pins.append(original(field(work.title,'pin-'+work.id,{type:'checkbox',value:data.pinned.includes(work.id)})));
   if (!data.works.length) pins.append(muted('确认贡献后可选择代表作。'));

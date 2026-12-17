@@ -22,6 +22,9 @@ services:
     image: ${API_IMAGE:?Missing immutable release image}
     environment:
       APP_DEMO: "false"
+      APP_PUBLIC_ORIGIN: ${APP_PUBLIC_ORIGIN:-}
+      APP_ORCID_CLIENT_ID: ${APP_ORCID_CLIENT_ID:-}
+      APP_ORCID_CLIENT_SECRET: ${APP_ORCID_CLIENT_SECRET:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Missing server secret}
       DB_URL: jdbc:postgresql://db:5432/academic
       DB_USER: academic

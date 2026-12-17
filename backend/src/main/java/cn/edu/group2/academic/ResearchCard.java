@@ -24,7 +24,7 @@ public class ResearchCard {
     private final TransactionTemplate tx;
     private final String clientId,secret,callback,endpoint;
     private static final Set<String> FIELDS=Set.of("avatar","aliases","education","employment","interests","github","affiliation");
-    private static final Set<String> STANDARD=Set.of("aboutMe","websites","orcid","verifiedOrcid");
+    private static final Set<String> STANDARD=Set.of("aboutMe","websites","verifiedOrcid");
     ResearchCard(AuthService auth,Db db,ObjectMapper json,Environment env,OrcidTransport transport,TransactionTemplate tx) {
         this.auth=auth;this.db=db;this.json=json;
         this.transport=transport;this.tx=tx;
@@ -38,6 +38,10 @@ public class ResearchCard {
     private String identity(String user) {
         var found=db.rows("SELECT orcid FROM desk_identity WHERE user_id=?",user);
         return found.isEmpty()?"":found.getFirst().get("orcid").toString();
+    }
+    @GetMapping("/me/orcid")
+    Object binding(HttpServletRequest request) {
+        return Map.of("verifiedOrcid",identity(auth.require(request).id()),"oauth",configured());
     }
     @PostMapping("/me/orcid/start") @Transactional
     Object start(HttpServletRequest request) {
@@ -83,6 +87,10 @@ public class ResearchCard {
         db.one("SELECT id FROM app_user WHERE id=? AND closed_at IS NULL FOR UPDATE",user);
         db.update("DELETE FROM desk_challenge WHERE user_id=? AND purpose='ORCID'",user);
         db.update("DELETE FROM desk_identity WHERE user_id=?",user);
+        // Publishing a future identity requires a fresh visibility choice.
+        var visible=new ArrayList<>((List<?>)stored(user).get("visible"));
+        if (visible.remove("verifiedOrcid"))
+            db.update("UPDATE desk_resume SET public_json=?,updated_at=? WHERE user_id=?",json.writeValueAsString(visible),Db.now(),user);
         return Map.of("ok",true);
     }
     record Resume(boolean published,@NotNull @Size(max=7) Map<String,@NotNull @Size(max=2000) String> fields,
@@ -102,6 +110,8 @@ public class ResearchCard {
                     key.equals("github")&&!"github.com".equalsIgnoreCase(u.getHost())) throw new IllegalArgumentException();
             } catch(IllegalArgumentException e) { throw ApiException.bad("头像和 GitHub 请填写有效 HTTPS 地址"); }
         }
+        if (input.visible().contains("verifiedOrcid") && identity(user).isEmpty())
+            throw ApiException.bad("请先在个人资料中授权绑定 ORCID");
         if (input.published()&&db.count("SELECT COUNT(*) FROM portal_binding WHERE user_id=?",user)==0) throw ApiException.bad("请先完成学者门户认领");
         for (String work:input.pinned()) db.one("SELECT work_id FROM outcome_binding WHERE user_id=? AND work_id=?",user,work);
         db.update("DELETE FROM desk_resume WHERE user_id=?",user);
@@ -130,7 +140,7 @@ public class ResearchCard {
     Object card(@PathVariable String id,HttpServletResponse response) {
         response.setHeader("Cache-Control","private, no-store");
         var row=db.one("""
-            SELECT p.user_id,s.id,s.name,s.simulated,u.about_me,u.orcid,u.websites_json FROM portal_binding p
+            SELECT p.user_id,s.id,s.name,s.simulated,u.about_me,u.websites_json FROM portal_binding p
               JOIN scholar s ON s.id=p.scholar_id JOIN app_user u ON u.id=p.user_id
               JOIN desk_resume r ON r.user_id=u.id WHERE p.scholar_id=? AND u.role='RESEARCHER' AND r.published=TRUE AND u.closed_at IS NULL
             """,id);

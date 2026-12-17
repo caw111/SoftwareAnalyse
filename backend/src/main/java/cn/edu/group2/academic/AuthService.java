@@ -44,8 +44,9 @@ public class AuthService {
     public Map<String,Object> profile(Actor actor) {
         var value=new LinkedHashMap<>(db.one("""
             SELECT u.id,u.username,u.display_name,u.role,u.orcid,u.websites_json,u.about_me,u.profile_version,
-                   p.scholar_id,s.name AS scholar_name,s.institution_id,i.name AS institution_name
+                   oi.orcid AS verified_orcid,p.scholar_id,s.name AS scholar_name,s.institution_id,i.name AS institution_name
             FROM app_user u LEFT JOIN portal_binding p ON p.user_id=u.id
+            LEFT JOIN desk_identity oi ON oi.user_id=u.id
             LEFT JOIN scholar s ON s.id=p.scholar_id LEFT JOIN institution i ON i.id=s.institution_id
             WHERE u.id=?
             """,actor.id()));

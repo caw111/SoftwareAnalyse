@@ -206,6 +206,11 @@ class WorkspaceTests {
     @Test void orcidRequiresSingleUseOwnStateAndUniqueVerifiedIdentity() throws Exception {
         when(orcid.exchange(anyString(),anyString())).thenThrow(new java.io.IOException("fixture outage"))
             .thenReturn(json.writeValueAsString(Map.of("orcid","0000-0002-1825-0097")));
+        var initial=post("orcid",null);
+        assertTrue(initial.path("oauth").asBoolean());
+        assertEquals("",initial.path("verifiedOrcid").asText());
+        for (String key:List.of("orcid","verifiedOrcid"))
+            call(token,"me/resume",Map.of("published",false,"fields",Map.of(),"visible",List.of(key),"pinned",List.of()),400);
         var failed=authorization(token);
         String path="me/orcid/finish";
         call(token,path,failed,400);
@@ -215,12 +220,15 @@ class WorkspaceTests {
         call(token,path,proof,200);
         call(token,path,proof,400);
         call(other,path,authorization(other),409);
+        assertEquals("0000-0002-1825-0097",post("orcid",null).path("verifiedOrcid").asText());
+        post("resume",Map.of("published",false,"fields",Map.of(),"visible",List.of("verifiedOrcid"),"pinned",List.of()));
         assertEquals("0000-0002-1825-0097",post("resume",null).path("verifiedOrcid").asText());
         assertTrue(call(other,"me/resume",null,200).path("verifiedOrcid").asText().isEmpty());
         var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/me/orcid"))
             .header("Authorization","Bearer "+token).DELETE().build();
         assertEquals(200,http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode());
         assertTrue(post("resume",null).path("verifiedOrcid").asText().isEmpty());
+        assertTrue(post("resume",null).path("visible").isEmpty());
         verify(orcid,times(3)).exchange(eq("https://sandbox.orcid.org"),contains("grant_type=authorization_code"));
     }
 

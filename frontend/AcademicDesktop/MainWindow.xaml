@@ -102,13 +102,12 @@
           </DockPanel></Border>
           <StackPanel x:Name="ProfileFields" Visibility="Collapsed">
             <Border Style="{StaticResource Card}" Margin="0,0,0,18"><DockPanel><Button DockPanel.Dock="Right" Content="学术门户认证" Click="OpenCertification" Style="{StaticResource Secondary}" Margin="20,0,0,0"/><StackPanel><TextBlock Text="学术门户认证信息" Style="{StaticResource SectionTitle}"/><TextBlock x:Name="CertificationSummary" Style="{StaticResource Caption}"/></StackPanel></DockPanel></Border>
-            <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel><TextBlock Text="ORCID" Style="{StaticResource SectionTitle}"/><TextBlock x:Name="ProfileOrcid" Text="尚未填写" Style="{StaticResource Caption}"/></StackPanel></Border>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel><TextBlock Text="ORCID 授权" Style="{StaticResource SectionTitle}"/><TextBlock x:Name="ProfileOrcid" Text="未绑定" Style="{StaticResource Caption}"/></StackPanel></Border>
             <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel><TextBlock Text="我的网站" Style="{StaticResource SectionTitle}"/><WrapPanel x:Name="WebsiteLinks"/></StackPanel></Border>
             <Border Style="{StaticResource Card}" Margin="0,0,0,18"><StackPanel><TextBlock Text="关于我" Style="{StaticResource SectionTitle}"/><TextBlock x:Name="ProfileAbout" TextWrapping="Wrap"/></StackPanel></Border>
           </StackPanel>
           <Border x:Name="ProfileEditor" Style="{StaticResource Card}" Visibility="Collapsed"><StackPanel><TextBlock Text="编辑个人资料" Style="{StaticResource SectionTitle}"/>
             <TextBlock Text="姓名" Margin="0,12,0,6"/><TextBox x:Name="EditName" MaxLength="100"/>
-            <TextBlock Text="ORCID（可选）" Margin="0,12,0,6"/><TextBox x:Name="EditOrcid" MaxLength="19" ToolTip="例如 0000-0002-1825-0097"/>
             <TextBlock Text="我的网站（每行一个：名称 | https://网址）" Margin="0,12,0,6"/><TextBox x:Name="EditWebsites" Height="100" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="18000"/>
             <TextBlock Text="关于我 · 研究方向、成就与个人介绍" Margin="0,12,0,6"/><TextBox x:Name="EditAbout" Height="130" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="4000"/>
             <StackPanel Orientation="Horizontal" Margin="0,18,0,0"><Button Content="保存资料" Click="SaveProfile"/><Button Content="取消" Click="CancelProfileEdit" Style="{StaticResource Secondary}"/></StackPanel>
