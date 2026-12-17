@@ -13,6 +13,7 @@
     if(!token())throw Object.assign(Error('请登录后创建或加入课题组。'),{status:401});
     const teams=await api('teams?dataset='+dataset);
     const cards=el('div',null,'hub-tiles');
+    root.append(muted('在组内共享论文、发布批注和分配阅读任务。收到邀请后，请在此接受或拒绝。'));
     const title=field('新组名称'),intro=field('简介','','area',600);
     const privacy=choose('可见范围',{PRIVATE:'私密 · 仅邀请',PUBLIC:'公开介绍 · 可申请'});
     cards.append(panel('创建课题组',title,intro,privacy,primary('创建',async()=>{
@@ -20,7 +21,9 @@
       location.assign(route({team:result.id}));
     })));
     for(const t of teams){
-      const action=(caption,action)=>button(caption,async()=>{await api('teams/'+t.id,'POST',{action,version:t.version});reload()});
+      const action=(caption,action)=>button(caption,async()=>{await api('teams/'+t.id,'POST',{action,version:t.version});
+        if(action==='ACCEPT') location.assign(route({team:t.id}));
+        else reload();});
       const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),t.summary?raw(muted(t.summary)):muted('暂无简介'));
       raw(content.firstElementChild);
       if(t.state==='ACTIVE')content.append(row(tag(access[t.accessRole]),link('进入组库',route({team:t.id}),'page-link')));
@@ -36,6 +39,7 @@
 
   async function team(id){
     const path='teams/'+encodeURIComponent(id),t=await api(path);
+    window.setPageTitle('课题组协作',t.title);
     const writable=t.role!=='READER', owner=t.role==='OWNER';
     const active=t.members.filter(m=>m.state==='ACTIVE');
     const entries=t.entries, papers=t.items.filter(w=>w.id);
@@ -47,11 +51,31 @@
     const members=panel('成员 · '+active.length);
     if(owner){
       const name=field('邀请成员的用户名','','text',80), level=permissions();
-      members.append(name,level,primary('发出邀请',()=>change('INVITE',{username:val(name),access:val(level)})));
+      name.input.required=true;
+      name.input.autocomplete='off';
+      name.input.placeholder='@username';
+      const feedback=el('p',null,'hub-alert');
+      feedback.setAttribute('role','alert');
+      members.append(muted('填写对方的本站登录用户名，可带 @。对方接受邀请后才能查看组内资料。'),
+        name,level,primary('发出邀请',async()=>{
+          feedback.textContent='';
+          const username=val(name).replace(/^[@＠]/,'').trim();
+          if(!username) {
+            feedback.textContent=ui('请输入对方在本站注册的用户名');
+            name.input.focus();
+            return;
+          }
+          try {await change('INVITE',{username,access:val(level)})}
+          catch(error) {
+            if(error.status!==400 && error.status!==409) throw error;
+            feedback.textContent=ui(error.message);
+            name.input.focus();
+          }
+        }),feedback);
     }
     for(const m of t.members){
       const item=el('div',null,'hub-entry'), username=m.username;
-      const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请':access[m.accessRole];
+      const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请，等待对方接受':access[m.accessRole];
       item.append(row(tag(state),raw(el('strong',m.displayName))),muted('@'+username));
       const research=t.research.find(entry=>entry.username===username);
       if(research)item.append(muted('已核验 '+research.count+' 项 · '+(research.fields.join('、')||'未分类')));

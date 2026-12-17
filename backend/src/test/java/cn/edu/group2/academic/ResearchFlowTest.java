@@ -128,7 +128,9 @@ class ResearchFlowTest {
     @Test void privateTeamRevokesExportAndRejectsStaleChanges()throws Exception {
         String team="teams/"+post(owner,"teams",Map.of("title","读书会","dataset","demo")).get("id").asText();
         call(other,"GET",team,null,403);
-        post(owner,team,Map.of("action","INVITE","username",second,"access","READER","version",1));
+        var missing=call(owner,"POST",team,Map.of("action","INVITE","username","@missing-"+Db.id(),"version",1),400);
+        assertTrue(missing.path("message").asText().contains("本站用户名"));
+        post(owner,team,Map.of("action","INVITE","username"," @"+second.toUpperCase(Locale.ROOT)+" ","access","READER","version",1));
         call(other,"GET",team,null,403);
         post(other,team,Map.of("action","ACCEPT","version",2));
         var add=Map.of("action","ADD","version",3,"revision",revision,"workIds",ids);
