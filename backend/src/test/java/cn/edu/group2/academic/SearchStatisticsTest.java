@@ -59,6 +59,9 @@ class SearchStatisticsTest {
   assertEquals(Set.of("10.77777/"+a,"10.77777/"+b),Set.of(
     rows(first.get("items")).getFirst().get("doi"),rows(next.get("items")).getFirst().get("doi")));
   assertEquals(revision,next.get("revision"));
+  var shortPage=q(term+" quartzantenna",field,"relevance",0,10,revision);
+  assertNull(catalog.quickSearch(shortPage,false));
+  assertEquals(2L,catalog.search(shortPage).get("total"));
   assertNull(catalog.quickSearch(q(term+" nonexistenttoken",field,"relevance",0,1,revision),false));
  }
  @Test void normalizedDoiIsExactEvenWhenAnotherAbstractRepeatsIt() {
