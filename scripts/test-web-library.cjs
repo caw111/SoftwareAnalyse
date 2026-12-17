@@ -7,7 +7,7 @@ async function testLibrary(browser, origin) {
   if (base.protocol !== 'http:' || !['127.0.0.1','localhost'].includes(base.hostname)) {
     throw new Error('Use a loopback demo database only.');
   }
-  const home = new URL('index.html?dataset=demo&type=PAPER', base).href;
+  const home = new URL('index.html?dataset=demo&type=PAPER&excludeRetracted=true', base).href;
   const desk = new URL('account.html#library', base).href;
   const username = 'lib.' + Date.now() + '.' + Math.random().toString(36).slice(2,7);
   const password = 'Test-' + username;
@@ -47,6 +47,8 @@ async function testLibrary(browser, origin) {
     await page.goto(home);
     await card.getByRole('link',{name:'登录收藏'}).waitFor();
     assert.deepEqual(guest, []);
+    assert.equal(await page.locator('.site-header a[href*="#library"]').count(),0);
+    assert.equal(await page.locator('.shelf a[href*="#library"]').textContent(),'我的收藏');
     page.off('request',watch);
     const title = await card.locator('.result-link').innerText();
     await card.getByRole('link',{name:'登录收藏'}).click();

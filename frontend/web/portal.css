@@ -123,7 +123,6 @@ textarea {min-height:6rem;resize:vertical}
 .header-inner nav a:nth-child(1):before {--glyph:var(--glyph-search)}
 .header-inner nav a:nth-child(2):before {--glyph:var(--glyph-analytics)}
 .header-inner nav a:nth-child(3):before {--glyph:var(--glyph-graph)}
-.header-inner nav a:nth-child(4):before {--glyph:var(--glyph-books)}
 .header-inner nav a:hover,.header-inner nav a[aria-current] {color:#f6f7ff}
 .header-inner nav a[aria-current]:before {color:#98aaff}
 .header-inner nav a:not(.workspace-link)[aria-current]:after {content:"";position:absolute;bottom:0;height:3px;border-radius:3px 3px 0 0;inset-inline:0;background:linear-gradient(90deg,#5ca6ff,#9e76ff);box-shadow:0 -3px 17px #6c5bff6e}
@@ -183,12 +182,11 @@ textarea {min-height:6rem;resize:vertical}
   :root {--frame:calc(100% - 36px)}
   .header-inner {flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;min-height:62px}
   .header-inner nav {flex:none;gap:0;align-self:center}
-  .header-inner nav a:not(.workspace-link) {position:fixed;bottom:0;z-index:3;flex-direction:column;justify-content:center;gap:3px;width:25%;height:calc(63px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:#0e1320;border-top:1px solid #2c344a;font-size:12px}
+  .header-inner nav a:not(.workspace-link) {position:fixed;bottom:0;z-index:3;flex-direction:column;justify-content:center;gap:3px;width:calc(100% / 3);height:calc(63px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:#0e1320;border-top:1px solid #2c344a;font-size:12px}
   .header-inner nav a:not(.workspace-link):before {display:block;width:20px;height:20px}
   .header-inner nav a:nth-child(1) {left:0}
-  .header-inner nav a:nth-child(2) {left:25%}
-  .header-inner nav a:nth-child(3) {left:50%}
-  .header-inner nav a:nth-child(4) {left:75%}
+  .header-inner nav a:nth-child(2) {left:calc(100% / 3)}
+  .header-inner nav a:nth-child(3) {left:calc(200% / 3)}
   .header-inner nav a:not(.workspace-link)[aria-current]:after {bottom:auto;top:0;inset-inline:25%;height:2px}
   .header-inner nav .workspace-link {min-height:35px;padding:6px 11px;font-size:.82rem}
   body {padding-bottom:calc(64px + env(safe-area-inset-bottom))}

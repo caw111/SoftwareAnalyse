@@ -610,7 +610,7 @@
     "已更新阅读进度。": "Reading progress updated.",
     "已读": "Read",
     "已保存文件夹和标签。": "Folder and tags saved.",
-    "正在读取文献库…": "Loading library…",
+    "正在读取个人记录…": "Loading records…",
     "保留最近 100 组条件，再次检索使用最新目录。": "The last 100 searches are saved. Running a search again uses the latest catalog.",
     "自动记录浏览过的成果，可手动更新进度。": "Viewed records are saved automatically. You can update your reading progress here.",
     "没有符合筛选的收藏": "No saved works match these filters",
