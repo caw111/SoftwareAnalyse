@@ -222,11 +222,26 @@ export async function mountCompare(host,view) {
   const ids=query.get('ids')?.split(',').filter(Boolean)||[];
   const editor=node('div');
   const saved=node('div');
+  async function openDraft(id) {
+    const draft=await api(root+'/comparisons/'+id);
+    if (draft.rows.some(row=>!row.evidence)) {
+      try {
+        const {dataset,revision,rows}=draft;
+        const refreshed=await send(view,root+'/compare',{dataset,revision,ids:rows.map(row=>row.id)});
+        const evidence=new Map(refreshed.rows.map(row=>[row.id,row.evidence]));
+        for (const row of rows) row.evidence=evidence.get(row.id);
+      } catch(error) {
+        if (error.name==='AbortError') return;
+        status.textContent='此版本的公开资料暂时无法补全，已保留原草稿。';
+      }
+    }
+    show(draft);
+  }
   async function drafts() {
     const rows=await api(root+'/comparisons');
     saved.replaceChildren();
     for (const draft of rows) {
-      saved.append(controls(original(action(view,draft.name,async()=>show(await api(root+'/comparisons/'+draft.id)))),
+      saved.append(controls(original(action(view,draft.name,()=>openDraft(draft.id))),
         muted('R'+draft.revision+' · '+date(draft.updatedAt)),action(view,'删除草稿',async()=>{
           if(!confirm(uiText('永久删除此比较草稿？')))return;
           await api(root+'/comparisons/'+draft.id,{method:'DELETE'});editor.replaceChildren();await drafts();
@@ -247,38 +262,86 @@ export async function mountCompare(host,view) {
       name.id='compare-paper-'+columnIds.size;
       columnIds.set(row.id,name.id);
       cell.scope='col';
-      cell.append(name,muted(row.doi||'DOI 未知'));
+      cell.append(name);
+      if (row.doi) cell.append(original(muted(row.doi)));
       title.append(cell);inputs.set(row.id,{});
     }
-    for (const [key,label] of Object.entries(fields)) {
+    const facts={year:'发表年份',venue:'期刊或会议',authors:'作者',directions:'研究领域',keywords:'关键词',
+      summary:'摘要首句',question:'研究问题',contribution:'研究贡献',method:'方法',dataset:'数据集',sample:'样本',
+      conditions:'实验条件',baseline:'基线',metrics:'指标与结果',openSource:'开源状态',limitations:'局限'};
+    const value=(row,key)=>{
+      const item=row.evidence?.[key] ?? row[key];
+      return Array.isArray(item) ? item.join(' · ') : String(item??'').trim();
+    };
+    const publicKeys=[];
+    for (const [key,label] of Object.entries(facts)) {
+      const values=data.rows.map(row=>value(row,key));
+      const known=values.filter(Boolean);
+      if (!known.length) continue;
+      publicKeys.push(key);
       const line=body.insertRow(), criterion=node('th',label);
+      criterion.scope='row';
+      const differs=new Set(known).size>1;
+      line.dataset.diff=String(differs);
+      criterion.append(node('small',differs ? '有差异' : known.length===values.length ? '相同' : '部分缺失'));
+      line.append(criterion);
+      for (const text of values) line.insertCell().append(text ? literal(text) : node('span','未收录','desk-hint'));
+    }
+    const notes=table.createTBody();
+    notes.hidden=publicKeys.length>0;
+    const toggleNotes=node('input');
+    toggleNotes.type='checkbox';toggleNotes.checked=!notes.hidden;
+    const noteLabel=node('label','显示私人笔记');
+    noteLabel.prepend(toggleNotes);
+    toggleNotes.onchange=()=>{notes.hidden=!toggleNotes.checked;};
+    const onlyDiff=node('input');
+    onlyDiff.type='checkbox';
+    const diffLabel=node('label','只看有差异的公开资料');
+    diffLabel.prepend(onlyDiff);
+    onlyDiff.onchange=()=>{
+      for (const row of body.rows) row.hidden=onlyDiff.checked && row.dataset.diff!=='true';
+    };
+    const tools=controls();
+    if (body.querySelector('[data-diff=true]') && body.querySelector('[data-diff=false]')) tools.append(diffLabel);
+    if (publicKeys.length) tools.append(noteLabel);
+    const notesHeading=node('th','我的私人笔记');
+    notesHeading.colSpan=data.rows.length+1;
+    notes.insertRow().append(notesHeading);
+    for (const [key,label] of Object.entries(fields)) {
+      const line=notes.insertRow(), criterion=node('th',label);
       criterion.scope='row';criterion.id='compare-'+key;line.append(criterion);
       for (const row of data.rows) {
         const text=node('textarea');
         text.setAttribute('aria-labelledby',columnIds.get(row.id)+' '+criterion.id);
-        text.value=row.fields[key]||'';text.placeholder='未知';
+        text.value=row.fields[key]||'';text.placeholder='点击补充笔记';
         text.maxLength=1000;line.insertCell().append(text);inputs.get(row.id)[key]=text;
       }
     }
     const edits=()=>Object.fromEntries([...inputs].map(([id,values])=>[id,Object.fromEntries(Object.entries(values).map(([key,input])=>[key,input.value.trim()]))]));
     wrap.append(table);
     const exportCsv=action(view,'导出 CSV',()=>{
-      const rows=[['标题','DOI','目录','版本','原始编号',...Object.values(fields)].map(uiText)];
+      const visibleKeys=publicKeys.filter((key,index)=>!body.rows[index].hidden);
+      const noteKeys=notes.hidden ? [] : Object.keys(fields);
+      const rows=[['标题','DOI','目录','版本','原始编号',...visibleKeys.map(key=>facts[key])].map(uiText)
+        .concat(noteKeys.map(key=>uiText('我的私人笔记')+' · '+uiText(fields[key])))];
       const draft=edits();
-      for (const row of data.rows) rows.push([row.title,row.doi,data.dataset,data.revision,row.id,...Object.keys(fields).map(k=>draft[row.id][k])]);
+      for (const row of data.rows) rows.push([row.title,row.doi,data.dataset,data.revision,row.id,...visibleKeys.map(key=>value(row,key)),...noteKeys.map(k=>draft[row.id][k])]);
       const quote=raw=>{
-        let value=String(raw??'')||uiText('未知');
+        let value=String(raw??'');
         if (/^[\s]*[+\-=@]/.test(value)) value="'"+value;
         return '"'+value.replaceAll('"','""')+'"';
       };
       download('论文比较.csv','\ufeff'+rows.map(row=>row.map(quote).join(',')).join('\r\n'),'text/csv;charset=utf-8');
     });
+    exportCsv.title='仅导出当前显示的行，隐藏笔记后可单独导出公开资料。';
     const save=form([field('比较名称','name',{value:data.name||uiText('论文比较'),maxLength:100,required:true})],'保存草稿',async values=>{
       const result=await send(view,root+'/compare',{id:data.id,name:values.get('name'),dataset:data.dataset,revision:data.revision,ids:data.rows.map(row=>row.id),edits:edits()});
       data.id=result.id;status.textContent='已保存私人草稿。';await drafts();
     },status);
     save.classList.add('queue-filter');save.append(exportCsv);
-    editor.replaceChildren(muted('R'+data.revision+' · 每篇论文单列，内容来自私人笔记，可手动编辑。不同实验条件下的指标不作直接排名。'),save,wrap);
+    const help=muted('');
+    help.append('R'+data.revision+' · ',node('span','按列对照论文。研究内容摘自公开摘要，差异标记表示文字不同，不代表效果优劣。'));
+    editor.replaceChildren(help,tools,save,wrap);
   }
   host.replaceChildren(editor,saved);
   await drafts();
