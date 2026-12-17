@@ -192,6 +192,19 @@ class SearchLabTest {
         assertFalse(reasons(user).contains("关注"));
     }
 
+    @Test @org.springframework.transaction.annotation.Transactional
+    void emptyPersonalFeedNeverSubstitutesLatestPapers() {
+        var user=db.one("SELECT id FROM app_user WHERE username='reader'").get("id").toString();
+        db.update("DELETE FROM library_favorite WHERE user_id=?",user);
+        db.update("DELETE FROM reading_list_follow WHERE user_id=?",user);
+        db.update("DELETE FROM desk_subscription WHERE user_id=?",user);
+        db.update("INSERT INTO search_preference(user_id,simulated,enabled,interest,muted) VALUES(?,TRUE,TRUE,?,'')",
+            user,"absenttopic"+Db.id());
+        assertEquals("[]",reasons(user));
+        db.update("UPDATE search_preference SET enabled=FALSE WHERE user_id=?",user);
+        assertTrue(reasons(user).contains("最新发表"));
+    }
+
     private String reasons(String user) {
         return json.valueToTree(feed.recommendations(user,"demo",null)).path("items").toString();
     }

@@ -188,6 +188,9 @@ async function privateFeed(page) {
     const original=await read(1);
     const previous=(await read()).preferences;
     try {
+      await save({enabled:true,interest:'missingtopic987654，'+term,muted:[]});
+      assert.ok((await read()).items.length);
+      assert((await read()).items.every(item=>item.reason.includes(term)));
       await save({enabled:true,interest:term,muted:[]});
       assert((await read()).items.every(item=>item.reason.includes(term)));
       assert.deepEqual(await read(1),original);
@@ -198,6 +201,10 @@ async function privateFeed(page) {
       await page.getByRole('button',{name:'减少此类'}).first().click();
       await page.locator('.lab-feed').filter({hasText:'已减少推荐'}).waitFor();
       assert.deepEqual((await read()).preferences.muted,[term]);
+      await page.getByRole('button',{name:'最新论文',exact:true}).click();
+      await page.locator('.lab-recommendation').first().filter({hasText:'最新发表'}).waitFor();
+      await page.getByRole('button',{name:'兴趣推荐',exact:true}).click();
+      await page.locator('.lab-feed').filter({hasText:'已减少推荐'}).waitFor();
       await save({enabled:false,interest:term,muted:[]});
       assert((await read()).items.every(item=>item.reason==='最新发表'));
       await save(undefined,'DELETE');

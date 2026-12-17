@@ -66,10 +66,17 @@ class SearchFeed {
         var scope=catalog.query("","PAPER","","","",null,null,dataset,"year",0,6,revision).withoutRetracted(true);
         var selected=new LinkedHashMap<String,Map<String,Object>>();
         if(pref.enabled()) {
-            var interests=new LinkedHashMap<String,Map<String,Object>>();
+            var streams=new ArrayList<Iterator<Map<String,Object>>>();
+            // Apply each interest independently so one absent topic does not hide other matches.
+            var topicsToSearch=Arrays.stream(pref.interest().split("[,，、;；]"))
+                .map(String::strip).filter(t->!SearchTerms.queryTerms(t).isEmpty()).distinct().limit(6).toList();
+            for(String topic:topicsToSearch) {
+                if(pref.muted().contains(topic)||pref.muted().contains(pref.interest())) continue;
+                var matches=new LinkedHashMap<String,Map<String,Object>>();
+                collect(matches,scope,user,"q",topic,"兴趣词 · "+topic);
+                streams.add(matches.values().iterator());
+            }
             var favorites=new LinkedHashMap<String,Map<String,Object>>();
-            if(!pref.interest().isBlank()&&!pref.muted().contains(pref.interest()))
-                collect(interests,scope,user,"q",pref.interest(),"兴趣词 · "+pref.interest());
             var filter=catalog.filter(scope);
             var args=new ArrayList<>(filter.args());args.add(user);
             var topics=db.rows("""
@@ -84,8 +91,9 @@ class SearchFeed {
                 if(favorites.size()>=6) break;
             }
             // Give each signal a turn, even when an interest alone would fill the rail.
-            var streams=List.of(interests.values().iterator(),followed(scope,user,pref,true).iterator(),
-                followed(scope,user,pref,false).iterator(),favorites.values().iterator());
+            streams.add(followed(scope,user,pref,true).iterator());
+            streams.add(followed(scope,user,pref,false).iterator());
+            streams.add(favorites.values().iterator());
             while(selected.size()<6 && streams.stream().anyMatch(Iterator::hasNext)) {
                 for(var stream:streams) {
                     if(!stream.hasNext() || selected.size()==6) continue;
@@ -94,7 +102,7 @@ class SearchFeed {
                 }
             }
         }
-        if(selected.isEmpty()) collect(selected,scope,user,null,null,"最新发表");
+        if(!pref.enabled()) collect(selected,scope,user,null,null,"最新发表");
         return Map.of("preferences",pref,"revision",scope.revision(),"items",selected.values());
     }
 
