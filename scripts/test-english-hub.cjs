@@ -70,6 +70,10 @@ async function run() {
     for(const [address,selector] of Object.entries(cases)){
       await page.goto(origin+'/api/web/'+address+'&dataset=demo');
       await page.locator(selector).first().waitFor({state:'attached',timeout:6000});
+      if(address.includes('view=requests')){
+        assert.ok(await page.getByRole('button',{name:'Submit response'}).isVisible());
+        assert.match(await page.getByRole('link',{name:'Find papers'}).getAttribute('href'),/type=PAPER/);
+      }
       if(address.includes('view=report')){
         const [download]=await Promise.all([page.waitForEvent('download'),
           page.getByRole('button',{name:/Excel/}).first().click()]);

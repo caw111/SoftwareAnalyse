@@ -560,6 +560,11 @@ window.AcademicInsights = Object.freeze({
         for (const [key, label] of [['publisherUrl', '出版页'], ['oaLandingPage', '开放获取页'], ['oaPdfUrl', '开放全文']]) {
           if (access[key]) resources.append(externalLink(label, access[key]));
         }
+        if (!access.oaLandingPage && !access.oaPdfUrl && work.lifecycleState!=='RETRACTED') {
+          const request = el('a','page-link','查看全文获取方式');
+          request.href = relations.href+'#fulltext-access';
+          resources.append(request);
+        }
         if (resources.hasChildNodes()) fact('原文链接',resources);
       }
       fact('研究领域', work.fields?.map(field => field.fieldName + (field.fieldSource === 'OPENALEX' ? '（OpenAlex）' :

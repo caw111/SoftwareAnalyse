@@ -15,7 +15,7 @@ const kinds={...resources,...versions,...relations,INSTITUTION:'机构认领'};
 const states={PENDING:'待审核',APPROVED:'已核验',REJECTED:'未通过',NEEDS_INFO:'待补件',REVOKED:'已撤销'};
 const actions={SUBMIT:'提交',APPROVE:'核验通过',REQUEST_INFO:'要求补件',REJECT:'驳回',REVOKE:'撤销核验',APPEAL:'申诉',RESUBMIT:'补件'};
 const access={UNKNOWN:'尚未核实',OPEN:'可访问',RESTRICTED:'需授权',OFFLINE:'已下线'};
-const labels={graph:'成果图谱',report:'研究报表',desk:'申请与审核',requests:'全文请求',monitor:'运行监控'};
+const labels={graph:'成果图谱',report:'研究报表',desk:'申请与审核',requests:'全文申请与回复',monitor:'运行监控'};
 const date=value=>value?new Date(value).toLocaleDateString('zh-CN'):'未知';
 const ui=text=>window.uiText?.(text)??text;
 const raw=element=>{element.setAttribute('translate','no');return element};
@@ -140,6 +140,7 @@ function proposal(data) {
 
 function accessPane(data) {
   const box=panel('全文获取');
+  box.id='fulltext-access';
   if(data.work.lifecycleState!=='ACTIVE') box.append(note('该论文已撤回，仅保留题录和核验入口。'));
   else if(data.oaPdfUrl||data.oaLandingPage) box.append(external('打开开放全文',data.oaPdfUrl||data.oaLandingPage));
   else if(!data.verifiedAuthors.length) box.append(note('暂无可联系的认证作者。'));
@@ -148,7 +149,7 @@ function accessPane(data) {
     const authors=Object.fromEntries(data.verifiedAuthors.map(p=>[p.scholarId,p.name+' · '+p.scholarId]));
     const feedback=status();
     box.append(note('通过站内消息请求可分享的全文链接，双方无需交换邮箱。'),
-      form([required('已认证作者','scholarId',{options:authors})],'请求全文',async fd=>{
+      form([required('已认证作者','scholarId',{options:authors})],'向作者申请全文',async fd=>{
         await api('requests',{scholarId:fd.get('scholarId'),workId:data.work.id});
         feedback.replaceChildren('已发送。',link('查看进度',local({view:'requests'})));
       },feedback),feedback);
@@ -539,6 +540,7 @@ function showWork(data) {
   content.append(top,graphPane(data),recordPane(data));
   if(work.type==='PAPER') content.append(accessPane(data));
   content.append(proposal(data));
+  if(location.hash==='#fulltext-access') document.getElementById('fulltext-access')?.scrollIntoView({block:'center'});
   if(location.hash==='#submit') document.getElementById('submit').scrollIntoView({block:'start'});
 }
 
@@ -613,7 +615,11 @@ async function requests() {
   if(!session()) {content.append(loginHint());return;}
   const page=Number(options.page)||0;
   const data=await api('requests?page='+page);
-  const box=panel('全文请求',note('仅分享有权公开的 HTTPS 链接。不会向对方展示邮箱。'));
+  const box=panel('全文申请与回复',
+    note('在这里查看你发出的全文申请，或回复读者对你论文的申请。'),
+    note('论文没有开放全文时，在论文详情中点击「查看全文获取方式」。如有已认证作者，可向对方申请全文链接。'),
+    link('检索论文','./?'+params({dataset,type:'PAPER'})),
+    note('仅分享有权公开的 HTTPS 链接。不会向对方展示邮箱。'));
   const outcomes={SHARED:'已回应',CLOSED:'已关闭',BLOCKED:'已关闭',OPEN:'待处理',DECLINED:'已拒绝'};
   for(const row of data.items) {
     const item=node('article',null,'item');
@@ -624,7 +630,7 @@ async function requests() {
       const response=status();
       const fields=[required('操作','action',{options:row.incoming?{SHARE:'回应',DECLINE:'拒绝',BLOCK:'屏蔽该请求者',CLOSE:'关闭'}:{CLOSE:'撤回请求'}})];
       if(row.incoming) fields.push(field('授权链接（回应时必填）','url',{type:'url'}));
-      item.append(form(fields,'确认',async fd=>{
+      item.append(form(fields,row.incoming?'提交处理结果':'撤回申请',async fd=>{
         if(fd.get('action')==='BLOCK'&&!confirm(ui('确认屏蔽这位请求者后续的全文请求？'))) return;
         await api('requests/'+row.id,{...values(fd),version:row.version});
         location.reload();
