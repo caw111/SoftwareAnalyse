@@ -35,6 +35,18 @@ async function exercisePreferences(browser, base) {
       });
       assert.ok(bounds.aligned && bounds.out<1 && bounds.overflow<=1,
         [name,width,JSON.stringify(bounds)].join(' '));
+      if (name==='search') {
+        const services=page.getByRole('button',{name:'All features'});
+        await services.click();
+        const menu=page.locator('#service-menu');
+        assert.equal(await menu.getByRole('link').count(),12);
+        assert.equal(await menu.locator('a[href*="dataset=demo"]').count(),12);
+        assert.ok(await menu.evaluate(el=>el.getBoundingClientRect().right<=innerWidth && el.scrollWidth<=el.clientWidth+1));
+        if (process.env.WORKSPACE_SHOTS && [1250,320].includes(width))
+          await page.screenshot({animations:'disabled',path:process.env.WORKSPACE_SHOTS+'/services-'+width+'.png'});
+        await page.keyboard.press('Escape');
+        assert.ok(await menu.isHidden());
+      }
       if (process.env.WORKSPACE_SHOTS && [1250,320].includes(width)) {
         await page.screenshot({animations:'disabled',path:process.env.WORKSPACE_SHOTS+'/pref-'+name+'-'+width+'.png'});
       }
