@@ -280,8 +280,10 @@
       grid.append(recommended);
       try{
         const data=await api('me/search-feed?dataset='+dataset+'&revision='+latest.revision);
-        for(const item of data.items)recommended.append(paper(item,dataset,latest.revision),muted(item.reason||'最新发表'));
-        if(!data.items.length)recommended.append(muted('当前没有可推荐的论文。'));
+        recommended.append(link('设置推荐偏好',url('./')+'#paper-feed','page-link'));
+        if(data.preferences?.enabled===false) recommended.append(muted('尚未开启兴趣推荐。'));
+        else if(!data.items.length) recommended.append(muted('当前没有可推荐的论文。'));
+        else for(const item of data.items)recommended.append(paper(item,dataset,latest.revision),muted(item.reason));
       }catch{recommended.append(muted('暂时无法读取推荐。'))}
     }
   }

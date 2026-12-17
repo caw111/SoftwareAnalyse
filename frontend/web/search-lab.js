@@ -495,7 +495,9 @@
     const rail = document.querySelector('.catalog-rail');
     if (!rail || [...state.keys()].some(key=>!['dataset','revision','view','size'].includes(key))) return;
     const block = elem('details','lab-feed');
-    const summary = elem('summary','','最新论文与兴趣推荐');
+    const summary = elem('summary','',token() ? '论文推荐与偏好' : '最新论文');
+    block.id = 'paper-feed';
+    let latestOnly = !token();
     const body = elem('div','lab-body');
     block.append(summary,body);
     rail.prepend(block);
@@ -510,7 +512,7 @@
       body.replaceChildren(hint('正在读取…'));
       try {
         let data;
-        if (session) {
+        if (session && !latestOnly) {
           const headers = {Authorization:'Bearer '+session,'Content-Type':'application/json'};
           if (method !== 'GET') await api(endpoint,{method,signal,headers,body:settings && JSON.stringify(settings)});
           if (session!==token()) return;
@@ -521,18 +523,32 @@
         if (signal.aborted || session!==token()) return;
         body.replaceChildren();
         const pref = data.preferences;
+        if (session) {
+          const choices = elem('div','lab-actions');
+          for (const [label,showLatest] of [['兴趣推荐',false],['最新论文',true]]) {
+            const choice=button(label,()=>{ latestOnly=showLatest; load(); },latestOnly===showLatest?'lab-button lab-primary':'lab-button');
+            choice.setAttribute('aria-pressed',String(latestOnly===showLatest));
+            choices.append(choice);
+          }
+          body.append(choices);
+        }
         if (pref) {
           const toggle = check('根据兴趣和收藏推荐',pref.enabled);
           const interest = input(pref.interest,100);
           interest.placeholder = '如 软件缺陷预测';
+          interest.addEventListener('input',()=>{if (interest.value.trim()) toggle.node.checked = true;});
           const actions = elem('div','lab-actions');
           actions.append(button('保存偏好',()=>{
             const text = interest.value.trim();
             load('PUT',{enabled:toggle.node.checked,interest:text,muted:pref.muted.filter(term=>term!==text || text===pref.interest)});
           }),button('重置',()=>load('DELETE'),'lab-text-button'));
-          body.append(toggle.label,hint('开启后也会参考你关注的学者和公开专题。'),field('兴趣词',interest),actions);
+          body.append(toggle.label,hint('用逗号分隔最多 6 个兴趣词。推荐还会参考收藏、关注的学者和公开专题。'),field('兴趣词',interest),actions);
           if (pref.muted.length) body.append(hint('已减少推荐 · '+pref.muted.join('、')));
-        } else {
+          if (!pref.enabled) {
+            body.append(hint('兴趣推荐已关闭。勾选后保存偏好即可开启。'));
+            return;
+          }
+        } else if (!session) {
           const account = elem('a','lab-link','登录后按兴趣与收藏推荐');
           account.href = 'account.html' + (dataset === 'demo' ? '?dataset=demo' : '') + '#login';
           body.append(account);
@@ -544,12 +560,16 @@
           entry.append(workLink(item,state),why);
           body.append(entry);
         }
-        if (!data.items.length) body.append(hint('当前目录暂无可推荐的论文。'));
+        if (!data.items.length) body.append(hint(pref?'暂未匹配到论文，请调整兴趣词或关注更多学者。':'当前目录暂无论文。'));
       } catch {
         if (!signal.aborted) body.replaceChildren(hint('暂时无法读取推荐，请核对登录状态。'),button('重试',()=>load()));
       } finally { busy = false; }
     }
     block.addEventListener('toggle',()=>{ if (block.open) load(); else body.replaceChildren(); });
+    if (location.hash==='#paper-feed') {
+      block.open=true;
+      block.scrollIntoView({block:'nearest'});
+    }
     signal.addEventListener('abort',()=>block.remove(),{once:true});
     addEventListener('pagehide',()=>{block.open = false;body.replaceChildren();},{signal});
   }
