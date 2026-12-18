@@ -1,5 +1,5 @@
-import {node, literal, paging, button, field, form, facts, disclosure, controls, link, params, identifier as id} from './ui.js';
-import {listView, open, post, json, reasonField} from './admin-list.js';
+import {node, uiText, literal, paging, button, field, form, facts, disclosure, controls, link, params, identifier as id} from './ui.js';
+import {listView, open, post, json, stateName, reasonField} from './admin-list.js';
 import {mountGovernance, mountAuthorization} from './admin-governance.js';
 import {mountInstitutions, mountMatches} from './admin-directory.js';
 import {deskIcon} from './personal.js';
@@ -165,6 +165,7 @@ function attention(data){
 function indexAlerts(host,view) {
   const states={TASK_MISSING:'尚未创建任务',FAILED:'采集失败',STOPPED:'已停止',RETRYING:'正在重试',REVIEW_REQUIRED:'有冲突待复核',PARTIAL:'仅采集部分数据'};
   return listView(host,view,'/api/admin/dashboard/index-attention',{
+    empty:'暂无需要跟进的补采任务。',
     rowLabel:row=>row.targetLabel||row.id,
     show(out,row) {
       out.append(node('p',states[row.attention]||row.attention),
@@ -267,20 +268,68 @@ async function accounts(host,view) {
   await load(0);
 }
 
+const auditLabels={
+  "IMPORT_PUBLISHED": "发布导入批次",
+  "CLAIM_TRANSITION": "变更申请状态",
+  "PROFILE_UPDATE": "更新个人资料",
+  "CRAWL_SOURCE_CONFIG": "配置采集来源",
+  "CRAWL_SOURCE_PAUSED": "暂停采集来源",
+  "METADATA_LOCKED": "锁定题录",
+  "METADATA_REVISED": "发布题录修订",
+  "METADATA_UNLOCKED": "解除题录锁定",
+  "WORK_LIFECYCLE": "变更成果状态",
+  "WORK_MERGED": "合并成果",
+  "INSTITUTION_REGISTER": "登记机构",
+  "INSTITUTION_MERGE": "合并机构",
+  "INSTITUTION_EDIT": "编辑机构资料",
+  "INSTITUTION_STATE": "变更机构状态",
+  "SCHOLAR_FIELDS_PUBLISHED": "发布研究领域",
+  "SCHOLAR_REGISTERED": "登记学者",
+  "JOURNAL_RANKING_PUBLISHED": "发布期刊分区",
+  "FIELD_TAXONOMY_REPLACED": "发布分类树",
+  "CATALOG_DERIVED_RECLAIM": "回收过期索引",
+  "RESEARCH_STEWARD": "更新机构审核权限",
+  "RESEARCH_UNIT": "调整机构层级",
+  "MATCH_CREATED": "创建署名复核",
+  "MATCH_REFRESHED": "刷新署名复核",
+  "UNBIND_PORTAL": "解除门户绑定",
+  "OUTCOME_ANNOTATION_UPDATED": "更新成果说明",
+  "FEEDBACK_TAKE": "领取反馈",
+  "FEEDBACK_RELEASE": "释放反馈",
+  "FEEDBACK_NEED_MORE_INFO": "要求补充反馈材料",
+  "FEEDBACK_RESOLVE": "完成反馈处理",
+  "FEEDBACK_REJECT": "驳回反馈",
+  "CONFLICT_KEEP": "保留当前公开记录",
+  "CONFLICT_REJECT": "驳回提案",
+  "CONFLICT_ADOPT": "采纳来源提案",
+  "MATCH_KEEP": "保留未匹配",
+  "MATCH_ADOPT": "采纳署名匹配",
+  "MATCH_REJECT": "驳回候选",
+  "REVOKE_PORTAL": "撤销门户管理权限",
+  "REVOKE_OUTCOME": "解除成果关联",
+  "INDEX_MATERIAL_UPDATED": "更新补采材料",
+  "PORTAL_MATERIAL_UPDATED": "更新门户材料",
+  "INSTITUTION_MATERIAL_UPDATED": "更新机构材料",
+  "SUPPLEMENT_MATERIAL_UPDATED": "更新补录材料",
+  "CORRECTION_MATERIAL_UPDATED": "更新纠错材料"
+};
+const actionName=action=>auditLabels[action]||action;
+
 function history(host,view,page) {
   if(page==='rankings') return host.append(rankingImport(view));
   if(page==='audit') return listView(host,view,'/api/admin/audit',{
-    rowLabel:row=>[new Date(row.createdAt).toLocaleString('sv-SE'),row.actorName,row.action].filter(Boolean).join(' · '),
+    rowLabel:row=>[new Date(row.createdAt).toLocaleString('sv-SE'),row.actorName,uiText(actionName(row.action))].filter(Boolean).join(' · '),
     show(out,row){
-      out.append(node('h3','操作详情'),facts([['操作人',row.actorName],['操作类型',row.action],
+      out.append(node('h3','操作详情'),facts([['操作人',row.actorName],['操作类型',actionName(row.action)],['变更前',stateName(row.beforeState)],['变更后',stateName(row.afterState)],
         ['记录编号',row.objectId],['操作时间',new Date(row.createdAt).toLocaleString('sv-SE')],['操作依据',row.reason]]),
         disclosure('查看完整记录',json(row)));
     }
   })();
   return listView(host,view,'/api/admin/imports',{
-    rowLabel:row=>(row.sourceName||'导入')+' · '+row.id,
+    rowLabel:row=>[row.sourceName||'导入',new Date(row.createdAt).toLocaleString('sv-SE')].join(' · '),
     show(out,row){
-      out.append(node('h3','导入批次'),facts([['批次编号',row.id],['来源',row.sourceName],['状态',row.state],
+      out.append(node('h3','导入批次'),facts([['批次编号',row.id],['来源',row.sourceName],['状态',stateName(row.state)],
+        ['收到记录',row.received],['新增',row.inserted],['更新',row.updated],['未变',row.unchanged],['重复',row.duplicates],['冲突',row.conflicts],
         ['导入时间',new Date(row.createdAt).toLocaleString('sv-SE')]]),disclosure('查看完整记录',json(row)));
     }
   })();
@@ -351,10 +400,12 @@ function taskCatalog(task) {
 function showSnapshot(task,title) {
   if (!task?.result) return null;
   const snapshot = node('div');
+  const catalogLink=link('打开同版同条件成果',taskCatalog(task));
+  catalogLink.target='_blank';catalogLink.rel='noopener';
   snapshot.append(facts([
     ['目录版本',task.targetRevision],['成果总数',task.result.metrics?.total],['论文',task.result.metrics?.papers],
     ['已知引用论文',task.result.metrics?.citationKnown],['开放获取论文',task.result.metrics?.openPapers]
-  ]),link('打开同版同条件成果',taskCatalog(task)),disclosure('详细统计和计算口径',json(task.result)));
+  ]),task.releaseAvailable===false?node('p','目录版本已过期，仍可查看统计快照。'):catalogLink,disclosure('详细统计和计算口径',json(task.result)));
   return disclosure(title,snapshot);
 }
 
@@ -368,7 +419,7 @@ async function statistics(host,view,page) {
     async show(out,row,reload) {
       const path = endpoint + '/' + id(row.id);
       const task = await view.api(path);
-      out.append(facts([['任务编号',task.id],['目录版本',task.targetRevision],['状态',task.state],['错误',task.errorMessage],
+      out.append(facts([['任务编号',task.id],['目录版本',task.targetRevision],['状态',stateName(task.state)],['错误',task.errorMessage],
         ['目录版本现状',task.releaseAvailable ? task.stale ? '历史快照' : '当前目录' : '已过期']]),
       disclosure('固定筛选条件',json(task.filters)));
       for (const result of [showSnapshot(task,'本次统计快照'),showSnapshot(task.previousSuccess,'上次成功的统计快照')]) {
@@ -388,18 +439,24 @@ async function statistics(host,view,page) {
     field('成果类型','type',{options:{'':'全部',PAPER:'论文',PATENT:'授权专利',PROJECT:'项目',AWARD:'获奖'}}),
     field('布尔表达式','booleanQuery')
   ];
-  host.append(node('h3','统计快照任务'),form(subset,'提交统计更新',async values => {
+  const operation=form(subset,'提交统计更新',async values=>{
+    if(values.get('from')&&values.get('to')&&Number(values.get('from'))>Number(values.get('to'))) throw Error('起始年不能晚于终止年。');
     const task = await post(view,endpoint + '?' + params(Object.fromEntries(values)));
     view.status.textContent = '已提交统计任务 ' + task.id + '。';
     await load();
-  },view.status));
+  },view.status);
+  const extra=disclosure('更多统计条件',node('div',null,'stats-more'));
+  extra.lastElementChild.append(...subset.slice(4,7),subset[8]);
+  operation.querySelector('button').before(extra);
+  operation.classList.add('stats-form');
+  host.append(node('h3','创建统计任务'),operation);
   const previous = sessionStorage.getItem('academic-last-catalog');
   if (previous) host.append(button('沿用最近成功检索提交统计',open(view,async () => {
     const task = await post(view,endpoint + '?' + previous);
     view.status.textContent = '已提交统计任务 ' + task.id + '。';
     await load();
   })));
-  host.append(tasks);
+  host.append(node('h3','任务进度与结果'),tasks);
   await load();
   async function renderRetention() {
     const path = '/api/admin/catalog-retention';
@@ -408,11 +465,17 @@ async function statistics(host,view,page) {
     retention.replaceChildren(facts([
       ['当前目录版本',policy.currentRevision],['最早可查版本',policy.minimumAvailableRevision],
       ['可回收早于此版本的索引',policy.eligibleBeforeRevision],['保留时长（小时）',policy.retentionHours]
-    ]),form([field('回收理由','reason',reasonField),field('确认回收过期检索索引','confirm',{type:'checkbox',required:true})],
+    ]));
+    if(policy.eligibleBeforeRevision<=policy.minimumAvailableRevision) {
+      retention.append(node('p','暂无需要回收的过期索引。','queue-empty'));
+      return;
+    }
+    retention.append(form([field('回收理由','reason',reasonField),field('确认回收过期检索索引','confirm',{type:'checkbox',required:true})],
       '回收过期索引',async values => {
         const result = await post(view,path + '/reclaim',{reason:values.get('reason')});
         await renderRetention();
-        retention.append(disclosure('本次回收计数',json(result.deleted)));
+        retention.append(node('h3','本次回收计数'),facts([['检索词',result.deleted.search_term],['检索文档',result.deleted.search_document],
+          ['索引字段',result.deleted.work_search_value],['索引记录',result.deleted.work_search_projection]]));
         view.status.textContent = '已记录索引回收。';
       },view.status));
   }

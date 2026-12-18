@@ -273,6 +273,11 @@ async function testWorkflows(browser, origin) {
     await sourceSelector.selectOption('crossref');
     assert.equal(await enabled.isChecked(), true);
     await interval.fill('720');
+    await Promise.all([
+      reviewer.waitForResponse(r=>r.url().includes('/admin/crawl/tasks?')),
+      button(reviewer,'刷新任务').click()
+    ]);
+    assert.equal(await interval.inputValue(),'720');
     assert.equal((await saveSchedule()).scheduleEveryMinutes, 720);
     await enabled.uncheck();
     assert.equal((await saveSchedule()).scheduleEnabled, false);
@@ -289,6 +294,9 @@ async function testWorkflows(browser, origin) {
     assert.ok(startResponse.ok(), started.message);
     assert.equal(started.doi, '10.1038/nphys1170');
     assert.equal(started.runnable, true);
+    await draft.getByRole('button',{name:'查看任务详情'}).click();
+    await button(reviewer,'返回任务列表').click();
+    assert.equal(await reviewer.locator('[data-task-detail] > *').count(),0);
     await draft.getByRole('button',{name:'查看任务详情'}).click();
     const [stoppedResponse] = await Promise.all([
       reviewer.waitForResponse('**/api/admin/crawl/tasks/*/actions'),
@@ -336,9 +344,21 @@ async function testWorkflows(browser, origin) {
     await reviewer.locator('.task-grid a[href="#admin/feedback"]').click();
     await reviewer.locator('.queue-rows button').filter({hasText:'隔离数据库验收反馈'}).first().click();
     await reviewer.getByRole('heading',{name:'反馈详情'}).waitFor();
+    await button(reviewer,'领取反馈').click();
+    await button(reviewer,'释放占用').waitFor();
+    assert.equal(await button(reviewer,'重新领取过期反馈').count(),0);
+    await button(reviewer,'释放占用').click();
+    await button(reviewer,'领取反馈').click();
+    await reviewer.locator('.feedback-record select[name=action]').selectOption('RESOLVE');
+    await reviewer.locator('.feedback-record textarea[name=reason]').fill('隔离数据库已核实');
+    await button(reviewer,'提交处理').click();
+    await reviewer.locator('.feedback-record dd').getByText('已处理',{exact:true}).first().waitFor();
+    assert.equal(await button(reviewer,'提交处理').count(),0);
     await button(reviewer,'返回结果列表').click();
-    await reviewer.locator('.queue-rows').waitFor();
+    await reviewer.getByText('暂无待查看的反馈。',{exact:true}).waitFor();
     assert.equal(await reviewer.getByLabel('反馈状态').inputValue(),'ACTIVE');
+    await reviewer.getByLabel('反馈状态').selectOption('RESOLVED');
+    await reviewer.locator('.queue-rows button').filter({hasText:'隔离数据库验收反馈'}).first().waitFor();
     await menu('').click();
     for (const [path,label] of [['reviews/:EXPIRED','审核状态'],['feedback/EXPIRED','反馈状态']]) {
       await reviewer.locator('a[href="#admin/'+path+'"]').click();

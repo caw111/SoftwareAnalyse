@@ -86,25 +86,54 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
     const notes = node('div',null,'migration-stack');
     for (const row of item.materials || []) notes.append(facts([['材料版本',row.version],['问题描述',row.description],['核验证据',row.evidenceUrl]]));
     detail.replaceChildren(node('h2','反馈详情'), facts([
-      ['受理编号',item.id],['状态',stateLabels[item.state] || item.state],['反馈对象',item.targetId],
+      ['受理编号',item.id],['状态',stateLabels[item.state] || item.state],['反馈类别',issues[item.issueType]||item.issueType],['反馈对象',item.targetId],
       ['问题描述',item.description],['核验证据',item.evidenceUrl],['处理意见',item.reason],['公开修订编号',item.relatedChangeId]
     ]));
     if (notes.childElementCount) detail.append(node('h3','历史材料'),notes);
     if (history.childElementCount) detail.append(node('h3','状态记录'),history);
-    if (admin && !['RESOLVED','REJECTED'].includes(item.state)) {
-      const actions = item.state === 'UNDER_REVIEW'
-        ? {TAKE:'重新领取过期反馈',RESOLVE:'处理完成',NEED_MORE_INFO:'要求补充',REJECT:'驳回',RELEASE:'释放占用'}
-        : {TAKE:'领取'};
-      detail.append(form([
-        field('操作','action',{options:actions}),
-        field('处理依据','reason',{type:'textarea',maxLength:2000}),
-        field('相关公开修订编号','relatedChangeId',{maxLength:36})
-      ], '提交处理', async data => {
-        const input = Object.fromEntries(data);
-        if (['RESOLVE','NEED_MORE_INFO','REJECT'].includes(input.action) && !input.reason.trim()) throw new Error('请填写处理依据。');
-        const updated = await api('/api/admin/feedback/' + id(item.id),{method:'POST',body:{...input,version:item.version}});
-        if (!signal.aborted) { show(updated); if (!adminQueue) await list(page); }
-      },recordStatus));
+    if (admin) {
+      const refresh=button('刷新详情',async()=>{
+        try {
+          const fresh=await api(target+id(item.id));
+          if(!signal.aborted) show(fresh);
+        } catch (error) { if(!signal.aborted) recordStatus.textContent=error.message; }
+      });
+      const assigned=item.state==='UNDER_REVIEW' && Number(item.leaseUntil)>Date.now();
+      const mine=assigned && item.reviewerId===user.id;
+      const send=async input=>{
+        const updated=await api('/api/admin/feedback/'+id(item.id),{method:'POST',body:{reason:'',...input,version:item.version}});
+        if(!signal.aborted){show(updated);if(!adminQueue) await list(page);}
+      };
+      if (mine) {
+        const action=field('操作','action',{required:true,options:{'':'请选择',RESOLVE:'处理完成',NEED_MORE_INFO:'要求补充',REJECT:'驳回'}});
+        const release=button('释放占用',async()=>{
+          release.disabled=true;
+          try {await send({action:'RELEASE'});}
+          catch(error){if(!signal.aborted)recordStatus.textContent=error.message;}
+          finally {release.disabled=false;}
+        });
+        detail.append(node('p','已由你领取，请在有效期内提交处理意见。'),
+          facts([['领取有效期至',new Date(item.leaseUntil).toLocaleString()]]),
+          form([action,field('处理依据','reason',{type:'textarea',required:true,maxLength:2000}),
+            field('相关公开修订编号','relatedChangeId',{maxLength:36})],
+          '提交处理',async data=>{
+            const input=Object.fromEntries(data);
+            if(!input.reason.trim()) throw Error('请填写处理依据。');
+            await send(input);
+          },recordStatus),controls(release,refresh));
+      } else if (assigned) {
+        detail.append(node('p','其他管理员正在处理此反馈。'),facts([['领取有效期至',new Date(item.leaseUntil).toLocaleString()]]),refresh);
+      } else if (item.state==='PENDING'||item.state==='UNDER_REVIEW') {
+        const take=button(item.state==='PENDING'?'领取反馈':'重新领取过期反馈',async()=>{
+          take.disabled=true;
+          try{await send({action:'TAKE'});}
+          catch(error){if(!signal.aborted) recordStatus.textContent=error.message;}
+          finally{take.disabled=false;}
+        });
+        detail.append(controls(take,refresh));
+      } else if(item.state==='NEED_MORE_INFO') {
+        detail.append(node('p','等待提交人补充材料。'),refresh);
+      }
     }
     if (!admin && item.state === 'NEED_MORE_INFO') {
       detail.append(form([text('补充问题描述','description',item.description),url(item.evidenceUrl)],'补充并提交',async data => {
@@ -126,6 +155,7 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
     page=/^\d{1,5}$/.test(adminQueue.offset)?Number(adminQueue.offset):0;
     if (adminQueue.id) {
       host.append(detail);
+      detail.append(button('返回结果列表',()=>{location.hash=queueRoute(page);}));
       const item=await api(target+id(adminQueue.id));
       if (!signal.aborted) show(item);
       return;
@@ -138,10 +168,12 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
     })));
     controlsBar.classList.add('feedback-filters');
     host.append(controlsBar,queue);
+    let read=0;
     async function loadQueue() {
+      const current=++read;
       status.textContent='';
       const data=await api('/api/admin/feedback?'+params({page,size:20,state:filter==='ALL'?'':filter}));
-      if(signal.aborted) return;
+      if(signal.aborted || read!==current) return;
       if(!data.items.length && page>0) { location.replace('#'+queueRoute(0));return; }
       rows.replaceChildren();
       for (const item of data.items) {

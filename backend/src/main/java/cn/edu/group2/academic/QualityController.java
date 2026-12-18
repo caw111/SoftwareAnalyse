@@ -3,13 +3,16 @@ package cn.edu.group2.academic;
 import java.util.*;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.*;
 
 @RestController
 @RequestMapping("/api/admin/quality")
 public class QualityController {
  private final Db db;private final AuthService auth;
  public QualityController(Db db,AuthService auth) {this.db=db;this.auth=auth;}
- @GetMapping Object overview(HttpServletRequest request,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+ // The quality report spans the whole catalog. Keep all metrics on one revision.
+ @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,timeout=40)
+ @GetMapping public Object overview(HttpServletRequest request,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
   auth.require(request).admin();
   var result=conflicts(page,size,false);
   result.put("unclassified",db.count("SELECT COUNT(*) FROM work w WHERE NOT EXISTS(SELECT 1 FROM work_field f WHERE f.work_id=w.id)"));

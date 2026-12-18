@@ -20,7 +20,7 @@ public class MatchReviewService {
     private static String text(Map<String,Object> row,String field) {return GovernanceService.text(row,field);}
     private static String aliasHash(String value) {return AuthService.hash(InstitutionService.key(value));}
     private Map<String,Object> page(List<Map<String,Object>> items,long total,int page,int size) {return Map.of("items",items,"total",total,"page",page,"size",size);}
-    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,timeout=30)
     public Object sources(String kind,String workId,int page,int size,AuthService.Actor actor) {
         actor.admin();kind(kind);paging(page,size);
         String filter=" FROM contributor c JOIN work w ON w.id=c.work_id WHERE w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id)";
