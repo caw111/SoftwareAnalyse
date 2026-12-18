@@ -38,7 +38,7 @@ const groups=[
 ];
 const home=['overview','管理首页','workspace','查看待办事项，或直接选择要办理的业务。','总览 工作台'];
 const entries=[home,...groups.flatMap(([,items])=>items)];
-const destinations={relations:'relations.html?view=desk&state=PENDING&from=admin',monitor:'relations.html?view=monitor&from=admin'};
+const destinations={relations:'relations.html?view=desk&state=PENDING&back=admin',monitor:'relations.html?view=monitor&back=admin'};
 export function adminLink(key,label,icon) {
   const a=node('a',null,'console-link');
   a.href=Object.hasOwn(destinations,key)?destinations[key]:key==='overview'?'#admin':'#admin/'+key;

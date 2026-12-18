@@ -177,6 +177,19 @@ async function testWorkflows(browser, origin) {
     await login(reviewer, 'admin', 'DemoPass2026!');
     await reviewer.locator('#queue-heading').waitFor();
     const menu = key => reviewer.locator('.admin-switch [href="#admin'+(key?'/'+key:'')+'"]');
+    await reviewer.locator('.admin-switch [href*="view=monitor"]').click();
+    await reviewer.locator('#content .numbers').first().waitFor();
+    await reviewer.getByRole('link',{name:'查看审核队列'}).click();
+    const relationState=reviewer.locator('#content select[name=state]').first();
+    await relationState.waitFor();
+    assert.equal(await relationState.inputValue(),'PENDING');
+    await Promise.all([
+      reviewer.waitForURL(url=>url.searchParams.get('state')==='APPROVED'),
+      relationState.selectOption('APPROVED')
+    ]);
+    await relationState.waitFor();
+    await reviewer.getByRole('link',{name:'返回管理后台'}).click();
+    await reviewer.locator('#queue-heading').waitFor();
     await reviewer.locator('.console-exit').click();
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
     assert.equal(await button(reviewer, '本人统计').count(), 0);
@@ -334,8 +347,8 @@ async function testWorkflows(browser, origin) {
       await menu('').click();
     }
     await menu('users').click();
-    assert.equal(await menu('users').getAttribute('aria-current'),'page');
     await reviewer.locator('.console-users').waitFor();
+    assert.equal(await menu('users').getAttribute('aria-current'),'page');
     await reviewer.getByLabel('用户名或显示名称').fill(username);
     await reviewer.getByLabel('账号角色').selectOption('ADMIN');
     await button(reviewer,'查询用户').click();

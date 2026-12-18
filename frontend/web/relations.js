@@ -35,7 +35,10 @@ const note=text=>node('p',text,'note');
 const values=formData=>Object.fromEntries([...formData].map(([k,v])=>[k,clean(v)]));
 const required=(label,key,opts={})=>field(label,key,{required:true,...opts});
 const urlField=(label='证据链接',name='evidenceUrl')=>required(label,name,{type:'url',maxLength:2048});
-const local=state=>'relations.html?'+params(state);
+// 'from' is the start year on reports. Keep the navigation context out of API filters.
+const fromAdmin=options.back==='admin';
+const local=state=>'relations.html?'+params(fromAdmin?{dataset,...state,back:'admin'}:state);
+const reportUrl=filters=>'relations.html?view=report&'+filters+(fromAdmin?'&back=admin':'');
 const detail=(id,v=options.revision,ds=dataset)=>'./?'+params({dataset:ds,revision:v,work:id});
 const external=(text,url)=>{
   try {
@@ -551,7 +554,7 @@ async function desk() {
   const filter=field('状态','state',{options:{'':'全部',...states},value:options.state||''});
   filter.lastElementChild.onchange=()=>location.assign(local({view:'desk',state:filter.lastElementChild.value}));
   const checks=[];
-  const box=panel('我的申请与待审关联',controls(filter,link('刷新','relations.html?view=desk')));
+  const box=panel('我的申请与待审关联',controls(filter,link('刷新',local({view:'desk',state:options.state,page:options.page}))));
   const feedback=status();
   const review=required('处理操作','action',{options:actionsWithoutSubmit()});
   function actionsWithoutSubmit() {
@@ -762,7 +765,7 @@ async function readReport(active) {
     if(!data) {
       data=next;
       active.set('revision',data.revision);
-      history.replaceState(null,'','relations.html?view=report&'+active);
+      history.replaceState(null,'',reportUrl(active));
     } else {
       data.items.push(...next.items);
       for(const [key,profile] of Object.entries(next.institutions)) data.institutions[key]=profile;
@@ -778,7 +781,7 @@ async function readReport(active) {
 
 async function report() {
   const active=new URLSearchParams(query);
-  for(const key of ['view','id','page','size','complete','keyword','threshold','reportBatch','batchSize']) active.delete(key);
+  for(const key of ['view','back','id','page','size','complete','keyword','threshold','reportBatch','batchSize']) active.delete(key);
   active.set('dataset',dataset);
   const feedback=status();
   const filters=[
@@ -796,10 +799,10 @@ async function report() {
       if(clean(value)) next.set(key,clean(value));else next.delete(key);
     }
     if(next.get('dataset')!==dataset) next.delete('revision');
-    location.assign('relations.html?view=report&'+next);
+    location.assign(reportUrl(next));
   },feedback);
   const latest=new URLSearchParams(active);latest.delete('revision');
-  content.append(panel('报告范围',operation,feedback,controls(link('最新目录','relations.html?view=report&'+latest),
+  content.append(panel('报告范围',operation,feedback,controls(link('最新目录',reportUrl(latest)),
     link('重置',local({dataset,view:'report'})),link('选择机构','directory.html?view=institutions'))));
   const data=await readReport(active);
   message.replaceChildren();
@@ -1003,7 +1006,7 @@ async function run() {
   document.querySelector('h1').textContent = heading;
   window.setPageTitle(heading);
   const nav=document.querySelector('#research-nav');
-  if (options.from==='admin') nav.append(link('返回管理后台','account.html#admin'));
+  if (fromAdmin) nav.append(link('返回管理后台','account.html'+(dataset==='demo'?'?dataset=demo':'')+'#admin'));
   for(const [key,label] of Object.entries(labels)) {
     if(key==='graph'&&!options.id) continue;
     if(key==='monitor'&&view!=='monitor') continue;
