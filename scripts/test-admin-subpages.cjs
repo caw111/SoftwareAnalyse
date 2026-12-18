@@ -28,10 +28,10 @@ async function exercise(page,base) {
     return p;
   };
   const screen=page.locator('.admin-panel');
-  const api=async (path,body)=>{
+  const api=async (path,body,token)=>{
     const response=await page.request.fetch(new URL('/api/'+path,base).href,{
       method:body?'POST':'GET',data:body,
-      headers:{Authorization:'Bearer '+await page.evaluate(()=>sessionStorage.getItem('academic-workspace-session'))}
+      headers:{Authorization:'Bearer '+(token||await page.evaluate(()=>sessionStorage.getItem('academic-workspace-session')))}
     });
     const result=await response.json();
     assert.ok(response.ok(),path+' '+result.message);
@@ -244,6 +244,67 @@ async function exercise(page,base) {
   await p.locator('.migration-facts').waitFor();
   assert.equal(await by(p,'回收过期索引').count(),0);
   console.log('PASS audit, imports, tasks, authorizations, quality and retention');
+
+  // Exercise both removal scopes on freshly approved demo claims.
+  const owner=await api('auth/login',{username:'researcher',password:'DemoPass2026!'});
+  const approve=async(kind,targetId,contributionRole)=>{
+    const draft=await api('claims',{kind,targetId,contributionRole,evidence:reason},owner.token);
+    const path='claims/'+draft.id+'/actions';
+    const submitted=await api(path,{version:draft.version,action:'SUBMIT',reason},owner.token);
+    const taken=await api(path,{version:submitted.version,action:'TAKE',reason});
+    const approved=await api(path,{version:taken.version,action:'APPROVE',reason});
+    assert.equal(approved.state,'APPROVED');
+  };
+  await approve('PORTAL','S1','');
+  await approve('OUTCOME',found.id,'AUTHOR');
+  p=await route('authorization');
+  const binding=p.locator('[name=binding]');
+  const ownerRow=list.getByRole('button').filter({hasText:owner.user.displayName});
+  const authPath='admin/authorizations/'+owner.user.id;
+  for(const scope of ['outcome','portal']){
+    await ownerRow.click();
+    const choose=async kind=>binding.selectOption(await binding.locator('[value^="'+kind+':"]').first().getAttribute('value'));
+    const confirm=p.locator('[name=confirmed]');
+    if(scope==='outcome'){
+      await choose('portal');
+      await confirm.check();
+    }
+    await choose(scope);
+    assert.equal(await confirm.isChecked(),false);
+    await fill(p,'reason',reason);
+    await fill(p,'evidenceUrl',proof);
+    await confirm.check();
+    await submit(p,'撤销授权',authPath);
+    await p.getByText('授权已更新。').waitFor();
+    const details=await api(authPath);
+    assert.equal(details.outcomes.length,0);
+    assert.equal(details.portal.length,scope==='outcome'?1:0);
+    await by(p,'返回结果列表').click();
+    await p.locator('.queue-filter').waitFor();
+  }
+  assert.equal(await ownerRow.count(),0);
+  console.log('PASS remove one work without unbinding the portal, then revoke portal access');
+
+  p=await route('works');
+  await fill(p,'q',found.id);
+  await by(p,'查找').click();
+  const detail=p.locator('.queue-detail');
+  for(const [action,next] of [['RETRACT','RETRACTED'],['DELETE','DELETED'],['RESTORE','RETRACTED'],['REINSTATE','ACTIVE']]){
+    await by(list,'新题名 '+tag).click();
+    const confirm=detail.locator('[name=confirmed]');
+    await confirm.check();
+    await detail.locator('[name=action]').selectOption(action);
+    assert.equal(await confirm.isChecked(),false);
+    await fill(detail,'reason',reason);
+    await fill(detail,'evidenceUrl',proof);
+    await confirm.check();
+    const update=await submit(detail,'发布状态变更','/works/'+found.id+'/lifecycle');
+    assert.equal(update.afterState,next);
+    await detail.getByText('成果状态已发布。').waitFor();
+    await by(p,'返回结果列表').click();
+    await p.locator('.queue-filter').waitFor();
+  }
+  console.log('PASS retract, delete, restore previous status, then reinstate');
 
   const merge=async (slug,left,right,endpoint)=>{
     const mergePage=await route(slug);

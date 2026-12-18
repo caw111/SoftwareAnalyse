@@ -305,7 +305,6 @@ const auditLabels={
   "MATCH_KEEP": "保留未匹配",
   "MATCH_ADOPT": "采纳署名匹配",
   "MATCH_REJECT": "驳回候选",
-  "REVOKE_PORTAL": "撤销门户管理权限",
   "REVOKE_OUTCOME": "解除成果关联",
   "INDEX_MATERIAL_UPDATED": "更新补采材料",
   "PORTAL_MATERIAL_UPDATED": "更新门户材料",

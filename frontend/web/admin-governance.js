@@ -92,7 +92,7 @@ export function mountGovernance(host, view, page) {
         : row.lifecycleState === 'RETRACTED' ? {REINSTATE:'解除失效标记',DELETE:'软删除'}
         : {RETRACT:'标记撤稿或失效',DELETE:'软删除'};
       const identify = uniqueRequest();
-      out.append(form([
+      const changeState=form([
         field('状态操作','action',{options:{'':'请选择',...options},required:true}),field('核验依据','reason',reasonField),
         field('证据网址','evidenceUrl',evidenceField),field('确认变更上述成果状态','confirmed',{type:'checkbox',required:true})
       ],'发布状态变更',async values => {
@@ -100,7 +100,9 @@ export function mountGovernance(host, view, page) {
         await post(view,endpoint,identify({...payload,baseRevision:row.revision}));
         out.replaceChildren(node('p','成果状态已发布。'));
         await reload();
-      },view.status));
+      },view.status);
+      changeState.elements.action.onchange=()=>{ changeState.elements.confirmed.checked=false; };
+      out.append(changeState);
     }
   });
   if(page==='changes') {
@@ -217,19 +219,21 @@ export function mountAuthorization(host,view) {
       const options = {['portal:' + portal.bindingId]:'撤销门户管理权限 · ' + portal.name};
       for (const outcome of result.outcomes) options['outcome:' + outcome.bindingId] = '撤销成果关联 · ' + outcome.title;
       const identify = uniqueRequest();
-      out.append(node('p','撤销门户管理权限会同时解除该门户下的成果关联。仅需解除单项关联时，请选择具体成果。','admin-caution'),form([
+      const revoke=form([
         field('授权对象','binding',{options:{'':'请选择',...options},required:true}),field('撤销理由','reason',reasonField),
         field('核验证据网址','evidenceUrl',evidenceField),field('确认撤销所选授权','confirmed',{type:'checkbox',required:true})
       ],'撤销授权',async data => {
         const [kind,binding] = data.get('binding').split(':');
-        const outcome = result.outcomes.find(item => String(item.bindingId) === binding);
+        const outcome = kind==='outcome' ? result.outcomes.find(item => String(item.bindingId) === binding) : null;
         await post(view,path,identify({
-          action:kind === 'portal' ? 'REVOKE_PORTAL' : 'REVOKE_OUTCOME',bindingId:Number(binding),
+          action:kind === 'portal' ? 'UNBIND_PORTAL' : 'REVOKE_OUTCOME',bindingId:Number(binding),
           annotationVersion:outcome?.annotationVersion ?? null,reason:data.get('reason'),evidenceUrl:data.get('evidenceUrl')
         }));
         out.replaceChildren(node('p','授权已更新。'));
         await reload();
-      },view.status));
+      },view.status);
+      revoke.elements.binding.onchange=()=>{ revoke.elements.confirmed.checked=false; };
+      out.append(node('p','撤销门户管理权限会同时解除该门户下的成果关联。仅需解除单项关联时，请选择具体成果。','admin-caution'),revoke);
     }
   });
   return load();
