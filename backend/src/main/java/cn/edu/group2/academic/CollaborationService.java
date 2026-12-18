@@ -69,6 +69,37 @@ public class CollaborationService implements ResearchBlockPolicy {
             ORDER BY CASE WHEN m.user_id IS NULL THEN 1 ELSE 0 END,t.created_at DESC LIMIT 150
             """,user,dataset);
     }
+    public Object invitees(String id,String user,String query) {
+        if (!"OWNER".equals(role(id,user))) throw ApiException.forbidden();
+        canInteract(user);
+        var term=query.strip().replaceFirst("^[@＠]","").strip().toLowerCase(Locale.ROOT);
+        if (term.isEmpty()) return Map.of("items",List.of(),"more",false);
+        if (term.length()>100) throw ApiException.bad("搜索内容最多 100 个字符");
+        String pattern="%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        // Return only the two public labels needed to disambiguate matching names.
+        var matches=db.rows("""
+            SELECT u.username,u.display_name FROM app_user u
+            WHERE u.closed_at IS NULL AND u.id<>?
+              AND (u.username LIKE ? ESCAPE '!' OR LOWER(u.display_name) LIKE ? ESCAPE '!')
+              AND NOT EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=? AND m.user_id=u.id)
+              AND NOT EXISTS (SELECT 1 FROM interaction_block b WHERE
+                  (b.owner_id=? AND b.target_id=u.id) OR (b.owner_id=u.id AND b.target_id=?))
+            ORDER BY CASE WHEN u.username=? THEN 0 WHEN LOWER(u.display_name)=? THEN 1 ELSE 2 END,u.username
+            LIMIT 9
+            """,user,pattern,pattern,id,user,user,term,term);
+        return Map.of("items",matches.subList(0,Math.min(matches.size(),8)),"more",matches.size()>8);
+    }
+    public Object invitations(String user) {
+        // Pending invitations are independent of notification preferences and the current catalog.
+        return db.rows("""
+            SELECT t.id,t.title,t.version,t.dataset,m.access_role,u.username AS owner_username,u.display_name AS owner_name,
+                   NOT EXISTS (SELECT 1 FROM interaction_block b WHERE
+                     (b.owner_id=m.user_id AND b.target_id=u.id) OR (b.owner_id=u.id AND b.target_id=m.user_id)) AS can_accept
+            FROM team_member m JOIN research_team t ON t.id=m.team_id JOIN app_user u ON u.id=t.owner_id
+            WHERE m.user_id=? AND m.state='INVITED'
+            ORDER BY t.created_at DESC,t.id
+            """,user);
+    }
     @Transactional
     public Map<String,Object> read(String id,String user) {
         var group=db.one("SELECT id,title,summary,dataset,discoverable,version FROM research_team WHERE id=? FOR UPDATE",id);

@@ -29,6 +29,7 @@ const pages = {
   '/api/research/monitor':{measurements:[],queues:[],reviews:[],quota:{},deadLinks:{},checkedAt:200,startedAt:12345,http:{count:1,client:0}},
   '/api/me/lists':[list],'/api/topics':[list],'/api/me/lists/lt':list,'/api/topics/lt':list,
   '/api/works':{items:[work],revision:8},'/api/works/selection':[work],
+  '/api/teams/invitations':[{id:'xyz',title:'Test group',ownerName:'Owner',ownerUsername:'lead',accessRole:'READER',dataset:'real',version:2}],
   '/api/teams/abc':team,'/api/teams':[team],'/api/auth/me':{username:'test'},
   '/api/forum':[{id:'A',topic:'研究方向',body:'删除',state:'LIVE',author:'Me',mine:true,editedAt:12,createdAt:6,votes:6}],
   '/api/forum/cases':{blocked:[],cases:[]},'/api/me/inbox':{items:[]},

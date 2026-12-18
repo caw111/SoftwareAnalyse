@@ -9,11 +9,69 @@
   const exportText=(text,title)=>PaperTools.save(new Blob([text],{type:'text/plain;charset=utf-8'}),ui(title)+'.md');
   const permissions=()=>choose('权限',{READER:'只读',EDITOR:'编辑'});
   const route=(params={})=>url('community.html',{...(ids.length?{ids,revision}:{}),...params});
+  function invitationList(box,items){
+    box.replaceChildren();
+    if(!items.length){
+      if(location.hash==='#team-invitations' || query.has('teamId'))
+        box.append(muted('当前没有待处理的邀请。'));
+      return;
+    }
+    const heading=row(el('h2','待处理的课题组邀请'),tag(items.length));
+    const list=panel(null,heading);
+    list.classList.add('invitation-list');
+    box.append(list);
+    for(const t of items){
+      const info=el('div',null,'invitation-details');
+      const labels=row(tag(t.dataset==='demo'?'演示数据':'真实数据'),tag(access[t.accessRole]));
+      info.append(raw(el('h3',t.title)),labels);
+      if(t.ownerUsername)info.append(row(muted('组长'),raw(el('span',t.ownerName+' · @'+t.ownerUsername))));
+      const actions=row();
+      const decide=async action=>{
+        if(action==='DECLINE' && !confirm(ui('确认拒绝这份课题组邀请？')))return;
+        for(const b of actions.children)b.disabled=true;
+        try {
+          await api('teams/'+t.id,'POST',{action,version:t.version});
+          if(action==='ACCEPT'){
+            location.assign(t.dataset===dataset ? route({team:t.id}) : url('community.html',{dataset:t.dataset,team:t.id}));
+          }else reload();
+        }catch(error){
+          if(error.status===404 || error.status===409){
+            actions.replaceChildren(muted('邀请或课题组信息已变更。'),button('刷新邀请',reload));
+          }else{
+            for(const b of actions.children)b.disabled=false;
+            throw error;
+          }
+        }
+      };
+      if(t.canAccept===false)info.append(muted('当前无法加入该课题组。'));
+      else actions.append(primary('接受邀请',()=>decide('ACCEPT')));
+      actions.append(button('拒绝邀请',()=>decide('DECLINE')));
+      const card=el('article',null,'invitation-card');
+      card.append(info,actions);
+      if(t.id===query.get('teamId'))list.insertBefore(card,heading.nextSibling);
+      else list.append(card);
+    }
+  }
+
   async function groups(){
     if(!token())throw Object.assign(Error('请登录后创建或加入课题组。'),{status:401});
+    const inbox=el('div');
+    inbox.id='team-invitations';
+    root.append(inbox);
+    const publicGroups=new Map();
+    let received;
+    document.addEventListener('academic:team-invitations',event=>{
+      event.preventDefault();
+      if(!event.detail)return;
+      received=event.detail;
+      // A public group may have been open for applications when this page first loaded.
+      for(const invitation of received)publicGroups.get(invitation.id)?.remove();
+      invitationList(inbox,received);
+    });
     const teams=await api('teams?dataset='+dataset);
+    // Keep invitations in the current catalog actionable if the cross-catalog request fails.
+    if(!received)invitationList(inbox,teams.filter(t=>t.state==='INVITED'));
     const cards=el('div',null,'hub-tiles');
-    root.append(muted('在组内共享论文、发布批注和分配阅读任务。收到邀请后，请在此接受或拒绝。'));
     const title=field('新组名称'),intro=field('简介','','area',600);
     const privacy=choose('可见范围',{PRIVATE:'私密 · 仅邀请',PUBLIC:'公开介绍 · 可申请'});
     cards.append(panel('创建课题组',title,intro,privacy,primary('创建',async()=>{
@@ -21,20 +79,115 @@
       location.assign(route({team:result.id}));
     })));
     for(const t of teams){
-      const action=(caption,action)=>button(caption,async()=>{await api('teams/'+t.id,'POST',{action,version:t.version});
-        if(action==='ACCEPT') location.assign(route({team:t.id}));
-        else reload();});
+      if(t.state==='INVITED' || received?.some(invite=>invite.id===t.id))continue;
       const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),t.summary?raw(muted(t.summary)):muted('暂无简介'));
       raw(content.firstElementChild);
       if(t.state==='ACTIVE')content.append(row(tag(access[t.accessRole]),link('进入组库',route({team:t.id}),'page-link')));
-      else if(t.state==='INVITED')content.append(row(action('接受邀请','ACCEPT'),action('拒绝','DECLINE')));
       else if(t.state==='PENDING')content.append(muted('加入申请待处理'));
-      else content.append(action('申请加入','APPLY'));
+      else {
+        publicGroups.set(t.id,content);
+        content.append(button('申请加入',async()=>{
+          await api('teams/'+t.id,'POST',{action:'APPLY',version:t.version});
+          reload();
+        }));
+      }
       cards.append(content);
       if(query.get('teamId')===t.id)requestAnimationFrame(()=>content.scrollIntoView({block:'center'}));
     }
     if(ids.length)root.append(muted('已带入 '+ids.length+' 条选集。进入你管理或可编辑的课题组后确认添加。'));
     root.append(cards);
+  }
+
+  function invitePicker(path,change){
+    const picker=el('div',null,'invite-picker');
+    const name=field('邀请成员','','search',100);
+    name.input.autocomplete='off';
+    name.input.placeholder='搜索用户名或昵称';
+    const results=el('div',null,'invite-results'),feedback=muted('');
+    feedback.setAttribute('role','status');
+    picker.append(name,results,feedback);
+
+    let timer,request;
+    function reset(){
+      clearTimeout(timer);
+      request?.abort();
+      request=null;
+      feedback.textContent='';
+      feedback.classList.remove('hub-alert');
+      results.replaceChildren();
+    }
+    function identity(user){
+      const label=raw(el('span',null,'invite-identity'));
+      label.append(el('strong',user.displayName),el('span','@'+user.username));
+      return label;
+    }
+    function select(user){
+      reset();
+      const level=permissions();
+      const selected=row(identity(user),button('重新选择',()=>{
+        name.input.select();
+        search();
+      }));
+      selected.classList.add('selected-invitee');
+      const send=primary('发出邀请',async()=>{
+        name.input.disabled=level.input.disabled=selected.lastChild.disabled=true;
+        try {
+          await change('INVITE',{username:user.username,access:val(level)});
+        }catch(error){
+          name.input.disabled=level.input.disabled=selected.lastChild.disabled=false;
+          feedback.classList.add('hub-alert');
+          if(error.status===409){
+            send.remove();
+            feedback.replaceChildren(ui(error.message),' ',button('刷新课题组',reload));
+          }else feedback.textContent=ui(error.status ? error.message : '邀请发送失败，请重试。');
+        }
+      });
+      results.append(selected,level,muted('对方接受邀请后才能查看组内资料。'),send);
+      level.input.focus();
+    }
+    async function search(){
+      reset();
+      const q=val(name);
+      if(!q.replace(/^[@＠]/,'').trim())return;
+      const current=request=new AbortController();
+      feedback.textContent='正在查找用户…';
+      try {
+        const data=await api(path+'/invitees?'+new URLSearchParams({q}),'GET',undefined,false,
+          AbortSignal.any([current.signal,AbortSignal.timeout(15000)]));
+        if(current!==request)return;
+        feedback.textContent='';
+        if(!data.items.length){
+          feedback.textContent='没有可邀请的用户。请核对用户名或昵称，已入组、已邀请或已申请的用户不会重复显示。';
+          return;
+        }
+        for(const user of data.items){
+          const option=button(null,()=>select(user),'invite-option');
+          option.append(identity(user),el('span','选择'));
+          results.append(option);
+        }
+        if(data.more)feedback.textContent='仅显示前 8 位，请输入更完整的用户名或昵称。';
+      }catch(error){
+        if(current!==request)return;
+        feedback.classList.add('hub-alert');
+        if(error.status===403 || error.status===401)feedback.textContent=ui(error.message);
+        else feedback.replaceChildren(ui('查找失败，请重试。'),' ',button('重试',search));
+      }
+    }
+    name.input.addEventListener('input',event=>{
+      reset();
+      if(!event.isComposing)timer=setTimeout(search,250);
+    });
+    name.input.addEventListener('compositionend',()=>{
+      reset();
+      timer=setTimeout(search,250);
+    });
+    name.input.addEventListener('keydown',event=>{
+      if(event.key==='Enter' && !event.isComposing){
+        event.preventDefault();
+        search();
+      }
+    });
+    return picker;
   }
 
   async function team(id){
@@ -49,34 +202,11 @@
     };
     const grid=el('div',null,'hub-grid'), stack=el('div',null,'hub-stack');
     const members=panel('成员 · '+active.length);
-    if(owner){
-      const name=field('邀请成员的用户名','','text',80), level=permissions();
-      name.input.required=true;
-      name.input.autocomplete='off';
-      name.input.placeholder='@username';
-      const feedback=el('p',null,'hub-alert');
-      feedback.setAttribute('role','alert');
-      members.append(muted('填写对方的本站登录用户名，可带 @。对方接受邀请后才能查看组内资料。'),
-        name,level,primary('发出邀请',async()=>{
-          feedback.textContent='';
-          const username=val(name).replace(/^[@＠]/,'').trim();
-          if(!username) {
-            feedback.textContent=ui('请输入对方在本站注册的用户名');
-            name.input.focus();
-            return;
-          }
-          try {await change('INVITE',{username,access:val(level)})}
-          catch(error) {
-            if(error.status!==400 && error.status!==409) throw error;
-            feedback.textContent=ui(error.message);
-            name.input.focus();
-          }
-        }),feedback);
-    }
-    for(const m of t.members){
+    if(owner)members.append(invitePicker(path,change));
+    for(const m of t.members.filter(m=>m.state!=='ACTIVE').concat(active)){
       const item=el('div',null,'hub-entry'), username=m.username;
       const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请，等待对方接受':access[m.accessRole];
-      item.append(row(tag(state),raw(el('strong',m.displayName))),muted('@'+username));
+      item.append(row(tag(state),raw(el('strong',m.displayName))),raw(muted('@'+username)));
       const research=t.research.find(entry=>entry.username===username);
       if(research)item.append(muted('已核验 '+research.count+' 项 · '+(research.fields.join('、')||'未分类')));
       if(owner && m.accessRole!=='OWNER'){
@@ -86,7 +216,8 @@
           opts.append(button('设为'+access[level],()=>change('ROLE',{username,access:level})),
             button('转让',()=>confirm(ui('确认向 '+username+' 转让组长？'))&&change('TRANSFER',{username})));
         }else if(m.state==='PENDING')opts.append(button('批准加入',()=>change('APPROVE',{username})));
-        opts.append(button('移除',()=>confirm(ui('移除 '+username+' 的组内权限？'))&&change('REMOVE',{username})));
+        if(m.state==='INVITED')opts.append(button('撤回邀请',()=>confirm(ui('确认撤回给 @'+username+' 的邀请？'))&&change('REMOVE',{username})));
+        else opts.append(button('移除',()=>confirm(ui('移除 '+username+' 的组内权限？'))&&change('REMOVE',{username})));
         item.append(opts);
       }
       members.append(item);

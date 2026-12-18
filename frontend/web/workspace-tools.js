@@ -123,7 +123,7 @@ export async function mountInbox(host,view) {
     host.replaceChildren(header,filters,disclosure('分类静音',settings));
     if (!data.items.length) host.append(block('暂无消息',muted('新消息会出现在这里。')));
     for (const item of data.items) {
-      const actions=controls(link('查看来源',item.href));
+      const actions=controls(link(item.title==='收到课题组邀请'?'查看邀请':'查看来源',item.href));
       if (!item.readAt) actions.append(action(view,'标为已读',async()=>{await send(view,'/api/me/inbox/read?id='+item.id);await load();}));
       if (item.deliveryState==='FAILED') actions.append(action(view,'重试邮件',async()=>{await send(view,'/api/me/inbox/retry?id='+item.id);await load('已安排重试。');}));
       const delivery=(deliveries[item.deliveryState]||'')+(item.deliveryState==='FAILED'?' × '+item.attempts:'');
