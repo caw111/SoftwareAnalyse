@@ -347,7 +347,23 @@ async function run() {
     await page.locator('#results .empty-state').waitFor();
     await page.reload();
     await page.locator('#results .empty-state').waitFor();
-    assert.equal(await page.locator('#auto-translation').isChecked(),false);
+    const auto=page.locator('#auto-translation');
+    assert.equal(await auto.isChecked(),false);
+    for(const theme of ['dark','light']){
+      await page.locator('button[data-theme='+theme+']').evaluate(button=>button.click());
+      const off=await auto.evaluate(input=>{
+        const track=getComputedStyle(input),knob=getComputedStyle(input,'::before');
+        return {track:track.backgroundColor,border:track.borderColor,width:parseFloat(track.borderWidth),
+          thumb:knob.backgroundColor,left:parseFloat(knob.left)};
+      });
+      assert.ok(off.width>=1 && off.border!==off.track && off.thumb!==off.track,theme+' switch must remain visible without focus');
+      await auto.focus();
+      await page.keyboard.press('Space');
+      assert.ok(await auto.isChecked());
+      assert.ok(await auto.evaluate((input,left)=>parseFloat(getComputedStyle(input,'::before').left)>left,off.left));
+      await page.keyboard.press('Space');
+      assert.equal(await auto.isChecked(),false);
+    }
     assert.equal(translations.length,3);
     await translate.click();
     await link('清除扩展').waitFor();
