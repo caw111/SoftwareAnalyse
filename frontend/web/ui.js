@@ -65,12 +65,14 @@ export function controls(...items) {
   return bar;
 }
 
-export function paging({page, size, total}, change) {
+export function paging({page, size, total, hasMore}, change) {
   const previous = button('上一页', () => change(page - 1));
   previous.disabled = page === 0;
   const next = button('下一页', () => change(page + 1));
-  next.disabled = (page + 1) * size >= total;
-  return controls(previous, node('span', '第 ' + (page + 1) + ' / ' + Math.max(1, Math.ceil(total / size)) + ' 页 · 共 ' + total + ' 条'), next);
+  next.disabled = total == null ? !hasMore : (page + 1) * size >= total;
+  const caption = total == null ? '第 ' + (page + 1) + ' 页'
+    : '第 ' + (page + 1) + ' / ' + Math.max(1, Math.ceil(total / size)) + ' 页 · 共 ' + total + ' 条';
+  return controls(previous, node('span', caption), next);
 }
 
 export function facts(pairs) {

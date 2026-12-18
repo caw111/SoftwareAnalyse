@@ -144,7 +144,7 @@ export function mountMatches(host,view,page) {
   const endpoint = '/api/admin/matches';
   const kind = {PERSON:'人物署名',INSTITUTION:'署名机构'};
   host.append(page==='sources'?sources:reviews);
-  const loadSources = listView(sources,view,endpoint + '/sources',{
+  const loadSources = listView(sources,view,endpoint + '/sources?quick=true',{
     empty:'暂无可复核的署名，可更换类型或调整成果编号。',
     filters:[field('复核类型','kind',{options:kind}),field('限定成果编号','workId')],
     rowLabel:(row,scope) => (scope.kind==='INSTITUTION'?row.rawAffiliations?.join('、'):row.name) + ' · ' + row.title,

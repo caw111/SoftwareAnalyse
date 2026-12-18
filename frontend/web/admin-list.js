@@ -125,7 +125,7 @@ export function listView(host,view,endpoint,options={}) {
       if (view.signal.aborted || ticket!==generation) return;
       snapshot=data.snapshot;
       const rows=data[rowsKey]||[];
-      if(page>0&&!rows.length) return load(Math.max(0,Math.min(page-1,Math.ceil(data.total/data.size)-1)));
+      if(page>0&&!rows.length) return load(data.total==null?0:Math.max(0,Math.min(page-1,Math.ceil(data.total/data.size)-1)));
       currentPage=page;
       const list=node('div',null,'queue-rows');
       for (const row of rows){
@@ -151,12 +151,13 @@ export function listView(host,view,endpoint,options={}) {
       results.replaceChildren();
       if(metrics.length) results.append(facts(metrics.map(([label,key])=>[label,data[key]])));
       results.append(rows.length?list:node('p',options.empty||'暂无记录','queue-empty'));
-      if(data.page>0||data.total>data.size) results.append(paging(data,async next=>{
+      if(data.page>0||data.hasMore||data.total>data.size) results.append(paging(data,async next=>{
         await load(next);
         if(ticket+1===generation) notice.scrollIntoView({block:'start'});
       }));
       notice.replaceChildren();
-      if(rows.length) notice.append(node('span','查询结果'),' · ',literal((data.total??rows.length).toLocaleString()));
+      if(rows.length) notice.append(node('span',data.total==null?'本页记录':'查询结果'),' · ',literal((data.total??rows.length).toLocaleString()));
+      if(data.windowEnd) results.append(node('p','已到浏览上限。请按成果编号查找其他署名。','admin-note'));
     } catch(error) {
       if(!view.signal.aborted&&ticket===generation) {
         results.replaceChildren();
