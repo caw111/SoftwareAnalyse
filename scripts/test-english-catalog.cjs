@@ -25,7 +25,12 @@ async function audit() {
       '/api/scholars':{revision:7,page:0,size:20,total:2,items:[
         {id:'s1',name:'Alice',bylineInstitutions:['University A','Lab B'],exampleWork:longTitle,exampleWorkYear:2025,exampleWorkId:'p1'},
         {id:'s2',name:'Bob',institutionName:'Institute C',bylineInstitutions:['Old affiliation'],exampleWork:'Unlinked title'}]},
+      '/api/scholars/s1/fields':{fields:[]},
       '/api/graph':graph,
+    };
+    fixtures['/api/scholars/s1/portal']={
+      scholar:fixtures['/api/scholars'].items[0],works:{revision:7,items:[],total:0},candidateTotal:0,
+      statistics:{metrics:{total:0}},notes:'Test profile'
     };
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
@@ -123,7 +128,14 @@ async function audit() {
       }
       await verify(view);
       if(view==='scholars'){
-        await page.locator('.entry-fields a').press('Enter');
+        await page.locator('.directory-entry .dir-text-link').first().click();
+        const action=page.locator('.profile-summary .action-bar a').first();
+        await action.waitFor();
+        assert.equal(await action.evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)','Profile action should have white text on the primary background');
+        const profileTitle=page.locator('.profile-summary .entry-fields a');
+        assert.equal(await profileTitle.innerText(),longTitle);
+        assert.equal(await profileTitle.getAttribute('href'),'./?dataset=demo&revision=7&work=p1');
+        await profileTitle.press('Enter');
         await page.locator('.detail-title').waitFor();
         assert.equal(await page.locator('.detail-title').innerText(),paper.title);
       }
