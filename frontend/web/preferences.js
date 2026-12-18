@@ -3,8 +3,7 @@
   'use strict';
   const header = document.querySelector('.site-header > .header-inner');
   if (!header || header.querySelector('.pref-tools')) return;
-  const storageKey = 'academic-display-v1';
-  const systemTheme = matchMedia('(prefers-color-scheme: light)');
+  const {storageKey, systemTheme} = displaySettings;
   const root = document.documentElement;
   const labels = new Map(Object.entries({
     "检索学术成果": "Search research outputs",
@@ -801,7 +800,7 @@
     edits.forEach(node => { if (node?.isConnected) localizeControl(node); });
   });
   function theme() {
-    root.dataset.appearance = appearance === 'auto' ? (systemTheme.matches ? 'light' : 'dark') : appearance;
+    displaySettings.apply(appearance);
   }
   function render() {
     theme();
@@ -848,10 +847,7 @@
   window.addEventListener('academic-languagechange', updateTitle);
 
   function restore() {
-    let saved;
-    try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Fall back to site defaults. */ }
-    language = saved?.language === 'en' ? 'en' : 'zh-CN';
-    appearance = ['dark','light','auto'].includes(saved?.appearance) ? saved.appearance : 'light';
+    ({language, appearance} = displaySettings.read());
     render();
   }
   function dismiss() {
