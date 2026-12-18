@@ -1,6 +1,7 @@
 package cn.edu.group2.academic;
 
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,7 +11,9 @@ public class CollaborationService implements ResearchBlockPolicy {
     private final Db db;
     private final PublicRecords records;
     private final WorkspaceEvents events;
-    CollaborationService(Db db,PublicRecords records,WorkspaceEvents events) {
+    private final ApplicationEventPublisher publisher;
+    CollaborationService(Db db,PublicRecords records,WorkspaceEvents events,ApplicationEventPublisher publisher) {
+        this.publisher=publisher;
         this.db=db;this.records=records;this.events=events;
     }
     @Override public boolean blocked(String a,String b) {
@@ -151,6 +154,31 @@ public class CollaborationService implements ResearchBlockPolicy {
         if (s==null || s.isBlank())throw ApiException.bad("请填写内容");
         return s.strip();
     }
+    record InvitationsChanged(Set<String> recipients) {}
+
+    // The version is shared by the whole team. Existing invitees must also see a new
+    // version when someone else joins or when the team owner changes.
+    private Set<String> inviteesBeforeChange(String id){
+        var recipients=new HashSet<String>();
+        for(var row:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND state='INVITED'",id))
+            recipients.add((String)row.get("userId"));
+        return recipients;
+    }
+
+    private void signalInvitations(Set<String> recipients){
+        if(!recipients.isEmpty())publisher.publishEvent(new InvitationsChanged(Set.copyOf(recipients)));
+    }
+
+    @Transactional
+    public Object dissolve(String id,String user,long version){
+        if(db.rows("SELECT id FROM research_team WHERE id=? AND owner_id=? AND version=? FOR UPDATE",id,user,version).isEmpty())
+            throw ApiException.conflict("仅组长可按当前版本解散课题组");
+        var recipients=inviteesBeforeChange(id);
+        db.update("DELETE FROM research_team WHERE id=?",id);
+        signalInvitations(recipients);
+        return Map.of("removed",true);
+    }
+
     @Transactional
     public Object change(String id,String user,TeamController.Change c) {
         var team=db.one("SELECT * FROM research_team WHERE id=? FOR UPDATE",id);
@@ -160,6 +188,7 @@ public class CollaborationService implements ResearchBlockPolicy {
         if (role.isEmpty() && !Set.of("ACCEPT","DECLINE","APPLY").contains(c.action())) throw ApiException.forbidden();
         if (!c.action().equals("LEAVE") && !c.action().equals("DECLINE"))canInteract(user);
         if (version!=c.version())throw ApiException.conflict("成员或组库已变更，请刷新后重试");
+        var recipients=inviteesBeforeChange(id);
         switch (c.action()) {
             case "APPLY" -> {
                 if (!Boolean.TRUE.equals(team.get("discoverable")) || blocked(user,owner)) throw ApiException.forbidden();
@@ -195,6 +224,7 @@ public class CollaborationService implements ResearchBlockPolicy {
                 switch(c.action()) {
                     case "INVITE" -> {
                         if (db.count("SELECT COUNT(*) FROM team_member WHERE team_id=? AND user_id=?",id,target)>0)throw ApiException.conflict("已在组内或邀请处理中");
+                        recipients.add(target);
                         enroll(id,target,access,"INVITED");tell(target,team,version,"INVITE","收到课题组邀请");
                     }
                     case "REMOVE" -> {
@@ -245,6 +275,7 @@ public class CollaborationService implements ResearchBlockPolicy {
             for(var m:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND state='ACTIVE' AND user_id<>? ORDER BY user_id",id,user))
                 if(!blocked(user,(String)m.get("userId")))tell((String)m.get("userId"),team,version,"INTERACTION","课题组内容已更新");
         }
+        signalInvitations(recipients);
         return Map.of("version",version+1);
     }
 

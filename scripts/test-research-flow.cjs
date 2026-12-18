@@ -210,16 +210,24 @@ async function run(){
     await input.fill('＠'+invitee.username.toUpperCase());
     assert.equal(await btn('发出邀请').count(),0);
     await chooseMate();
-    await btn('发出邀请').click();
-    await p.getByText('已邀请，等待对方接受',{exact:true}).waitFor();
     const member=await browser.newPage({viewport:{width:390,height:844}});
     member.on('pageerror',error=>errors.push(error.message));
     const signIn=await member.request.post(base+'auth/login',{data:{username:invitee.username,password:invitee.password}});
     assert.ok(signIn.ok());
     await member.addInitScript(t=>sessionStorage.setItem('academic-workspace-session',t),(await signIn.json()).token);
-    await member.goto(base+'web/community.html?dataset=real&feed=1');
+    const [stream,snapshot]=await Promise.all([
+      member.waitForResponse(base+'teams/invitations/stream',{timeout:7000}),
+      member.waitForResponse(base+'teams/invitations',{timeout:7000}),
+      member.goto(base+'web/community.html?dataset=real&feed=1')
+    ]);
+    assert.match(stream.headers()['content-type'],/^text\/event-stream/);
+    assert.deepEqual(await snapshot.json(),[]);
     const banner=member.locator('.team-invitation-alert a');
-    await banner.waitFor();
+    assert.equal(await banner.count(),0);
+    // Keep the recipient on the same page. No navigation, focus events or manual refresh.
+    await btn('发出邀请').click();
+    await banner.waitFor({timeout:5000});
+    await p.getByText('已邀请，等待对方接受',{exact:true}).waitFor();
     await member.locator('.account-trigger').click();
     const menuLink=member.locator('#account-menu .invitations-link');
     assert.equal(await menuLink.evaluate(a=>a.href),await banner.evaluate(a=>a.href));
@@ -231,13 +239,18 @@ async function run(){
     member.once('dialog',dialog=>dialog.accept());
     await card.getByRole('button',{name:'拒绝邀请'}).click();
     await member.getByText('当前没有待处理的邀请。').waitFor();
+    // A second invitation arrives while disconnected. Reconnecting must fetch the missed state.
+    await member.context().setOffline(true);
+    await member.waitForFunction(()=>!navigator.onLine);
     await p.reload();
     await input.fill(invitee.displayName);
     await chooseMate();
     await btn('发出邀请').click();
     await p.getByText('已邀请，等待对方接受',{exact:true}).waitFor();
-    await member.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await card.getByRole('button',{name:'接受邀请'}).click();
+    const resumed=member.waitForResponse(base+'teams/invitations/stream',{timeout:7000});
+    await member.context().setOffline(false);
+    assert.equal((await resumed).status(),200);
+    await card.getByRole('button',{name:'接受邀请'}).click({timeout:5000});
     await member.getByText('共享文献 · 5').waitFor();
     assert.equal(await member.getByLabel('邀请成员',{exact:true}).count(),0);
     assert.equal(await member.locator('.team-invitation-alert a').count(),0);
