@@ -24,12 +24,13 @@
   <script defer src="selection.js"></script>
   <script defer src="trends.js"></script>
   <script defer src="discovery.js"></script>
-  <script defer src="constellation.js"></script>
+  <script defer src="topic-network.js"></script>
   <script defer src="insights.js"></script>
   <script defer src="translation.js"></script>
   <script defer src="portal.js"></script>
   <script defer src="search-lab.js"></script>
   <link rel="stylesheet" href="preferences.css">
+  <link rel="stylesheet" href="topic-network.css">
 </head>
 <body>
   <a class="skip-link" href="#catalog-main">跳到主要内容</a>
@@ -186,14 +187,22 @@
           </div>
           <button class="more-topics" type="button" aria-controls="topics" aria-expanded="false">更多</button>
         </nav>
-        <section class="discovery-art" data-section="catalog" aria-label="研究主题图谱">
-          <div class="constellation" role="group" tabindex="0" aria-label="拖动或用左右方向键旋转图谱，选择主题检索论文，Home 键复位">
-            <a data-map-topic="artificial-intelligence" href="?topic=artificial-intelligence" data-route aria-label="图谱检索人工智能">人工智能</a>
-            <a data-map-topic="data-mining" href="?topic=data-mining" data-route aria-label="图谱检索数据挖掘">数据挖掘</a>
-            <a data-map-topic="human-computer-interaction" href="?topic=human-computer-interaction" data-route aria-label="图谱检索人机交互">人机交互</a>
-            <a data-map-topic="cybersecurity" href="?topic=cybersecurity" data-route aria-label="图谱检索信息安全">信息安全</a>
-          </div>
-          <button class="map-toggle" type="button" aria-label="展开主题图谱" title="展开主题图谱" aria-expanded="false"><span class="icon i-expand" aria-hidden="true"></span></button>
+        <section class="topic-explorer" data-section="catalog" aria-labelledby="topic-heading">
+          <h2 id="topic-heading">论文主题网络</h2>
+          <button type="button" id="open-topics" aria-haspopup="dialog" aria-controls="topic-dialog" aria-expanded="false" aria-label="展开主题图谱">
+            <span class="topic-mini" aria-hidden="true"></span>
+            <span class="topic-cta">探索主题关联<span class="icon i-expand" aria-hidden="true"></span></span>
+          </button>
+          <dialog id="topic-dialog" aria-labelledby="network-title">
+            <header>
+              <div>
+                <h2 id="network-title">论文主题网络</h2>
+                <p class="network-scope"></p>
+              </div>
+              <button type="button" class="secondary-button" id="close-topics" aria-label="收起主题图谱" autofocus><span class="icon i-close" aria-hidden="true"></span></button>
+            </header>
+            <div class="topic-body"></div>
+          </dialog>
         </section>
         <section id="trends" class="trends" tabindex="-1" aria-label="站内热榜"></section>
         <a class="jump-trends" href="#results-heading">返回检索结果</a>
