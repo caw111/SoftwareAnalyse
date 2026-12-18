@@ -141,12 +141,13 @@ function filterForm(state) {
   return filter;
 }
 function creditedWork(row,scope) {
-  const credit = node('p',null,'entry-fields');
-  const paper = row.exampleWorkId
-    ? link(row.exampleWork,'./?' + params({...scope,work:row.exampleWorkId}))
-    : node('bdi',row.exampleWork);
+  const credit = node('p',null,'entry-fields entry-credit');
+  const details = node('span');
+  const paper = node(row.exampleWorkId ? 'a' : 'bdi',row.exampleWork,'credit-title');
+  if (row.exampleWorkId) paper.href = './?' + params({...scope,work:row.exampleWorkId});
   paper.translate = false;
-  credit.append(node('span','署名成果'),row.exampleWorkYear ? ' · ' + row.exampleWorkYear : '',' · ',paper);
+  details.append(node('span','署名成果'),row.exampleWorkYear ? ' · ' + row.exampleWorkYear : '',paper);
+  credit.append(icon('paper'),details);
   return credit;
 }
 function directoryCard(row, scope, people) {
