@@ -95,7 +95,7 @@
   }
   menu.addEventListener('beforetoggle', event => {
     if (event.newState !== 'open') return;
-    for (const link of menu.children) {
+    for (const link of menu.querySelectorAll('[data-route-name]')) {
       const url = new URL(login.href);
       url.hash = link.dataset.routeName;
       link.href = url;
@@ -108,6 +108,81 @@
   window.addEventListener('resize', () => { if (menu.matches(':popover-open')) position(); });
   document.addEventListener('scroll', () => { if (menu.matches(':popover-open')) menu.hidePopover(); }, true);
 
+  // Pending group invitations stay visible even when the inbox was read or muted.
+  const invitationsLink = document.createElement('a');
+  invitationsLink.className = 'invitations-link';
+  invitationsLink.textContent = '课题组邀请';
+  const alert = document.createElement('div');
+  alert.className = 'team-invitation-alert';
+  alert.setAttribute('role','status');
+  document.querySelector('.site-header').after(alert);
+  let session, pending, interval, lastResult;
+  function showInvitations(items) {
+    const result = JSON.stringify(items);
+    if (lastResult === result) return;
+    lastResult = result;
+    alert.replaceChildren();
+    invitationsLink.remove();
+    // The groups page renders the decisions inline instead of a second link.
+    const showLink = document.dispatchEvent(new CustomEvent('academic:team-invitations',{
+      cancelable:true,detail:items
+    }));
+    trigger.classList.toggle('has-invitations',!!items?.length && showLink);
+    if (!showLink || !items?.length) return;
+    const link = document.createElement('a');
+    const title = document.createElement('strong');
+    title.textContent = '待处理的课题组邀请';
+    const count = document.createElement('span');
+    count.textContent = items.length;
+    const open = document.createElement('b');
+    open.textContent = '查看邀请';
+    link.href = 'community.html?teams=1&dataset=' + items[0].dataset + '#team-invitations';
+    link.append(title,count,open);
+    alert.append(link);
+    invitationsLink.href = link.href;
+    menu.prepend(invitationsLink);
+  }
+  async function refreshInvitations() {
+    if (!session || pending || document.hidden) return;
+    const token = session;
+    const request = pending = new AbortController();
+    try {
+      const response = await fetch('/api/teams/invitations',{
+        headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error',
+        signal:AbortSignal.any([request.signal,AbortSignal.timeout(15000)])
+      });
+      if (response.status === 401 && pending === request) {
+        watchInvitations(null);
+        return;
+      }
+      if (!response.ok) throw Error();
+      const items = await response.json();
+      if (!Array.isArray(items)) throw Error();
+      if (pending === request && sessionStorage.getItem('academic-workspace-session') === token) showInvitations(items);
+    } catch {
+      if (pending === request && lastResult === undefined) showInvitations(null);
+    } finally {
+      if (pending === request) pending = null;
+    }
+  }
+  function watchInvitations(token) {
+    if (token === session) return;
+    clearInterval(interval);
+    pending?.abort();
+    pending = null;
+    lastResult = undefined;
+    session = token;
+    alert.replaceChildren();
+    invitationsLink.remove();
+    trigger.classList.remove('has-invitations');
+    if (!token) return;
+    refreshInvitations();
+    interval = setInterval(refreshInvitations,30000);
+  }
+  document.addEventListener('visibilitychange',refreshInvitations);
+  window.addEventListener('focus',refreshInvitations);
+  window.addEventListener('pagehide',() => watchInvitations(null));
+
   function update(profile) {
     const name = profile?.username || profile?.displayName;
     if (menu.matches(':popover-open')) menu.hidePopover();
@@ -116,6 +191,8 @@
     menu.querySelector('[data-route-name=admin]').hidden = profile?.role !== 'ADMIN';
     trigger.hidden = !name;
     login.hidden = !!name;
+    try { watchInvitations(name ? sessionStorage.getItem('academic-workspace-session') : null); }
+    catch { watchInvitations(null); }
   }
   if (document.querySelector('#workspace-panel') && location.hash !== '#card') {
     document.addEventListener('academic:identity', event => update(event.detail));

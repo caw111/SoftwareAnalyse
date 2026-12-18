@@ -26,6 +26,12 @@ public class TeamController {
     @GetMapping Object groups(HttpServletRequest req,@RequestParam String dataset) {
         return service.groups(auth.require(req).id(),dataset);
     }
+    @GetMapping("/{id}/invitees") Object invitees(@PathVariable String id,@RequestParam String q,HttpServletRequest req){
+        return service.invitees(id,auth.require(req).id(),q);
+    }
+    @GetMapping("/invitations") Object invitations(HttpServletRequest req){
+        return service.invitations(auth.require(req).id());
+    }
     @PostMapping Object create(HttpServletRequest req,@RequestBody @Valid Team team){
         return service.create(auth.require(req).id(),team.dataset(),team.title(),Objects.toString(team.summary(),""),Boolean.TRUE.equals(team.discoverable()));
     }

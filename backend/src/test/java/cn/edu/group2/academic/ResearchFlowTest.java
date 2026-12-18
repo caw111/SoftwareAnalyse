@@ -125,6 +125,70 @@ class ResearchFlowTest {
         call(null,"POST","works/selection",payload,410);
     }
 
+    @Test void onlyGroupOwnerCanSearchEligibleAccountsByHandleOrDisplayName()throws Exception {
+        String team="teams/"+post(owner,"teams",Map.of("title","查找成员","dataset","real")).get("id").asText();
+        String search=team+"/invitees?q=",alias="同名_"+Db.id().substring(0,8);
+        String another="peer-"+Db.id().substring(0,8);
+        login(another,"USER");
+        db.update("UPDATE app_user SET display_name=? WHERE username IN (?,?)",alias,another,second);
+        String term=java.net.URLEncoder.encode(alias.substring(1),java.nio.charset.StandardCharsets.UTF_8);
+        call(null,"GET",search+term,null,401);
+        call(other,"GET",search+term,null,403);
+        assertEquals(0,get(owner,search+"%40").path("items").size());
+        assertEquals(0,get(owner,search+"%25").path("items").size());
+        var matches=get(owner,search+term);
+        assertFalse(matches.path("more").asBoolean());
+        assertEquals(2,matches.path("items").size());
+        assertEquals(2,matches.at("/items/0").size());
+        assertEquals(alias,matches.at("/items/0/displayName").asText());
+        assertEquals(another,matches.at("/items/0/username").asText());
+        assertEquals(second,get(owner,search+"@"+second.toUpperCase(Locale.ROOT)).at("/items/0/username").asText());
+        var me=db.one("SELECT owner_id FROM research_team WHERE id=?",team.substring(6)).get("ownerId");
+        var peer=db.one("SELECT id FROM app_user WHERE username=?",another).get("id");
+        for(boolean outgoing:List.of(true,false)) {
+            db.update("INSERT INTO interaction_block(owner_id,target_id) VALUES(?,?)",outgoing?me:peer,outgoing?peer:me);
+            assertEquals(1,get(owner,search+term).path("items").size());
+            db.update("DELETE FROM interaction_block WHERE owner_id=? AND target_id=?",outgoing?me:peer,outgoing?peer:me);
+        }
+        db.update("UPDATE app_user SET closed_at=? WHERE id=?",Db.now(),peer);
+        assertEquals(1,get(owner,search+term).path("items").size());
+        post(owner,team,Map.of("action","INVITE","username",second,"version",1));
+        assertEquals(0,get(owner,search+term).path("items").size());
+        post(other,team,Map.of("action","ACCEPT","version",2));
+        assertEquals(0,get(owner,search+term).path("items").size());
+        call(other,"GET",search+term,null,403);
+    }
+
+    @Test void invitationInboxTracksDecisionsAndRevocationAcrossCatalogs()throws Exception {
+        String inbox="teams/invitations";
+        call(null,"GET",inbox,null,401);
+        var invite=Map.of("action","INVITE","username",second,"access","EDITOR","version",1);
+        for(String dataset:List.of("demo","real")){
+            String id=post(owner,"teams",Map.of("title",dataset,"dataset",dataset)).path("id").asText();
+            post(owner,"teams/"+id,invite);
+        }
+        assertEquals(0,get(owner,inbox).size());
+        var pending=get(other,inbox);
+        assertEquals(2,pending.size());
+        for(var entry:pending) {
+            assertTrue(entry.path("canAccept").asBoolean());
+            assertEquals("EDITOR",entry.path("accessRole").asText());
+            assertTrue(entry.path("ownerUsername").asText().startsWith("author-"));
+            String team="teams/"+entry.path("id").asText();
+            if(entry.path("dataset").asText().equals("demo")){
+                post(other,team,Map.of("action","DECLINE","version",entry.path("version").asLong()));
+                post(owner,team,Map.of("action","INVITE","username",second,"version",3));
+                post(owner,team,Map.of("action","REMOVE","username",second,"version",4));
+                call(other,"POST",team,Map.of("action","ACCEPT","version",4),409);
+                call(other,"GET",team,null,403);
+            }else{
+                post(other,team,Map.of("action","ACCEPT","version",entry.path("version").asLong()));
+                assertEquals("EDITOR",get(other,team).path("role").asText());
+            }
+        }
+        assertEquals(0,get(other,inbox).size());
+    }
+
     @Test void privateTeamRevokesExportAndRejectsStaleChanges()throws Exception {
         String team="teams/"+post(owner,"teams",Map.of("title","读书会","dataset","demo")).get("id").asText();
         call(other,"GET",team,null,403);

@@ -258,6 +258,14 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
   background:var(--tint);color:var(--accent);font-size:.9rem;font-weight:600;
   max-width:min(18vw,170px);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
 }
+.team-invitation-alert:empty{display:none}
+.team-invitation-alert{color:var(--accent);background:var(--tint)}
+.team-invitation-alert a{display:flex;align-items:center;gap:10px;width:min(var(--frame),1180px);
+  margin-inline:auto;padding:12px 0;color:inherit;text-decoration:none;font-size:.9rem}
+.team-invitation-alert span{background:var(--accent);color:var(--panel);border-radius:18px;padding:2px 9px;font-weight:700}
+.team-invitation-alert b{margin-left:auto;text-align:right;text-decoration:underline;text-underline-offset:3px}
+.account-trigger.has-invitations:before{content:"";display:inline-block;width:8px;height:8px;
+  margin-right:6px;border-radius:50%;background:var(--accent);vertical-align:middle}
 .account-trigger:after {content:"⌄";margin-left:7px}
 #account-menu {
   position:fixed;inset:auto;margin:0;width:196px;max-height:calc(100dvh - 16px);padding:6px;
@@ -265,6 +273,7 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
   box-shadow:0 8px 32px #36172724;
 }
 #account-menu a {display:block;padding:8px 12px;color:inherit;text-decoration:none;font-size:.9rem;border-radius:9px}
+#account-menu .invitations-link{color:var(--accent);font-weight:600}
 #account-menu a:is(:hover,:focus-visible) {background:var(--tint);color:var(--accent)}
 @media(min-width:1100px) {
   .account-trigger {margin:8px 0 0;align-self:stretch;text-align:left;max-width:100%;padding:12px 15px}

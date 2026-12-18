@@ -41,6 +41,27 @@
 .hub-panel a:not([class*="button"],.page-link) {color:#b4c0ff;text-decoration:none}
 .hub-panel a:hover {text-decoration:underline}
 .hub-entry {border-top:1px solid var(--line);padding-top:15px;min-width:0;display:grid;gap:10px}
+#team-invitations:empty,.invite-picker :empty:is(.invite-results,p){display:none}
+#team-invitations{scroll-margin-top:90px}
+.hub .invitation-list{border-color:var(--accent);gap:0;padding-block:18px}
+.invitation-list> .hub-row{color:var(--accent)}
+.invitation-card{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding-top:16px;margin-top:16px;border-top:1px solid var(--line)}
+.invitation-details{display:grid;gap:8px;min-width:0;font-size:.9rem}
+.invitation-details h3{font-size:1.1rem}
+.invite-picker,.invite-results{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.invite-picker .hub-field:first-child{font-weight:600}
+.invite-picker input{font-weight:400}
+.invite-picker .muted{font-size:.82rem;line-height:1.6}
+.invite-picker .invite-option,.selected-invitee{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+  color:var(--ink);background:var(--panel);text-align:left;min-width:0}
+.invite-picker .invite-option:is(:hover,:focus-visible),.selected-invitee{border-color:var(--accent);background:var(--tint)}
+.invite-identity{display:grid;gap:3px;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:.9rem}
+.invite-identity span{font-size:.8rem;color:var(--muted)}
+.invite-option>span:last-child,.selected-invitee button{flex:none;color:var(--accent);font-weight:600}
+.invite-picker .selected-invitee button{background:none;border:0;padding:4px 0;font-size:.8rem}
+.invite-picker .selected-invitee button:hover{text-decoration:underline}
 .hub-paper {display:grid;gap:4px}
 .hub-paper>a {font-weight:580;line-height:1.6}
 .hub-paper .venue-label {justify-self:start}
