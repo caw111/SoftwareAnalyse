@@ -90,9 +90,9 @@ async function run() {
         p=>p.includes('/tasks')?{items:[{id:'16',state:'SUCCESS',sourceId:'crossref',mode:'BACKFILL',queryText:'登录',
           fromDate:'2024-01-01',untilDate:'2024-01-30',createdAt:stamp,maxRecords:100}],page:0,total:1,size:20}:[]);
       const empty = {items:[],claims:[],total:0,size:20,page:0};
-      for (const tab of ['overview','works','institutions','matches','authorization','statistics','imports']) {
+      for (const tab of ['overview','users','works','institutions','matches','authorization','statistics','imports']) {
         await render('admin-'+tab,(h,v)=>management.mountAdmin(h,v,()=>{},tab),empty);
-        if (host.querySelectorAll('.admin-switch button').length!==7) throw Error('Admin tabs missing');
+        if (host.querySelectorAll('.admin-switch button').length!==8) throw Error('Admin tabs missing');
       }
       for (const section of ['favorites','reading','search']) {
         await render('library-'+section,(h,v)=>personal.mountLibrary(h,{request:v.api,section}),{

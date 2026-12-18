@@ -168,6 +168,12 @@ export function workspaceTools(user) {
 // Each view owns its request signal. Leaving it or logging out retires late responses.
 export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome, clearSession}) {
   let current, page = 0, stateFilter = 'PENDING_REVIEW', kindFilter = '', closed = false;
+  if (route === 'workspace' && user.role === 'ADMIN' && subview) {
+    const [kind,state] = subview.split(':');
+    if (Object.hasOwn(kinds,kind)) kindFilter = kind;
+    if (state === 'ALL') stateFilter = '';
+    else if (Object.hasOwn(states,state)) stateFilter = state;
+  }
   function begin() {
     current?.abort();
     current = new AbortController();
@@ -199,7 +205,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
   }
   async function openTool(title, mount) {
     const view = begin();
-    heading(view,title,backButton());
+    if (route !== 'admin') heading(view,title,backButton());
     const host = node('div',null,'migration-tools');
     view.body.append(host);
     try {
@@ -544,7 +550,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:onHome});
     } else if (route === 'statistics') personalStatistics();
     else openTool(tools[route],mount[route]);
-  } else if (route === 'workspace' && location.hash === '#workspace') {
+  } else if (route === 'workspace' && (location.hash === '#workspace' || user.role === 'ADMIN')) {
     list();
   } else if (['OUTCOME','CORRECTION','PORTAL'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
     compose(intent.get('kind'),intent.get('work'));

@@ -28,8 +28,51 @@ public class AdminDashboardService {
         result.put("indexAttention",db.count("SELECT COUNT(*)"+INDEX_JOIN+"WHERE "+INDEX_ATTENTION));
         result.put("matchOpen",db.count("SELECT COUNT(*) FROM match_review WHERE state='OPEN'"));result.put("matchKinds",db.rows("SELECT kind,COUNT(*) AS count FROM match_review WHERE state='OPEN' GROUP BY kind ORDER BY kind"));
         result.put("expiredClaimLeases",db.count("SELECT COUNT(*) FROM claim WHERE state='UNDER_REVIEW' AND (lease_until IS NULL OR lease_until<=?)",now));result.put("expiredFeedbackLeases",db.count("SELECT COUNT(*) FROM public_feedback WHERE state='UNDER_REVIEW' AND (lease_until IS NULL OR lease_until<=?)",now));
+        // Use one reporting day across clients. Count registrations even if an account later closed.
+        long day = 86_400_000L;
+        long start = now - Math.floorMod(now + 8 * 3_600_000L, day) - 6 * day;
+        long[] registrations = new long[7];
+        for (var bucket : db.rows("""
+                SELECT FLOOR((created_at + 28800000) / 86400000) AS day_key, COUNT(*) AS entries
+                FROM app_user WHERE created_at BETWEEN ? AND ? GROUP BY FLOOR((created_at + 28800000) / 86400000)
+                """,start,now)) {
+            int i = (int) (((Number) bucket.get("dayKey")).longValue() - (start + 28_800_000L) / day);
+            registrations[i] = ((Number) bucket.get("entries")).longValue();
+        }
+        result.put("registrations", registrations);
         result.put("generatedAt",now);result.put("notes","待审与处理中按申请类型分别计数，待补充仍由申请人完善；过期占用不自动裁决，可在原审核入口重新领取。补采提醒按当前任务的失败、停止、重试、预算限制和来源质量问题统计，具体收录进度以申请详情为准。");return result;
     }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Object users(String q, String role, int page, int size, AuthService.Actor actor) {
+        actor.admin();
+        paging(page,size);
+        String term = q.strip().toLowerCase(Locale.ROOT);
+        if (term.length() > 100 || !Set.of("", "ADMIN", "USER", "RESEARCHER").contains(role))
+            throw ApiException.bad("账号筛选条件无效");
+        String where = " WHERE u.closed_at IS NULL";
+        var args = new ArrayList<Object>();
+        if (!role.isEmpty()) {
+            where += " AND u.role=?";
+            args.add(role);
+        }
+        if (!term.isEmpty()) {
+            where += " AND (LOWER(u.username) LIKE ? ESCAPE '!' OR LOWER(u.display_name) LIKE ? ESCAPE '!')";
+            String pattern = "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+            args.add(pattern);
+            args.add(pattern);
+        }
+        long total = db.count("SELECT COUNT(*) FROM app_user u" + where, args.toArray());
+        args.add(size);
+        args.add((long)page * size);
+        var items = db.rows("""
+                SELECT u.username, u.display_name, u.role, u.created_at,
+                       EXISTS (SELECT 1 FROM desk_identity i WHERE i.user_id=u.id) AS orcid_verified,
+                       EXISTS (SELECT 1 FROM portal_binding p WHERE p.user_id=u.id) AS linked
+                FROM app_user u
+                """ + where + " ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?",args.toArray());
+        return Map.of("items",items,"total",total,"page",page,"size",size);
+    }
+
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object claims(String kind,String state,int page,int size,AuthService.Actor actor) {
         actor.admin();paging(page,size);

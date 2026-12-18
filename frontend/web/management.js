@@ -1,49 +1,131 @@
-import {node, button, field, form, facts, disclosure, controls, link, params, identifier as id} from './ui.js';
+import {node, literal, paging, button, field, form, facts, disclosure, controls, link, params, identifier as id} from './ui.js';
 import {listView, open, post, json, reasonField} from './admin-list.js';
 import {mountGovernance, mountAuthorization} from './admin-governance.js';
 import {mountInstitutions, mountMatches} from './admin-directory.js';
 
-export function mountAdmin(host, view, navigateClaim, subview) {
-  host.classList.add('migration-tools', 'admin-tools');
-  const area = node('div');
-  const tabs = [
-    ['overview','总览与待办', panel => overview(panel,view,navigateClaim)],
-    ['works','成果治理', panel => mountGovernance(panel,view,location.hash === '#admin/conflicts')],
-    ['institutions','机构与学科', panel => mountInstitutions(panel,view)],
-    ['matches','人物与机构消歧', panel => mountMatches(panel,view)],
-    ['authorization','授权治理', panel => mountAuthorization(panel,view)],
-    ['statistics','统计任务与版本', panel => statistics(panel,view)],
-    ['imports','导入与审计', panel => history(panel,view)]
-  ];
-  function select(index) {
-    const panel = node('section',null,'migration-stack');
-    area.replaceChildren(panel);
-    for (const [position,button] of buttons.entries()) button.setAttribute('aria-pressed',String(index === position));
-    open(view,() => tabs[index][2](panel))();
-  }
-  const buttons = tabs.map(([key,title],index) => button(title,() => {
-    window.history.replaceState(null,'',index ? '#admin/' + key : '#admin');
-    select(index);
-  }));
-  const tabsBar = controls(...buttons);
-  tabsBar.classList.add('admin-switch');
-  tabsBar.setAttribute('role','group');
-  tabsBar.setAttribute('aria-label','治理功能');
-  host.append(tabsBar,area);
-  const initial = subview === 'conflicts' ? 'works' : subview;
-  select(Math.max(0,tabs.findIndex(([key]) => key === initial)));
+import {deskIcon} from './personal.js';
+
+function shortcut(title,href,icon) {
+  const a=node('a',null,'console-link');
+  a.href=href;
+  a.append(deskIcon(icon),node('span',title));
+  return a;
 }
 
-async function overview(host, view, navigateClaim) {
-  const [dashboard,stats] = await Promise.all([view.api('/api/admin/dashboard'),view.api('/api/admin/statistics')]);
+export function mountAdmin(host,view,navigateClaim,subview) {
+  host.classList.add('migration-tools','admin-tools');
+  const tabs=[
+    ['overview','总览与待办','workspace',panel=>overview(panel,view,navigateClaim)],
+    ['users','用户目录','profile',panel=>accounts(panel,view)],
+    ['works','成果治理','reading',panel=>mountGovernance(panel,view,subview==='conflicts')],
+    ['institutions','机构与学科','library',panel=>mountInstitutions(panel,view)],
+    ['matches','人物与机构消歧','nodes',panel=>mountMatches(panel,view)],
+    ['authorization','授权治理','admin',panel=>mountAuthorization(panel,view)],
+    ['statistics','统计任务与版本','statistics',panel=>statistics(panel,view)],
+    ['imports','导入与审计','searches',panel=>history(panel,view)]
+  ];
+  const active=tabs.find(([key])=>key===(subview==='conflicts'?'works':subview)) || tabs[0];
+  const nav=node('nav',null,'admin-switch');
+  nav.setAttribute('aria-label','治理功能');
+  nav.append(node('p','平台管理'));
+  for (const tab of tabs) {
+    const [key,label,icon]=tab;
+    const item=button(label,()=>{ location.hash=key==='overview'?'admin':'admin/'+key; });
+    item.prepend(deskIcon(icon));
+    if (tab===active) item.setAttribute('aria-current','page');
+    nav.append(item);
+  }
+  nav.append(node('p','日常处理'),shortcut('申请审核','#workspace','outcomes'),
+    shortcut('公众反馈审核','#feedback','feedback'),shortcut('来源采集','#crawl','crawl'),
+    shortcut('运行监控','relations.html?view=monitor','quota'));
+  const main=node('div',null,'console-content');
+  const header=node('div',null,'console-heading');
+  const title=node('h2',active[1]);
+  const back=shortcut('返回工作台','#workspace','back');
+  header.append(title,back);
+  main.append(header);
+  host.append(nav,main);
+  window.setPageTitle?.(active[1]);
+  const panel=node('section',null,'migration-stack');
+  main.append(panel);
+  const reload=button('刷新数据',load);
+  async function load(){
+    reload.disabled=true;
+    panel.replaceChildren(node('p','正在读取数据…','admin-note'));
+    try {
+      view.status.textContent='';
+      const body=node('div',null,'migration-stack');
+      await active[3](body);
+      if (!view.signal.aborted) panel.replaceChildren(body);
+    } catch (error) {
+      if (!view.signal.aborted) {panel.replaceChildren();view.status.textContent=error.message;}
+    } finally { reload.disabled=false; }
+  }
+  reload.prepend(deskIcon('refresh'));
+  if (active[0]==='overview') header.insertBefore(reload,back);
+  return load();
+}
+
+const formatCount=n=>Number.isFinite(n) ? n.toLocaleString('en-US') : '—';
+function metric(label,value,caption,extra,href,icon) {
+  const item=shortcut(label,href,icon);
+  item.classList.add('console-metric');
+  const note=node('small');
+  note.append(node('span',caption),literal(formatCount(extra)));
+  item.append(node('strong',formatCount(value)),note);
+  return item;
+}
+
+function registrations(dashboard) {
+  const section=node('section',null,'console-box');
+  const head=node('div',null,'console-subhead');
+  head.append(node('h3','近七日注册'),node('small','北京时间'));
+  const bars=node('ol',null,'registration-chart');
+  const counts=dashboard.registrations || [];
+  const max=Math.max(1,...counts);
+  const date=new Intl.DateTimeFormat('en-US',{month:'numeric',day:'numeric',timeZone:'Asia/Shanghai'});
+  counts.forEach((count,i)=>{
+    const item=node('li');
+    const bar=node('span');
+    bar.style.height=(count/max*100)+'%';
+    const track=node('div');
+    track.append(bar);
+    item.append(node('strong',formatCount(count)),track,node('small',date.format(dashboard.generatedAt-(6-i)*86400000)));
+    bars.append(item);
+  });
+  section.append(head,bars);
+  return section;
+}
+
+async function overview(host,view,navigateClaim) {
+  const [dashboard,stats]=await Promise.all([view.api('/api/admin/dashboard'),view.api('/api/admin/statistics')]);
   if (view.signal.aborted) return;
-  const metrics = facts([
-    ['目录版本',stats.catalogRevision],['真实成果',stats.realCatalogTotal],['演示成果',stats.demoCatalogTotal],
-    ['用户',stats.users],['科研人员',stats.researchers],['反馈待处理',dashboard.feedbackPending],
-    ['题录冲突',dashboard.openConflicts],['消歧待复核',dashboard.matchOpen],['补采提醒',dashboard.indexAttention]
-  ]);
-  metrics.classList.add('admin-metrics');
-  host.append(metrics);
+  const metrics=node('div',null,'console-metrics');
+  const sum=key=>dashboard.claims.reduce((total,row)=>total+row[key],0);
+  metrics.append(
+    metric('累计注册',stats.users,'科研人员',stats.researchers,'#admin/users','profile'),
+    metric('真实成果',stats.realCatalogTotal,'演示成果',stats.demoCatalogTotal,'#admin/works','reading'),
+    metric('待审核申请',sum('pending'),'处理中',sum('reviewing'),'#workspace','outcomes'),
+    metric('反馈待处理',dashboard.feedbackPending,'领取已过期',dashboard.expiredFeedbackLeases,'#feedback','feedback')
+  );
+  const info=node('div',null,'console-insights');
+  const queue=node('section',null,'console-box');
+  queue.append(node('h3','需要关注'));
+  for(const [label,value,href,icon] of [
+    ['题录冲突',dashboard.openConflicts,'#admin/conflicts','reading'],
+    ['消歧待复核',dashboard.matchOpen,'#admin/matches','nodes'],
+    ['审核领取已过期',dashboard.expiredClaimLeases,'#workspace/:UNDER_REVIEW','outcomes'],
+    ['补采提醒',dashboard.indexAttention,'#crawl','crawl']
+  ]) {
+    const item=shortcut(label,href,icon);
+    item.append(node('strong',formatCount(value)),deskIcon('next'));
+    queue.append(item);
+  }
+  info.append(registrations(dashboard),queue);
+  const stamp=node('div',null,'console-stamp');
+  stamp.append(node('span','目录版本'),literal('R'+(stats.catalogRevision??'—')),node('span','更新时间'),
+    literal(dashboard.generatedAt ? new Date(dashboard.generatedAt).toLocaleString('sv-SE',{hour12:false}):'—'));
+  host.append(stamp,metrics,info);
   const rows = node('table',null,'review-table');
   const heading = rows.createTHead().insertRow();
   for (const name of ['申请类型','待审核','处理中','待补充']) {
@@ -58,18 +140,70 @@ async function overview(host, view, navigateClaim) {
     const label = node('th',labels[row.kind] || row.kind);
     label.scope = 'row';
     line.append(label);
-    for (const count of [row.pending,row.reviewing,row.needsInfo]) line.append(node('td',count,count ? 'queue-active' : ''));
+    for (const [count,state] of [[row.pending,'PENDING_REVIEW'],[row.reviewing,'UNDER_REVIEW'],[row.needsInfo,'NEED_MORE_INFO']]) {
+      const cell=node('td');
+      if (count) {
+        const action=node('a',formatCount(count));
+        action.href='#workspace/'+row.kind+':'+state;
+        cell.append(action);
+      } else cell.textContent='0';
+      line.append(cell);
+    }
   }
   const attention = node('section');
   const title = node('h3','各类申请待办');
   title.id = 'queue-heading';
   rows.setAttribute('aria-labelledby',title.id);
-  host.append(title,rows,node('p',dashboard.notes,'admin-note'),node('h3','补采异常任务'),attention);
+  const work=node('section',null,'console-box');
+  const top=node('div',null,'console-subhead');
+  top.append(title,shortcut('全部申请','#workspace/:ALL','next'));
+  work.append(top,rows,node('p',dashboard.notes,'admin-note'));
+  attention.className='console-box';
+  attention.append(node('h3','补采异常任务'));
+  host.append(work,attention);
   const load = listView(attention,view,'/api/admin/dashboard/index-attention',{
     rowLabel:row => row.targetLabel || row.id,
     show(out,row) { out.append(node('p',row.attention + (row.errorCode ? ' · ' + row.errorCode : '')),button('打开申请详情',() => navigateClaim(row.id))); }
   });
   await load();
+}
+
+async function accounts(host,view) {
+  const roles={USER:'普通用户',RESEARCHER:'科研人员',ADMIN:'管理员'};
+  const term=field('用户名或显示名称','q',{type:'search',maxLength:100});
+  const role=field('账号角色','role',{options:{'':'全部角色',...roles}});
+  const result=node('section',null,'account-results');
+  let filters={},generation=0;
+  const search=form([term,role],'查询用户',async values=>{
+    filters=Object.fromEntries(values);
+    await load(0);
+  },view.status);
+  search.classList.add('account-filters');
+  search.append(button('重置',()=>{search.reset();filters={};open(view,()=>load(0))();}));
+  host.append(search,node('p','仅显示未注销账号。身份认证申请请前往申请审核。','admin-note'),result);
+  async function load(page) {
+    const ticket=++generation;
+    const data=await view.api('/api/admin/dashboard/users?'+params({...filters,page,size:20}));
+    if (view.signal.aborted || ticket!==generation) return;
+    const list=node('ul',null,'console-users');
+    for (const row of data.items) {
+      const item=node('li');
+      const name=node('div');
+      name.append(literal(row.displayName),literal('@'+row.username));
+      const identity=node('div');
+      identity.append(node('span',roles[row.role] || '—'),node('small',row.orcidVerified?'ORCID 已验证':'ORCID 未验证'));
+      const detail=node('div');
+      const joined=node('small');
+      joined.append(node('span','注册日期'),' ',literal(new Date(row.createdAt).toLocaleDateString('sv-SE')));
+      detail.append(node('span',row.linked?'已关联学者门户':'未关联学者门户'),joined);
+      item.append(name,identity,detail);
+      list.append(item);
+    }
+    result.replaceChildren(list);
+    if (!data.items.length) result.append(node('p','没有符合条件的用户。'));
+    if (data.total || page) result.append(paging(data,next=>open(view,()=>load(next))()));
+  }
+  await load(0);
 }
 
 function history(host,view) {
