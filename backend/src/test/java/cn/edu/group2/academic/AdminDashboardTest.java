@@ -31,6 +31,14 @@ class AdminDashboardTest {
         var row=json.valueToTree(feedback.create(new FeedbackService.Create("PORTAL","S1","OTHER","私有反馈哨兵","https://example.org/dashboard-feedback",null,null),owner,FeedbackService.clientKey(Db.id())));long waiting=before.get("feedbackPending").asLong();assertEquals(waiting+1,summary().get("feedbackPending").asLong());
         db.update("UPDATE public_feedback SET state='UNDER_REVIEW',lease_until=0 WHERE id=?",row.get("id").asText());assertTrue(summary().get("expiredFeedbackLeases").asLong()>0);assertFalse(summary().toString().contains("私有反馈哨兵"));
         assertEquals(db.count("SELECT COUNT(*) FROM match_review WHERE state='OPEN'"),summary().get("matchOpen").asLong());
+        var expired=json.valueToTree(dashboard.claims("","EXPIRED",0,100,admin));
+        assertEquals(summary().get("expiredClaimLeases").asLong(),expired.get("total").asLong());
+        assertTrue(containsId(expired.get("items"),reviewing.get("id").toString()));
+        var stale=json.valueToTree(feedback.queue(admin,0,100,"EXPIRED"));
+        assertEquals(summary().get("expiredFeedbackLeases").asLong(),stale.get("total").asLong());
+        assertTrue(containsId(stale.get("items"),row.get("id").asText()));
+        assertEquals(summary().get("feedbackPending").asLong(),json.valueToTree(feedback.queue(admin,0,100,"ACTIVE")).get("total").asLong());
+        assertFalse(containsId(json.valueToTree(feedback.queue(admin,0,100,"PENDING")).get("items"),row.get("id").asText()));
     }
     @Test void adminClaimQueueFiltersKindsAndStatesWithoutChangingWorkflowData() {
         var a=user("USER");var b=user("USER");var pending=action(claims.create(new ClaimService.Create("IDENTITY",a.id(),"真实姓名：测试研究者\n所在单位：测试研究所\n工作与研究经历：Pending identity",""),a),"SUBMIT",a);var draft=claims.create(new ClaimService.Create("IDENTITY",b.id(),"Draft identity",""),b);
@@ -78,10 +86,40 @@ class AdminDashboardTest {
         assertEquals(7,days.size());
         assertTrue(days.get(6).asLong()>0);
     }
+    @Test @org.springframework.transaction.annotation.Transactional
+    void catalogBreakdownExcludesMergedAndDeletedWorksAndKeepsRetractedWorks() {
+        var rows=db.rows("""
+            SELECT id FROM work w WHERE simulated=TRUE AND lifecycle_state='ACTIVE'
+              AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id) ORDER BY id LIMIT 4
+            """);
+        var before=json.valueToTree(dashboard.statistics(admin));
+        db.update("INSERT INTO work_redirect_current(source_id,target_id) VALUES(?,?)",rows.get(0).get("id"),rows.get(1).get("id"));
+        db.update("UPDATE work SET lifecycle_state='DELETED' WHERE id=?",rows.get(2).get("id"));
+        db.update("UPDATE work SET lifecycle_state='RETRACTED' WHERE id=?",rows.get(3).get("id"));
+        var after=json.valueToTree(dashboard.statistics(admin));
+        assertEquals(before.get("demoCatalogTotal").asLong()-2,after.get("demoCatalogTotal").asLong());
+        assertEquals(before.get("realCatalogTotal"),after.get("realCatalogTotal"));
+        assertEquals(before.get("deletedCatalogTotal").asLong()+1,after.get("deletedCatalogTotal").asLong());
+        long total=0;
+        for(var type:after.get("byType")) {
+            var count=db.count("""
+                SELECT COUNT(*) FROM work w WHERE type=? AND lifecycle_state<>'DELETED'
+                AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id)
+                """,type.get("type").asText());
+            assertEquals(count,type.get("count").asLong());
+            total+=count;
+        }
+        assertEquals(total,after.get("catalogTotal").asLong());
+    }
+
     @Test void publicHttpRejectsNonAdminAndMalformedPaginationAndPreservesLegacyArrays() throws Exception {
         String token=auth.login("admin","DemoPass2026!").get("token").toString();var ordinary=user("USER");String other=auth.login(ordinary.username(),"DashboardTest2026!").get("token").toString();
-        for(String path:List.of("/api/admin/dashboard","/api/admin/dashboard/users","/api/admin/dashboard/claims","/api/admin/dashboard/index-attention","/api/admin/imports?page=0","/api/admin/audit?page=0")) {assertEquals(401,get(path,null).statusCode());assertEquals(403,get(path,other).statusCode());}
-        for(String path:List.of("/api/admin/dashboard/users?role=INVALID","/api/admin/dashboard/users?size=101","/api/admin/dashboard/claims?kind=INVALID","/api/admin/dashboard/claims?state=INVALID","/api/admin/dashboard/index-attention?page=-1","/api/admin/imports?page=0&size=101","/api/admin/audit?page=-1","/api/admin/audit?page=0&snapshot=-1")) assertEquals(400,get(path,token).statusCode());
+        for(String path:List.of("/api/admin/quality/conflicts","/api/admin/dashboard","/api/admin/dashboard/users","/api/admin/dashboard/claims","/api/admin/dashboard/index-attention","/api/admin/imports?page=0","/api/admin/audit?page=0")) {assertEquals(401,get(path,null).statusCode());assertEquals(403,get(path,other).statusCode());}
+        for(String path:List.of("/api/admin/feedback?state=INVALID","/api/admin/dashboard/users?role=INVALID","/api/admin/dashboard/users?size=101","/api/admin/dashboard/claims?kind=INVALID","/api/admin/dashboard/claims?state=INVALID","/api/admin/dashboard/index-attention?page=-1","/api/admin/imports?page=0&size=101","/api/admin/audit?page=-1","/api/admin/audit?page=0&snapshot=-1")) assertEquals(400,get(path,token).statusCode());
+        var queue=json.readTree(get("/api/admin/quality/conflicts",token).body());
+        assertEquals(queue.get("openConflicts"),queue.get("total"));
+        assertTrue(queue.get("conflicts").isArray());
+        assertFalse(queue.has("unclassified"));
         assertTrue(json.readTree(get("/api/admin/imports",token).body()).isArray());assertTrue(json.readTree(get("/api/admin/audit",token).body()).isArray());
         assertTrue(json.readTree(get("/api/admin/imports?page=0",token).body()).get("items").isArray());assertTrue(json.readTree(get("/api/admin/audit?page=0",token).body()).get("items").isArray());
     }

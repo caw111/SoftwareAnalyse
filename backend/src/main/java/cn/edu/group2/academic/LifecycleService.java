@@ -39,9 +39,16 @@ public class LifecycleService {
         releases.publish(revision);
         return db.one("SELECT * FROM lifecycle_change WHERE id=?",change);
     }
+    @Transactional(readOnly=true,timeout=20)
     public Object list(String q,String state,int page,int size,AuthService.Actor actor) {
         actor.admin();if(q.length()>500||!Set.of("","ACTIVE","RETRACTED","DELETED").contains(state)||page<0||size<1||size>100||(long)page*size>10000) throw ApiException.bad("生命周期查询参数不合法");
-        String condition="(LOWER(title) LIKE ? OR id=?) AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)";var args=new ArrayList<Object>(List.of("%"+q.toLowerCase(Locale.ROOT).replace("%","").replace("_","")+"%",q));
+        String condition="NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)";
+        var args=new ArrayList<Object>();
+        if(!q.isEmpty()) {
+            condition+=" AND (LOWER(title) LIKE ? OR id=?)";
+            args.add("%"+q.toLowerCase(Locale.ROOT).replace("%","").replace("_","")+"%");
+            args.add(q);
+        }
         if(!state.isBlank()) {condition+=" AND lifecycle_state=?";args.add(state);}
         long total=db.count("SELECT COUNT(*) FROM work WHERE "+condition,args.toArray());args.add(size);args.add((long)page*size);
         return Map.of("items",db.rows("SELECT id,title,type,year,simulated,revision,lifecycle_state FROM work WHERE "+condition+" ORDER BY revision DESC,id LIMIT ? OFFSET ?",args.toArray()),"total",total,"page",page,"size",size);

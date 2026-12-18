@@ -2,10 +2,18 @@ import {original,node, field, button, form, controls, facts, disclosure, link, p
 import {listView, open, post, json, uniqueRequest, reasonField, evidenceField} from './admin-list.js';
 import {mountMerge} from './admin-governance.js';
 
-export function mountInstitutions(host,view) {
+export function mountInstitutions(host,view,page) {
   const catalog = node('section'), edit = node('section'), merge = node('section'), fields = node('section'), tree = node('section');
-  host.append(disclosure('机构目录、启停与版本历史',catalog),disclosure('登记机构',edit),
-    disclosure('机构归并',merge),disclosure('学者研究领域登记',fields),disclosure('发布领域分类树',tree));
+  if(page==='institution-new') {
+    host.append(edit);
+    return institutionForm(edit,view,null,async updated=>{
+      edit.append(node('p','机构已登记。'),json(updated));
+    });
+  }
+  if(page==='institution-merge') { host.append(merge);return mountMerge(merge,view,'institution'); }
+  if(page==='fields') { host.append(fields);return mountScholarFields(fields,view); }
+  if(page==='taxonomy') { host.append(tree);return mountTaxonomy(tree,view); }
+  host.append(catalog);
   const load = listView(catalog,view,'/api/institutions',{
     filters:[field('机构名称、别名或编号','q'),field('状态','state',{options:{'':'全部',ACTIVE:'使用中',DISABLED:'已停用'}})],
     async show(out,row,reload) {
@@ -30,15 +38,7 @@ export function mountInstitutions(host,view) {
       },view.status));
     }
   });
-  institutionForm(edit,view,null,async updated => {
-    edit.append(node('p','机构已登记。'),json(updated));
-  });
-  mountMerge(merge,view,'institution');
-  mountScholarFields(fields,view);
-  mountTaxonomy(tree,view);
-  catalog.parentElement.addEventListener('toggle',() => {
-    if (catalog.parentElement.open && !catalog.dataset.loaded) { catalog.dataset.loaded = 'true'; open(view,load)(); }
-  });
+  return load();
 }
 
 function institutionForm(host,view,institution,done) {
@@ -117,11 +117,11 @@ function mountTaxonomy(host,view) {
   },view.status),result);
 }
 
-export function mountMatches(host,view) {
+export function mountMatches(host,view,page) {
   const sources = node('section'), reviews = node('section');
   const endpoint = '/api/admin/matches';
   const kind = {PERSON:'人物署名',INSTITUTION:'署名机构'};
-  host.append(node('h3','复核队列'),reviews,node('h3','来源署名与复核候选'),sources);
+  host.append(page==='sources'?sources:reviews);
   const loadSources = listView(sources,view,endpoint + '/sources',{
     filters:[field('复核类型','kind',{options:kind}),field('限定成果编号','workId')],
     rowLabel:row => (row.name || row.rawName || '源署名') + ' · ' + row.title,
@@ -142,7 +142,7 @@ export function mountMatches(host,view) {
               await post(view,endpoint,{kind:search.kind,workId:row.workId,position:row.position,targetId:target.id,
                 baseRevision:row.baseRevision,aliasText:search.alias,...Object.fromEntries(decision)});
               candidate.replaceChildren(node('p','复核提案已创建。'));
-              await loadReviews();
+              candidate.append(link('查看复核队列','#admin/matches'));
             },view.status));
           }
         });
@@ -171,5 +171,5 @@ export function mountMatches(host,view) {
       },view.status));
     }
   });
-  return Promise.all([loadSources(),loadReviews()]);
+  return page==='sources'?loadSources():loadReviews();
 }

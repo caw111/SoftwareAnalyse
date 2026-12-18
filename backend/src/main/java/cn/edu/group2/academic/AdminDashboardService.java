@@ -15,6 +15,46 @@ public class AdminDashboardService {
           OR (t.state='SUCCESS' AND (t.completion_reason='LIMIT_REACHED' OR t.conflicts>0 OR t.invalid_excluded>0)))
         """;
     private static final String INDEX_JOIN=" FROM claim c JOIN index_application a ON a.claim_id=c.id LEFT JOIN crawl_task t ON t.id=a.current_task_id ";
+    // Count all catalog breakdowns in one pass, in the same snapshot as the revision.
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,timeout=20)
+    public Object statistics(AuthService.Actor actor) {
+        actor.admin();
+        var summary=db.one("""
+            SELECT (SELECT COUNT(*) FROM app_user) AS users,
+                   (SELECT COUNT(*) FROM app_user WHERE role='RESEARCHER') AS researchers,
+                   (SELECT COUNT(*) FROM claim WHERE state='PENDING_REVIEW') AS pending_applications,
+                   (SELECT COUNT(*) FROM claim WHERE state='UNDER_REVIEW') AS reviewing_applications,
+                   (SELECT COUNT(*) FROM claim WHERE state='APPROVED') AS approved_applications,
+                   (SELECT COUNT(*) FROM import_task) AS imports,
+                   (SELECT revision FROM catalog_release WHERE id=1) AS catalog_revision
+            """);
+        var byType=new ArrayList<Map<String,Object>>();
+        long real=0,demo=0,deleted=0;
+        for(var row:db.rows("""
+            SELECT w.type,
+                COUNT(CASE WHEN w.lifecycle_state='DELETED' THEN 1 END) AS removed,
+                COUNT(CASE WHEN w.lifecycle_state<>'DELETED' AND w.simulated THEN 1 END) AS simulated,
+                COUNT(CASE WHEN w.lifecycle_state<>'DELETED' AND NOT w.simulated THEN 1 END) AS actual
+            FROM work w LEFT JOIN work_redirect_current r ON r.source_id=w.id
+            WHERE r.source_id IS NULL OR w.lifecycle_state='DELETED'
+            GROUP BY w.type ORDER BY w.type
+            """)) {
+            long actual=((Number)row.get("actual")).longValue();
+            long simulated=((Number)row.get("simulated")).longValue();
+            if(actual+simulated>0) byType.add(Map.of("type",row.get("type"),"count",actual+simulated));
+            real+=actual;
+            demo+=simulated;
+            deleted+=((Number)row.get("removed")).longValue();
+        }
+        summary.put("byType",byType);
+        summary.put("byState",db.rows("SELECT state,COUNT(*) AS count FROM claim GROUP BY state ORDER BY state"));
+        summary.put("realCatalogTotal",real);
+        summary.put("demoCatalogTotal",demo);
+        summary.put("deletedCatalogTotal",deleted);
+        summary.put("catalogTotal",real+demo);
+        return summary;
+    }
+
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object summary(AuthService.Actor actor) {
         actor.admin();long now=Db.now();var grouped=db.rows("SELECT kind,state,COUNT(*) AS count FROM claim GROUP BY kind,state");var kinds=new ArrayList<Map<String,Object>>();
@@ -76,8 +116,12 @@ public class AdminDashboardService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object claims(String kind,String state,int page,int size,AuthService.Actor actor) {
         actor.admin();paging(page,size);
-        if((!kind.isBlank()&&!CLAIM_KINDS.contains(kind))||!Set.of("","DRAFT","PENDING_REVIEW","UNDER_REVIEW","NEED_MORE_INFO","APPROVED","REJECTED","WITHDRAWN","NO_DATA").contains(state)) throw ApiException.bad("申请类型或状态筛选无效");
-        String where="1=1";var args=new ArrayList<Object>();if(!kind.isBlank()) {where+=" AND c.kind=?";args.add(kind);}if(!state.isBlank()) {where+=" AND c.state=?";args.add(state);}
+        if((!kind.isBlank()&&!CLAIM_KINDS.contains(kind))||!Set.of("","DRAFT","PENDING_REVIEW","UNDER_REVIEW","EXPIRED","NEED_MORE_INFO","APPROVED","REJECTED","WITHDRAWN","NO_DATA").contains(state)) throw ApiException.bad("申请类型或状态筛选无效");
+        String where="1=1";var args=new ArrayList<Object>();if(!kind.isBlank()) {where+=" AND c.kind=?";args.add(kind);}
+        if("EXPIRED".equals(state)) {
+            where+=" AND c.state='UNDER_REVIEW' AND (c.lease_until IS NULL OR c.lease_until<=?)";
+            args.add(Db.now());
+        } else if(!state.isBlank()) {where+=" AND c.state=?";args.add(state);}
         long total=db.count("SELECT COUNT(*) FROM claim c WHERE "+where,args.toArray());args.add(size);args.add((long)page*size);
         var items=db.rows("SELECT c.*,u.display_name AS applicant_name FROM claim c JOIN app_user u ON u.id=c.user_id WHERE "+where+" ORDER BY c.updated_at DESC,c.id LIMIT ? OFFSET ?",args.toArray());indexes.decorate(items);
         return Map.of("items",items,"total",total,"page",page,"size",size,"kind",kind,"state",state);

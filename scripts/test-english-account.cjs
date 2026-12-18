@@ -90,9 +90,9 @@ async function run() {
         p=>p.includes('/tasks')?{items:[{id:'16',state:'SUCCESS',sourceId:'crossref',mode:'BACKFILL',queryText:'登录',
           fromDate:'2024-01-01',untilDate:'2024-01-30',createdAt:stamp,maxRecords:100}],page:0,total:1,size:20}:[]);
       const empty = {items:[],claims:[],total:0,size:20,page:0};
-      for (const tab of ['overview','users','works','institutions','matches','authorization','statistics','imports']) {
-        await render('admin-'+tab,(h,v)=>management.mountAdmin(h,v,()=>{},tab),empty);
-        if (host.querySelectorAll('.admin-switch button').length!==8) throw Error('Admin tabs missing');
+      for (const tab of ['overview','users','works','conflicts','merge','changes','quality','institutions','institution-new','institution-merge','fields','taxonomy','matches','sources','authorization','statistics','retention','imports','audit','rankings','alerts']) {
+        await render('admin-'+tab,(h,v)=>management.mountAdmin(h,v,tab),empty);
+        if (host.querySelectorAll('.admin-switch a').length!==13||host.querySelectorAll('.admin-switch [aria-current]').length!==1) throw Error('Admin tabs missing');
       }
       for (const section of ['favorites','reading','search']) {
         await render('library-'+section,(h,v)=>personal.mountLibrary(h,{request:v.api,section}),{

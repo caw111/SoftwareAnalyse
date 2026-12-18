@@ -1,11 +1,11 @@
-import {uiText,node, button, field, form, controls, facts, paging, params, identifier as id} from './ui.js';
+import {uiText,literal,node, button, field, form, controls, facts, paging, params, identifier as id} from './ui.js';
 
 const stateLabels = {PENDING:'待受理',UNDER_REVIEW:'审核中',NEED_MORE_INFO:'待补充',RESOLVED:'已处理',REJECTED:'已驳回'};
 const issues = {METADATA:'资料错误',IDENTITY:'人物或身份关联问题',DUPLICATE:'疑似重复',BROKEN_LINK:'链接失效',OTHER:'其他'};
 const text = (title,name,value) => field(title,name,{value,type:'textarea',required:true,maxLength:4000});
 const url = value => field('核验证据网址','evidenceUrl',{value,type:'url',required:true,maxLength:2048});
 
-export async function mountFeedback(host, {api,status,signal,user,state = {},account,icon}) {
+export async function mountFeedback(host, {api,status,signal,user,state = {},account,icon,adminQueue}) {
   const composer = node('section',null,'directory-surface feedback-composer');
   const queue = node('div');
   const detail = node('section',null,'directory-surface feedback-record');
@@ -103,7 +103,7 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
         const input = Object.fromEntries(data);
         if (['RESOLVE','NEED_MORE_INFO','REJECT'].includes(input.action) && !input.reason.trim()) throw new Error('请填写处理依据。');
         const updated = await api('/api/admin/feedback/' + id(item.id),{method:'POST',body:{...input,version:item.version}});
-        if (!signal.aborted) { show(updated); await list(page); }
+        if (!signal.aborted) { show(updated); if (!adminQueue) await list(page); }
       },recordStatus));
     }
     if (!admin && item.state === 'NEED_MORE_INFO') {
@@ -116,7 +116,47 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
     }
     recordStatus.textContent = '';
     detail.append(recordStatus);
+    if (admin && adminQueue) detail.prepend(button('返回结果列表',()=>{ location.hash=queueRoute(page); }));
     if (!user) detail.scrollIntoView({block:'nearest'});
+  }
+  const filters={ACTIVE:'待受理或审核中', EXPIRED:'领取已过期', ...stateLabels, ALL:'全部状态'};
+  const filter=Object.hasOwn(filters,adminQueue?.filter)?adminQueue.filter:'ACTIVE';
+  const queueRoute=n=>'admin/feedback/'+filter+'/'+n;
+  if (admin && adminQueue) {
+    page=/^\d{1,5}$/.test(adminQueue.offset)?Number(adminQueue.offset):0;
+    if (adminQueue.id) {
+      host.append(detail);
+      const item=await api(target+id(adminQueue.id));
+      if (!signal.aborted) show(item);
+      return;
+    }
+    const state=field('反馈状态','state',{options:filters,value:filter});
+    state.onchange=e=>{location.hash='admin/feedback/'+e.target.value+'/0';};
+    const rows=node('div',null,'queue-rows');
+    const controlsBar=controls(state,button('刷新列表',()=>loadQueue().catch(error=>{
+      if(!signal.aborted) status.textContent=error.message;
+    })));
+    controlsBar.classList.add('feedback-filters');
+    host.append(controlsBar,queue);
+    async function loadQueue() {
+      status.textContent='';
+      const data=await api('/api/admin/feedback?'+params({page,size:20,state:filter==='ALL'?'':filter}));
+      if(signal.aborted) return;
+      if(!data.items.length && page>0) { location.replace('#'+queueRoute(0));return; }
+      rows.replaceChildren();
+      for (const item of data.items) {
+        const line=node('article');
+        const choice=button('',()=>{ location.hash=queueRoute(page)+'/'+id(item.id); });
+        choice.append(node('strong',issues[item.issueType]||item.issueType),literal(item.description));
+        line.append(choice,node('p',stateLabels[item.state]||item.state));
+        rows.append(line);
+      }
+      queue.replaceChildren(rows);
+      if (data.total>data.size) queue.append(paging(data,n=>{location.hash=queueRoute(n);}));
+      if (!data.items.length) queue.append(node('p','暂无待查看的反馈。','queue-empty'));
+    }
+    await loadQueue();
+    return;
   }
   async function list(next) {
     page = next;

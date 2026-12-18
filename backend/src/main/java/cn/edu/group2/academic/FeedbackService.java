@@ -50,7 +50,32 @@ public class FeedbackService {
         return Map.of("id",id,"receipt",receipt,"state","PENDING","message","已受理。受理不代表公共资料已修改；匿名用户请保存编号和查询凭据。");
     }
     Object mine(AuthService.Actor actor,int page,int size) {paging(page,size);return Map.of("items",db.rows("SELECT id,target_kind,target_id,issue_type,state,version,reason,created_at,updated_at FROM public_feedback WHERE user_id=? ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",actor.id(),size,(long)page*size),"total",db.count("SELECT COUNT(*) FROM public_feedback WHERE user_id=?",actor.id()),"page",page,"size",size);}
-    Object queue(AuthService.Actor actor,int page,int size) {actor.admin();paging(page,size);return Map.of("items",db.rows("SELECT id,user_id,target_kind,target_id,issue_type,description,evidence_url,state,version,reviewer_id,lease_until,reason,related_change_id,created_at,updated_at FROM public_feedback ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",size,(long)page*size),"total",db.count("SELECT COUNT(*) FROM public_feedback"),"page",page,"size",size);}
+    @Transactional(readOnly=true)
+    public Object queue(AuthService.Actor actor,int page,int size,String state) {
+        actor.admin();
+        paging(page,size);
+        var args=new ArrayList<Object>();
+        String where=switch(state) {
+            case "" -> "";
+            case "ACTIVE" -> " WHERE state IN ('PENDING','UNDER_REVIEW')";
+            case "EXPIRED" -> {
+                args.add(Db.now());
+                yield " WHERE state='UNDER_REVIEW' AND (lease_until IS NULL OR lease_until<=?)";
+            }
+            case "PENDING","UNDER_REVIEW","NEED_MORE_INFO","RESOLVED","REJECTED" -> {
+                args.add(state);
+                yield " WHERE state=?";
+            }
+            default -> throw ApiException.bad("反馈状态筛选无效");
+        };
+        long total=db.count("SELECT COUNT(*) FROM public_feedback"+where,args.toArray());
+        args.add(size);
+        args.add((long)page*size);
+        var rows=db.rows("SELECT id,user_id,target_kind,target_id,issue_type,description,evidence_url,state,version,"+
+            "reviewer_id,lease_until,reason,related_change_id,created_at,updated_at FROM public_feedback"+
+            where+" ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",args.toArray());
+        return Map.of("items",rows,"total",total,"page",page,"size",size);
+    }
     Object detail(String id,AuthService.Actor actor,String receipt) {
         var data=db.one("SELECT * FROM public_feedback WHERE id=?",id);
         boolean allowed=actor!=null&&(actor.role().equals("ADMIN")||actor.id().equals(data.get("userId")));

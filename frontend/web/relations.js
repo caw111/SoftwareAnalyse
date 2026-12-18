@@ -1003,6 +1003,7 @@ async function run() {
   document.querySelector('h1').textContent = heading;
   window.setPageTitle(heading);
   const nav=document.querySelector('#research-nav');
+  if (options.from==='admin') nav.append(link('返回管理后台','account.html#admin'));
   for(const [key,label] of Object.entries(labels)) {
     if(key==='graph'&&!options.id) continue;
     if(key==='monitor'&&view!=='monitor') continue;

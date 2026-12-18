@@ -2,18 +2,22 @@ import {node, field, button, form, facts, disclosure, link, params, identifier a
 import {listView, open, post, json, uniqueRequest, reasonField, evidenceField} from './admin-list.js';
 import {correctionForm} from './special-claims.js';
 
-export function mountGovernance(host, view, showConflicts = false) {
+export function mountGovernance(host, view, page) {
   const lifecycle = node('section');
   const changes = node('section');
   const quality = node('section');
   const merge = node('section');
-  host.append(disclosure('成果状态与修订',lifecycle), disclosure('资料质量与冲突裁决',quality),
-    disclosure('成果归并',merge),disclosure('按编号修订或查历史',changes));
-
-  const loadQuality = listView(quality,view,'/api/admin/quality',{
+  if(page==='quality') {
+    return view.api('/api/admin/quality?size=1').then(data=>{
+      host.append(facts([['待裁决冲突',data.openConflicts],['未分类成果',data.unclassified],
+        ['机构待匹配',data.institutionUnmatched],['有来源成果',data.withSource],['失败采集',data.failedCrawls]]));
+    });
+  }
+  const loadQuality = listView(quality,view,'/api/admin/quality/conflicts',{
     rowsKey:'conflicts',
     rowLabel:row => row.title + ' · ' + row.sourceName,
-    metrics:[['待裁决冲突','openConflicts'],['未分类成果','unclassified'],['机构待匹配','institutionUnmatched'],['有来源成果','withSource'],['失败采集','failedCrawls']],
+    filters:[field('冲突范围','openOnly',{options:{true:'仅待裁决',false:'全部记录'}})],
+    metrics:[['待裁决冲突','openConflicts']],
     async show(out,row,reload) {
       const endpoint = '/api/admin/quality/conflicts/' + id(row.id);
       const conflict = await view.api(endpoint);
@@ -54,19 +58,20 @@ export function mountGovernance(host, view, showConflicts = false) {
       },view.status));
     }
   });
-  const work = node('div');
-  changes.append(form([field('成果编号','id',{required:true,maxLength:80})],'读取规范题录',data => workTools(work,view,data.get('id')),view.status),work);
-  mountMerge(merge,view,'work');
-  // Fetch large governance queues only when the corresponding panel is opened.
-  for (const [section, load] of [[lifecycle,loadLifecycle],[quality,loadQuality]]) {
-    section.parentElement.addEventListener('toggle',() => {
-      if (section.parentElement.open && !section.dataset.loaded) {
-        section.dataset.loaded = 'true';
-        open(view,load)();
-      }
-    });
+  if(page==='changes') {
+    const work = node('div');
+    changes.append(form([field('成果编号','id',{required:true,maxLength:80})],'读取规范题录',data => workTools(work,view,data.get('id')),view.status),work);
+    host.append(changes);
+  } else if(page==='merge') {
+    host.append(merge);
+    mountMerge(merge,view,'work');
+  } else if(page==='conflicts') {
+    host.append(quality);
+    return loadQuality();
+  } else {
+    host.append(lifecycle);
+    return loadLifecycle();
   }
-  if (showConflicts) quality.parentElement.open = true;
 }
 
 async function workTools(host, view, workId) {
