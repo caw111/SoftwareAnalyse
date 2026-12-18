@@ -125,6 +125,8 @@ jobs:
           python3 ../scripts/performance/seed-search-demo.py --port "$PORT" --confirm-local-demo
           node ../scripts/test-research-flow.cjs "$PORT"
           node ../scripts/test-search-lab.cjs "$PORT"
+          # This test publishes and merges disposable demo records after the read-only checks.
+          node ../scripts/test-admin-subpages.cjs "http://127.0.0.1:$PORT/api/web/" --confirm-local-demo
       - name: Preserve the offline web upgrade
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

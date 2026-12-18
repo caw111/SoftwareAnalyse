@@ -584,7 +584,8 @@ async function desk() {
         row.history.map(h=>[h.version,original(h.actor||'—'),actions[h.action],original(h.reason||'—'),'R'+h.revision,external('证据',h.evidenceUrl)]))));
     box.append(item);
   }
-  if(data.items.length) box.append(form([review,required('处理说明或补件内容','reason',{type:'textarea',maxLength:1500}),urlField()],
+  if(checks.some(entry=>entry.allowed.length)) {
+    const batch=form([review,required('处理说明或补件内容','reason',{type:'textarea',maxLength:1500}),urlField()],
     '处理所选记录',async fd=>{
       const items=checks.filter(c=>c.check.checked).map(({row})=>({id:row.id,version:row.version,...values(fd)}));
       if(!items.length) throw Error('请先勾选关联记录。');
@@ -592,8 +593,13 @@ async function desk() {
       const result=await api('reviews',{items});
       feedback.replaceChildren(table(['申请','处理结果'],result.items.map(r=>[
         checks.find(c=>c.row.id===r.id).row.label,r.error||states[r.state]])),link('刷新列表',location.href));
-    },feedback),feedback);
-  else box.append(note('此状态下没有可处理的记录。'));
+    },feedback);
+    batch.hidden=true;
+    box.append(batch,note('勾选可处理的记录后，选择操作并填写处理依据。'),feedback);
+    for (const entry of checks) entry.check.addEventListener('change',()=>{
+      batch.hidden=!checks.some(item=>item.check.checked)||!review.lastElementChild.options.length;
+    });
+  } else box.append(note('此状态下没有可处理的记录。'));
   box.append(pager(page,data.more));content.append(box);
   if(data.admin) {
     box.prepend(controls(link('运行监控',local({view:'monitor'}))));
@@ -607,10 +613,16 @@ async function desk() {
       required('权限','enabled',{options:{true:'授予机构认领审核',false:'收回授权'}}),required('理由','reason')],
       '更新权限',async fd=>{
         const result=await api('stewards',{...values(fd),version:Number(fd.get('version')),enabled:fd.get('enabled')==='true'});
+        grant.elements.version.value=result.version;
         grantStatus.textContent='操作成功，授权修订号为 '+result.version+'。';
       },grantStatus);
-    content.append(panel('机构管理',note('使用机构目录中的规范编号。仅授权处理指定机构的认领，不能核验本人申请。'),
-      link('机构目录','directory.html?view=institutions'),structure,unitStatus,grant,grantStatus));
+    const units=panel('机构层级与审核权限',note('使用机构目录中的规范编号。仅授权处理指定机构的认领，不能核验本人申请。'),
+      link('机构目录',fromAdmin?'account.html#admin/institutions':'directory.html?view=institutions'),
+      node('h3','调整机构层级'),structure,unitStatus,node('h3','授予或收回审核权限'),grant,grantStatus);
+    units.id='unit-management';
+    for(const name of ['institution','username']) grant.elements[name].oninput=()=>{ grant.elements.version.value=0;grantStatus.textContent=''; };
+    content.append(units);
+    if(location.hash==='#unit-management') units.scrollIntoView({block:'start'});
   }
 }
 

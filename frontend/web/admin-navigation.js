@@ -15,7 +15,7 @@ const groups=[
     ['users','用户目录','profile','按用户名、显示名称或角色查询账号，查看认证和门户绑定状态。','账号 人员 ORCID 注册'],
     ['authorization','授权与解绑','lock','查看用户的学者门户和成果授权，按核验依据撤销绑定。','权限 授权治理 取消'],
     ['institutions','机构与学科','library','管理机构资料、重复机构和学者研究领域。','学校 单位',[
-      ['institutions','机构目录','启用 停用 修订 历史'],['institution-new','登记机构','新增 创建'],['institution-merge','合并机构','归并 去重'],
+      ['institutions','机构目录','启用 停用 修订 历史 层级 审核权限'],['institution-new','登记机构','新增 创建'],['institution-merge','合并机构','归并 去重'],
       ['fields','学者研究领域','登记'],['taxonomy','学科分类树','发布 领域']
     ]]
   ]],
@@ -36,6 +36,27 @@ const groups=[
     ['monitor','运行监控','quota','检查服务状态、积压任务和审核进度。','性能 健康']
   ]]
 ];
+const instructions={
+  "matches": "按复核状态查找提案，核对原始署名后决定采纳、保留或驳回。",
+  "sources": "先选择人物或机构，再从成果中选择一条署名，查找候选并提交复核。",
+  "institutions": "按名称、别名或编号查找机构，打开记录可编辑资料、查看历史或变更使用状态。",
+  "institution-new": "先在机构目录核对重名记录，再填写正式名称、官网和独立证据。",
+  "institution-merge": "只合并同一机构的重复记录。先选择要合并的机构和要保留的机构，再预览影响。",
+  "fields": "查找学者，读取已登记的研究领域。发布后会替换该学者的领域列表。",
+  "taxonomy": "读取当前或历史分类，编辑上下级关系。发布会替换整棵分类树。",
+  "works": "打开一条成果可修订题录、锁定资料、标记撤稿或恢复记录。",
+  "conflicts": "比较当前公开题录与来源提案，核对差异和证据后再裁决。",
+  "merge": "合并同一成果的重复记录。先预览两条题录和关联影响，再确认保留哪一条。",
+  "changes": "输入成果编号即可查看修订历史、变更锁定状态或直接发布题录修订。",
+  "quality": "检查成果分类、机构匹配和来源覆盖情况，选择待裁决冲突进入处理列表。",
+  "crawl": "选择数据来源并创建任务。可查看账户额度、设置定时采集或跟踪任务进度。",
+  "alerts": "查看失败、停止或只采集了部分数据的补采任务，打开原申请跟进。",
+  "imports": "打开导入批次，查看新增、更新、重复及冲突记录的数量。",
+  "rankings": "选择获授权的 JCR 或中科院名录文件，核对年份和条目数量后再发布。",
+  "audit": "按时间倒序查看管理员操作。打开记录可核对操作对象和处理依据。",
+  "statistics": "按数据范围创建统计任务，或在任务列表中查看进度、结果和重试选项。",
+  "retention": "核对可查版本和保留期限。回收仅清理过期检索索引，保留历史资料。"
+};
 const home=['overview','管理首页','workspace','查看待办事项，或直接选择要办理的业务。','总览 工作台'];
 const entries=[home,...groups.flatMap(([,items])=>items)];
 const destinations={relations:'relations.html?view=desk&state=PENDING&back=admin',monitor:'relations.html?view=monitor&back=admin'};
@@ -127,13 +148,13 @@ export function adminLayout(host,route) {
     path.setAttribute('aria-label','当前位置');
     path.append(adminLink('overview',home[1]),deskIcon('next'));
     if(current && current[0]!==key) path.append(adminLink(key,label),deskIcon('next'));
-    path.append(node('span',current&&current[0]!==key ? current[1] : label));
+    path.append(node('span',current?.[1] || label));
     main.append(path);
   }
-  const title=node('h2',label);
+  const title=node('h2',current?.[1]||label);
   title.tabIndex=-1;
   header.append(title);
-  main.append(header,node('p',description,'admin-intro'));
+  main.append(header,node('p',instructions[current?.[0]]||description,'admin-intro'));
   if(tabs){
     const sections=node('nav',null,'admin-tabs');
     sections.setAttribute('aria-label',label);
@@ -149,6 +170,13 @@ export function adminLayout(host,route) {
   main.append(panel);
   host.classList.add('admin-tools');
   host.append(navigation(active),main);
+  host.addEventListener('click',event=>{
+    const link=event.target.closest('a');
+    if(!link||event.ctrlKey||event.metaKey||event.shiftKey||link.href!==location.href) return;
+    const back=[...panel.querySelectorAll('.queue-detail:not([hidden]) > button')].at(-1);
+    if(back){event.preventDefault();back.click();}
+    else { title.focus({preventScroll:true});window.scrollTo(0,0); }
+  });
   window.setPageTitle?.(current?.[1]||label);
   return {panel,header,key,page:current?.[0]||key};
 }

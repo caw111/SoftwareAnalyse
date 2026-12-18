@@ -146,6 +146,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
   for (const [label,target] of [['新建采集',form],['账户额度',container.querySelector('[data-quota-accounts]')],
       ['来源与计划',schedule],['任务列表',list.previousElementSibling],['开放全文',container.querySelector('#paper-documents-title')]]) {
     const shortcut = button(label, () => {
+      for (const item of shortcuts.children) item.removeAttribute('aria-current');
+      shortcut.setAttribute('aria-current','location');
       target.tabIndex = -1;
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'start'});
@@ -307,7 +309,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
     }
   }
 
-  async function showTask(taskId) {
+  async function showTask(taskId,focus=false) {
     const read = ++detailSeq;
     const path = crawlApi + '/tasks/' + encodeURIComponent(taskId);
     try {
@@ -319,9 +321,13 @@ export function mountCrawl(container, {request, onBack, signal}) {
         ['已提交页面',task.committedPages],['完成原因',task.completionReason],['错误',task.errorMessage]
       ]));
       const operations = element('div',null,'action-bar');
-      operations.append(button('刷新任务详情',() => showTask(taskId)));
+      operations.append(button('返回任务列表',()=>{
+        ++detailSeq;
+        taskDetail.replaceChildren();delete taskDetail.dataset.taskId;
+        refresh.focus();list.previousElementSibling.scrollIntoView({block:'start'});
+      }),button('刷新任务详情',() => showTask(taskId)));
       taskActions(operations,task,true);
-      if (['SUCCESS','FAILED','STOPPED'].includes(task.state)) operations.append(button('用作前序任务',() => {
+      if (['SUCCESS','FAILED','STOPPED'].includes(task.state)&&[...inputs.sourceId.options].some(item=>item.value===task.sourceId)) operations.append(button('用作前序任务',() => {
         inputs.sourceId.value = task.sourceId;
         inputs.scope.value = task.doi ? 'doi' : 'search';
         inputs.mode.value = task.mode;
@@ -334,7 +340,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
           fromDate:task.fromDate,untilDate:task.untilDate,maxRecords:task.maxRecords,maxPages:task.maxPages,pageSize:task.pageSize,
           fromPublicationYear:task.fromPublicationYear,toPublicationYear:task.toPublicationYear
         })) inputs[name].value = value ?? '';
-        form.scrollIntoView({block:'nearest'});
+        inputs.parentTaskId.focus();
+        form.scrollIntoView({block:'start'});
       }));
       const log = element('ol');
       for (const entry of task.logs || []) log.append(element('li',[entry.action,entry.afterState,entry.message].filter(Boolean).join(' · ')));
@@ -369,6 +376,11 @@ export function mountCrawl(container, {request, onBack, signal}) {
         }));
       }
       taskDetail.append(raw);
+      if (focus) {
+        taskDetail.tabIndex=-1;
+        taskDetail.focus({preventScroll:true});
+        taskDetail.scrollIntoView({block:'start'});
+      }
     } catch (error) { if (active && read === detailSeq) notice.textContent = error.message; }
   }
 
@@ -406,7 +418,7 @@ export function mountCrawl(container, {request, onBack, signal}) {
       row.append(launch);
     }
     const actions = element('div',null,'action-bar');
-    actions.append(button('查看任务详情',() => showTask(task.id)));
+    actions.append(button('查看任务详情',() => showTask(task.id,true)));
     taskActions(actions,task);
     row.append(actions);
     if (task.publicationRevision > 0) {
@@ -464,12 +476,18 @@ export function mountCrawl(container, {request, onBack, signal}) {
     if (!checkpoints.open) return;
     try {
       const rows = await request(crawlApi + '/checkpoints',{signal});
+      if (active&&!rows.length) { checkpoints.lastElementChild.replaceChildren(element('p','暂无采集检查点。'));return; }
       if (active) checkpoints.lastElementChild.replaceChildren(...rows.map(row => facts([
         ['来源',row.sourceId],['范围',row.scopeKey],['成功截止日期',row.successfulUntil],['最后任务',row.taskId]
       ])));
     } catch (error) { if (active) notice.textContent = error.message; }
   });
-  refresh.onclick = loadSources;
+  refresh.onclick = async () => {
+    refresh.disabled=true;
+    notice.textContent='';
+    try { await (sources.length ? loadTasks() : loadSources()); }
+    finally { refresh.disabled=false; }
+  };
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;

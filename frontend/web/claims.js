@@ -283,7 +283,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
           stateFilter=state.value;
           kindFilter=kind.value;
           page=0;
-          if(adminReview) location.hash=reviewRoute();
+          if(adminReview&&location.hash!=='#'+reviewRoute()) location.hash=reviewRoute();
           else list();
         }
         state.onchange = kind.onchange = filter;
@@ -519,7 +519,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
         }
       }
       if (user.role !== 'ADMIN') return;
-      const expired = c.state === 'UNDER_REVIEW' && Number(c.leaseUntil) <= Date.now();
+      const expired = c.state === 'UNDER_REVIEW' && !(Number(c.leaseUntil)>Date.now());
       if (c.state === 'PENDING_REVIEW' || expired) {
         controls.append(button('领取审核',() => action('TAKE'),true));
       } else if (c.state === 'UNDER_REVIEW') {
