@@ -31,7 +31,7 @@ WORKSPACE = re.compile(
     rf"|me/library(?:/(?:selection|favorite|reading|search|remove|clear|folder))?"
     rf"|admin/dashboard(?:/claims|/users|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
     rf"|me/outcome-archives|me/outcome-merge-archives|me/feedback|feedback(?:/challenge|/{IDENTIFIER}(?:/status|/supplement)?)?"
-    rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts/{IDENTIFIER})?)"
+    rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts(?:/{IDENTIFIER})?)?)"
     rf"|admin/(?:authorizations(?:/{IDENTIFIER})?|matches(?:/(?:sources|candidates|{IDENTIFIER})(?:/refresh)?)?)"
     rf"|admin/statistics(?:/tasks(?:/{IDENTIFIER}(?:/retry)?)?)?|admin/catalog-retention(?:/reclaim)?"
     rf"|admin/works/{IDENTIFIER}/(?:lifecycle|changes|lock|revision)|admin/fields/tree|admin/scholars/{IDENTIFIER}/fields"

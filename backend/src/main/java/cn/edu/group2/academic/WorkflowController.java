@@ -31,23 +31,7 @@ public class WorkflowController {
         return profiles.update(input,auth.require(r));
     }
     @GetMapping("/admin/statistics") Object statistics(HttpServletRequest r) {
-        auth.require(r).admin();
-        var summary=db.one("""
-            SELECT (SELECT COUNT(*) FROM work WHERE lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)) AS catalog_total,
-                   (SELECT COUNT(*) FROM app_user) AS users,
-                   (SELECT COUNT(*) FROM app_user WHERE role='RESEARCHER') AS researchers,
-                   (SELECT COUNT(*) FROM claim WHERE state='PENDING_REVIEW') AS pending_applications,
-                   (SELECT COUNT(*) FROM claim WHERE state='UNDER_REVIEW') AS reviewing_applications,
-                   (SELECT COUNT(*) FROM claim WHERE state='APPROVED') AS approved_applications,
-                   (SELECT COUNT(*) FROM import_task) AS imports,
-                   (SELECT revision FROM catalog_release WHERE id=1) AS catalog_revision
-            """);
-        summary.put("byType",db.rows("SELECT type,COUNT(*) AS count FROM work WHERE lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id) GROUP BY type ORDER BY type"));
-        summary.put("byState",db.rows("SELECT state,COUNT(*) AS count FROM claim GROUP BY state ORDER BY state"));
-        summary.put("realCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=FALSE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)"));
-        summary.put("demoCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE simulated=TRUE AND lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=work.id)"));
-        summary.put("deletedCatalogTotal",db.count("SELECT COUNT(*) FROM work WHERE lifecycle_state='DELETED'"));
-        return summary;
+        return dashboard.statistics(auth.require(r));
     }
     @GetMapping("/claims/{id}") Object detail(HttpServletRequest r,@PathVariable String id) {return claims.detail(id,auth.require(r));}
     @PostMapping("/claims") Object create(HttpServletRequest r,@Valid @RequestBody ClaimService.Create input) {return claims.create(input,auth.require(r));}

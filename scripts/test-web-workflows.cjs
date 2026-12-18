@@ -175,6 +175,22 @@ async function testWorkflows(browser, origin) {
     await applicant.locator('#external-search-status').filter({hasText:'arXiv 达到额度或频率限制'}).waitFor();
     await reviewer.goto(home);
     await login(reviewer, 'admin', 'DemoPass2026!');
+    await reviewer.locator('#queue-heading').waitFor();
+    const menu = key => reviewer.locator('.admin-switch [href="#admin'+(key?'/'+key:'')+'"]');
+    await reviewer.locator('.admin-switch [href*="view=monitor"]').click();
+    await reviewer.locator('#content .numbers').first().waitFor();
+    await reviewer.getByRole('link',{name:'查看审核队列'}).click();
+    const relationState=reviewer.locator('#content select[name=state]').first();
+    await relationState.waitFor();
+    assert.equal(await relationState.inputValue(),'PENDING');
+    await Promise.all([
+      reviewer.waitForURL(url=>url.searchParams.get('state')==='APPROVED'),
+      relationState.selectOption('APPROVED')
+    ]);
+    await relationState.waitFor();
+    await reviewer.getByRole('link',{name:'返回管理后台'}).click();
+    await reviewer.locator('#queue-heading').waitFor();
+    await reviewer.locator('.console-exit').click();
     await reviewer.getByRole('heading', { name: '申请审核' }).waitFor();
     assert.equal(await button(reviewer, '本人统计').count(), 0);
     for (const label of ['成果检索', '学术成果平台']) {
@@ -292,7 +308,7 @@ async function testWorkflows(browser, origin) {
     await applicant.locator('#workspace-user').filter({ hasText: '普通用户' }).waitFor();
     await applicant.getByRole('heading', {name:'我的申请'}).waitFor();
     if (await button(applicant, '来源采集').count()) throw Error('普通用户看到了管理员采集入口。');
-    assert.equal(await button(applicant,'管理与治理').count(),0);
+    assert.equal(await button(applicant,'管理后台').count(),0);
     assert.ok(await applicant.locator('#console-link').isHidden());
     assert.ok(await applicant.locator('#account-menu a[data-route-name=admin]').isHidden());
     await button(applicant,'个人资料').click();
@@ -317,8 +333,22 @@ async function testWorkflows(browser, origin) {
     await reviewer.locator('#console-link').click();
     await reviewer.locator('#queue-heading').waitFor();
     assert.equal(await reviewer.locator('.registration-chart li').count(),7);
-    await button(reviewer,'用户目录').click();
+    await reviewer.locator('.task-grid a[href="#admin/feedback"]').click();
+    await reviewer.locator('.queue-rows button').filter({hasText:'隔离数据库验收反馈'}).first().click();
+    await reviewer.getByRole('heading',{name:'反馈详情'}).waitFor();
+    await button(reviewer,'返回结果列表').click();
+    await reviewer.locator('.queue-rows').waitFor();
+    assert.equal(await reviewer.getByLabel('反馈状态').inputValue(),'ACTIVE');
+    await menu('').click();
+    for (const [path,label] of [['reviews/:EXPIRED','审核状态'],['feedback/EXPIRED','反馈状态']]) {
+      await reviewer.locator('a[href="#admin/'+path+'"]').click();
+      await reviewer.getByLabel(label).waitFor();
+      assert.equal(await reviewer.getByLabel(label).inputValue(),'EXPIRED');
+      await menu('').click();
+    }
+    await menu('users').click();
     await reviewer.locator('.console-users').waitFor();
+    assert.equal(await menu('users').getAttribute('aria-current'),'page');
     await reviewer.getByLabel('用户名或显示名称').fill(username);
     await reviewer.getByLabel('账号角色').selectOption('ADMIN');
     await button(reviewer,'查询用户').click();
@@ -327,14 +357,22 @@ async function testWorkflows(browser, origin) {
     await button(reviewer,'查询用户').click();
     await reviewer.locator('.console-users li').filter({hasText:displayName}).waitFor();
     assert.equal(await reviewer.locator('.console-users li').count(),1);
-    await button(reviewer,'总览与待办').click();
-    await reviewer.locator('a[href="#workspace/IDENTITY:PENDING_REVIEW"]').click();
+    await menu('').click();
+    await reviewer.locator('a[href="#admin/reviews/IDENTITY:PENDING_REVIEW"]').click();
     await reviewer.locator('.review-filters').waitFor();
     assert.equal(await reviewer.getByLabel('申请类型').inputValue(),'IDENTITY');
     assert.equal(await reviewer.getByLabel('审核状态').inputValue(),'PENDING_REVIEW');
     await button(reviewer, '刷新').click();
     await reviewer.locator('.claim-row').filter({ hasText: displayName }).click();
     await state(reviewer, 'PENDING_REVIEW');
+    assert.equal(await menu('reviews').getAttribute('aria-current'),'page');
+    await reviewer.reload();
+    await state(reviewer,'PENDING_REVIEW');
+    await button(reviewer,'返回列表').click();
+    await reviewer.locator('.review-filters').waitFor();
+    assert.equal(await reviewer.getByLabel('申请类型').inputValue(),'IDENTITY');
+    await reviewer.locator('.claim-row').filter({hasText:displayName}).click();
+    await state(reviewer,'PENDING_REVIEW');
     await outcome('NEED_MORE_INFO', '请补充所属研究小组。', 'NEED_MORE_INFO');
     await button(applicant, '刷新详情').click();
     await state(applicant, 'NEED_MORE_INFO');
@@ -367,10 +405,14 @@ async function testWorkflows(browser, origin) {
     await applicant.getByLabel('申请类型').selectOption('CORRECTION');
     await applicant.getByRole('button', { name: '查找成果' }).waitFor();
     await button(reviewer,'返回列表').click();
-    await button(reviewer,'管理与治理').click();
+    await menu('').click();
     await reviewer.getByRole('heading',{name:'各类申请待办'}).waitFor();
-    await button(reviewer,'成果治理').click();
-    await reviewer.getByText('成果状态与修订',{exact:true}).click();
+    await reviewer.getByRole('searchbox',{name:'搜索后台功能'}).fill('撤稿');
+    await reviewer.locator('.admin-results [href="#admin/works"]').click();
+    await reviewer.locator('.admin-tabs [href="#admin/conflicts"]').click();
+    await reviewer.getByLabel('冲突范围').waitFor();
+    await reviewer.goBack();
+    await reviewer.locator('.admin-tabs [href="#admin/works"][aria-current]').waitFor();
     await reviewer.getByLabel('题名或成果编号').fill(work.id);
     await button(reviewer,'查找').click();
     await button(reviewer,work.title).click();
@@ -384,7 +426,9 @@ async function testWorkflows(browser, origin) {
     ]);
     assert.equal(lifecycle.status(),200);
     assert.equal((await lifecycle.json()).afterState,'RETRACTED');
-    await button(reviewer,'统计任务与版本').click();
+    await button(reviewer,'返回结果列表').click();
+    assert.equal(await reviewer.getByLabel('题名或成果编号').inputValue(),work.id);
+    await menu('statistics').click();
     await reviewer.getByLabel('数据目录').selectOption('demo');
     await reviewer.getByLabel('关键词',{exact:true}).fill('软件工程');
     const [task] = await Promise.all([

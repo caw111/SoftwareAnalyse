@@ -97,6 +97,7 @@ function clearSession(message) {
   destroyWorkspace = null;
   content.replaceChildren();
   workspace.hidden = true;
+  consoleMode(false);
   workspaceMessage.textContent = '';
   document.querySelector('#workspace-user').textContent = '';
   document.querySelector('.workspace-avatar').textContent = '';
@@ -198,6 +199,9 @@ function enterWorkspace(result) {
   }
   auth.hidden = true;
   workspace.hidden = false;
+  if (user.role === 'ADMIN' && (!location.hash || location.hash === '#login')) {
+    history.replaceState(null,'','#admin');
+  }
   renderIdentity();
   displayDesk();
   if (oauth) {
@@ -212,16 +216,25 @@ function enterWorkspace(result) {
   document.querySelector('#workspace-title').focus();
 }
 
+function consoleMode(active) {
+  workspace.classList.toggle('in-console',active);
+  const preferences = document.querySelector('.pref-tools');
+  if (!preferences) return;
+  if (active) logout.before(preferences);
+  else if (workspace.contains(preferences)) document.querySelector('.site-header .header-inner').append(preferences);
+}
+
 function displayDesk() {
   destroyWorkspace?.();
   content.replaceChildren();
-  const [tab,subview] = location.hash.slice(1).split('/');
+  const [tab,...path] = location.hash.slice(1).split('/');
+  const subview = tab==='admin' ? path.join('/') : path[0];
   const section = sections.get(tab);
   const route = section || Object.hasOwn(workspaceTools(user),tab) || tab === 'claim' ? tab : 'workspace';
   const labels = {library:'我的收藏',reading:'阅读记录',searches:'检索历史',claim:'申请详情',...workspaceTools(user)};
   const home = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
   const inConsole = route === 'admin' && user.role === 'ADMIN';
-  workspace.classList.toggle('in-console',inConsole);
+  consoleMode(inConsole);
   document.querySelector('#console-link').hidden = inConsole || user.role !== 'ADMIN';
   const page = inConsole ? '管理后台' : (labels[route] || home);
   const groups = {
@@ -341,7 +354,10 @@ window.addEventListener('hashchange', () => {
   if (location.hash === '#account-main') return;
   if (user) {
     displayDesk();
-    if (content.getBoundingClientRect().top < 0) content.scrollIntoView({block:'start'});
+    if (workspace.classList.contains('in-console')) {
+      window.scrollTo(0,0);
+      content.querySelector('.console-heading h2')?.focus({preventScroll:true});
+    } else if (content.getBoundingClientRect().top < 0) content.scrollIntoView({block:'start'});
   } else showAuthForm();
 });
 window.addEventListener('pageshow', event => {

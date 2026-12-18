@@ -139,7 +139,8 @@ export function mountCrawl(container, {request, onBack, signal}) {
   let sources = [], page = 0, lastRead = 0, timer, active = true, creating = false;
   function dispose() { active = false; clearTimeout(timer); }
   signal?.addEventListener('abort', dispose, {once:true});
-  container.querySelector('.desk-heading').append(button('返回工作台', () => { dispose(); onBack(); }));
+  if (onBack) container.querySelector('.desk-heading').append(button('返回工作台', () => { dispose(); onBack(); }));
+  else container.querySelector('.desk-heading').remove();
   const shortcuts = element('nav',null,'crawl-shortcuts');
   shortcuts.setAttribute('aria-label','采集工具');
   for (const [label,target] of [['新建采集',form],['账户额度',container.querySelector('[data-quota-accounts]')],

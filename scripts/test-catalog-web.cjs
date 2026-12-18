@@ -9,7 +9,7 @@ async function run() {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     const errors = [], searches = [], editions = [], topicQueries = [];
-    let failNetwork = false;
+    let failNetwork = false, failSummary=false, failStats=true;
     page.on('pageerror', error => errors.push(error.message));
     const root = path.join(__dirname,'../frontend/web');
     const home = 'http://127.0.0.1/api/web/';
@@ -74,7 +74,11 @@ async function run() {
       if (pathname === '/api/papers/external-search') external++;
       if (pathname === '/api/trends') return route.fulfill({json:{downloads:[],keywords:[],vocabulary:[],minSearchClients:3}});
       if (pathname === '/api/auth/me') return route.fulfill({json:{id:'admin-fixture',username:'fixture',role:'ADMIN'}});
-      if (pathname === '/api/admin/dashboard') return route.fulfill({json:{claims:[]}});
+      if (pathname === '/api/admin/dashboard') return route.fulfill(failSummary?
+        {status:503,json:{code:'BUSY'}}:{json:{claims:[],feedbackPending:2,openConflicts:1,matchOpen:4,generatedAt:Date.now()}});
+      if (pathname === '/api/admin/statistics') return route.fulfill(failStats?
+        {status:503,json:{code:'BUSY'}}:{json:{catalogRevision:2873,users:19,researchers:3,realCatalogTotal:38,demoCatalogTotal:0}});
+      if (pathname === '/api/admin/imports') return route.fulfill({json:{items:[],total:0,page:0,size:20}});
       if (pathname === '/api/admin/catalog-retention') return route.fulfill({json:{currentRevision:2873}});
       if (pathname === '/api/admin/journal-rankings/JCR') {
         editions.push(route.request().postDataJSON());
@@ -194,9 +198,25 @@ async function run() {
     await page.locator('.stat-card').filter({hasText:'成果总数'}).waitFor();
     await page.evaluate(() => sessionStorage.setItem('academic-workspace-session','fixture'));
     await page.goto(home+'account.html');
-    await button('管理与治理').click();
-    await button('导入与审计').click();
-    await page.getByText('发布已授权的期刊分区名录',{exact:true}).click();
+    await page.locator('#queue-heading').waitFor();
+    await page.locator('.admin-summary .admin-error').waitFor();
+    assert.equal(await page.locator('.quick-grid a').count(),6);
+    assert.equal(await page.locator('.task-grid [href="#admin/feedback"] strong').innerText(),'2');
+    failStats=false;
+    await page.locator('.admin-summary .admin-error button').click();
+    await page.locator('.admin-summary').getByText('R2873').waitFor();
+    failSummary=true;
+    await page.reload();
+    await page.locator('.admin-response .admin-error').waitFor();
+    assert.equal(await page.locator('.task-grid a').count(),4);
+    await page.locator('.admin-summary').getByText('R2873').waitFor();
+    await page.setViewportSize({width:360,height:720});
+    await button('全部管理功能').click();
+    await page.locator('.admin-switch a[href="#admin/imports"]').click();
+    await page.locator('.admin-tabs a[href="#admin/rankings"]').click();
+    await page.getByText('发布已授权的期刊分区名录',{exact:true}).waitFor();
+    assert.equal(await page.locator('.admin-switch [aria-current]').getAttribute('href'),'#admin/imports');
+    await page.setViewportSize({width:1280,height:850});
     const file = page.locator('input[name=edition]');
     const confirm = page.locator('input[name=authorized]');
     const upload = entries => file.setInputFiles({name:'fixture.json',mimeType:'application/json',

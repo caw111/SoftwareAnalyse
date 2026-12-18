@@ -57,6 +57,12 @@ async function exercisePreferences(browser, base) {
       const bounds = await page.evaluate(() => {
         const header = document.querySelector('.header-inner').getBoundingClientRect();
         const prefs = document.querySelector('.pref-trigger').getBoundingClientRect();
+        if (document.querySelector('#workspace-panel.in-console:not([hidden])')) {
+          const bar=document.querySelector('.workspace-heading').getBoundingClientRect();
+          const title=document.querySelector('#workspace-title').getBoundingClientRect();
+          return {overflow:document.documentElement.scrollWidth-innerWidth,out:prefs.right-bar.right,
+            aligned:prefs.width>0&&prefs.left>title.right&&Math.abs(title.y+title.height/2-prefs.y-prefs.height/2)<5};
+        }
         const brand = document.querySelector('.brand').getBoundingClientRect();
         const rail = innerWidth >= 1100;
         const main = document.querySelector('main').getBoundingClientRect();
@@ -153,7 +159,7 @@ async function exercisePreferences(browser, base) {
     await name.fill('admin');
     await password.fill('DemoPass2026!');
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
-    await page.getByRole('heading',{name:'Admin workspace'}).waitFor();
+    await page.getByRole('heading',{name:'Admin console'}).waitFor();
     await size('admin');
     await page.locator('#logout').click();
     await name.waitFor();

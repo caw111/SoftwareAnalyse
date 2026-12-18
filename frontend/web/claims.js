@@ -158,7 +158,7 @@ export function workspaceTools(user) {
   const admin = user.role === 'ADMIN';
   return {
     lab:'私人研读库', compare:'论文比较', subscriptions:'检索订阅', inbox:'消息中心',
-    ...(admin ? {crawl:'来源采集', admin:'管理与治理'} : {outcomes:'我的成果与说明', statistics:'本人统计'}),
+    ...(admin ? {crawl:'来源采集', admin:'管理后台'} : {outcomes:'我的成果与说明', statistics:'本人统计'}),
     feedback:admin ? '公众反馈审核' : '我的反馈',
     profile:'个人资料', resume:'学术名片', privacy:'账号与隐私',
     quota:'我的 OpenAlex 额度'
@@ -166,14 +166,16 @@ export function workspaceTools(user) {
 }
 
 // Each view owns its request signal. Leaving it or logging out retires late responses.
-export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome, clearSession}) {
+export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome, clearSession, adminReview}) {
   let current, page = 0, stateFilter = 'PENDING_REVIEW', kindFilter = '', closed = false;
   if (route === 'workspace' && user.role === 'ADMIN' && subview) {
     const [kind,state] = subview.split(':');
     if (Object.hasOwn(kinds,kind)) kindFilter = kind;
     if (state === 'ALL') stateFilter = '';
-    else if (Object.hasOwn(states,state)) stateFilter = state;
+    else if (Object.hasOwn(states,state)||state==='EXPIRED') stateFilter = state;
   }
+  if (adminReview && /^\d{1,5}$/.test(adminReview.page)) page = Number(adminReview.page);
+  function reviewRoute() { return 'admin/reviews/'+kindFilter+':'+(stateFilter||'ALL')+'/'+page; }
   function begin() {
     current?.abort();
     current = new AbortController();
@@ -184,7 +186,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     section.append(message, body);
     if (!closed) container.replaceChildren(section);
     const signal = current.signal;
-    return { body, message, signal, api:(path, opts = {}) => request(path, { ...opts, signal }) };
+    return { body, message, signal, api:(path, opts = {}) => request(path, { ...opts, signal:opts.signal ? AbortSignal.any([opts.signal,signal]) : signal }) };
   }
   function error(view, err) {
     if (!view.signal.aborted) {
@@ -193,7 +195,8 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     }
   }
   function backButton() {
-    const back = button('返回列表', route === 'workspace' ? () => list(true) : onHome);
+    const back = button('返回列表', adminReview ? () => { location.hash=reviewRoute(); }
+      : route === 'workspace' ? () => list(true) : onHome);
     back.prepend(deskIcon('back'));
     return back;
   }
@@ -267,18 +270,27 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
         create.prepend(deskIcon('plus'));
         actions.append(create);
       }
-      loadOverview(v.body.parentNode, v, admin);
-      heading(v, admin ? '申请审核' : '我的申请', actions);
+      if (!adminReview) {
+        loadOverview(v.body.parentNode,v,admin);
+        heading(v,admin ? '申请审核' : '我的申请',actions);
+      }
       const query = new URLSearchParams({page, size:pageSize});
       if (admin) {
         const filters = node('div', null, 'review-filters');
-        const state = select({'':'全部状态', ...states}, stateFilter);
+        const state = select({'':'全部状态', ...states, EXPIRED:'领取已过期'}, stateFilter);
         const kind = select({'':'全部类型', ...kinds}, kindFilter);
-        function filter() { stateFilter = state.value; kindFilter = kind.value; page = 0; list(); }
+        function filter() {
+          stateFilter=state.value;
+          kindFilter=kind.value;
+          page=0;
+          if(adminReview) location.hash=reviewRoute();
+          else list();
+        }
         state.onchange = kind.onchange = filter;
         filters.append(field('审核状态',state), field('申请类型',kind), button('重置', () => {
           state.value = 'PENDING_REVIEW'; kind.value = ''; filter();
         }));
+        if(adminReview) filters.append(reload);
         v.body.append(filters);
         query.set('state', stateFilter);
         query.set('kind', kindFilter);
@@ -286,7 +298,11 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       v.message.textContent = '正在读取申请…';
       const data = await v.api((admin ? '/api/admin/dashboard/claims?' : '/api/claims?') + query);
       if (v.signal.aborted) return;
-      if (page > 0 && !data.items.length) { page = 0; return list(false, notice); }
+      if (page > 0 && !data.items.length) {
+        page = 0;
+        if (adminReview) history.replaceState(history.state,'','#'+reviewRoute());
+        return list(false, notice);
+      }
       v.message.textContent = notice;
       if (!data.items.length) {
         v.body.append(admin ? deskEmpty('没有符合条件的申请','切换审核状态或申请类型，查看其他记录。')
@@ -295,7 +311,10 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       }
       const rows = node('div', null, 'claim-list');
       for (const c of data.items) {
-        const row = button('', () => detail(c.id));
+        const row = button('', () => {
+          if(adminReview) location.hash=reviewRoute()+'/'+encodeURIComponent(c.id);
+          else detail(c.id);
+        });
         row.className = 'claim-row';
         const text = node('span', null, 'claim-row-main');
         text.append(isNamedTarget(c) ? original(node('strong', c.targetLabel)) : node('strong', c.targetLabel || kinds[c.kind]),
@@ -303,10 +322,15 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
         row.append(text, statusTag(c.state), deskIcon('next'));
         rows.append(row);
       }
+      function turn(direction) {
+        page+=direction;
+        if(adminReview) location.hash=reviewRoute();
+        else list();
+      }
       const paging = node('div',null,'desk-pagination');
-      if (page > 0) paging.append(button('上一页', () => { page--; list(); }));
+      if (page > 0) paging.append(button('上一页', () => turn(-1)));
       paging.append(node('span', '第 ' + (page + 1) + ' / ' + Math.ceil(data.total/pageSize) + ' 页 · ' + data.total + ' 项'));
-      if ((page + 1)*pageSize < data.total) paging.append(button('下一页', () => { page++; list(); }));
+      if ((page + 1)*pageSize < data.total) paging.append(button('下一页', () => turn(1)));
       v.body.append(rows, paging);
     } catch (err) { error(v, err); }
   }
@@ -537,12 +561,19 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
   }
   const intent = new URL(location.href).searchParams;
   const tools = workspaceTools(user);
-  if (route === 'claim' && subview) detail(subview);
+  if (adminReview?.id) detail(adminReview.id);
+  else if (route === 'claim' && subview) detail(subview);
   else if (Object.hasOwn(tools, route)) {
     const mount = {
       profile:mountProfile, outcomes:mountOutcomes, feedback:mountFeedback,
       lab:mountLab,compare:mountCompare,subscriptions:mountSubscriptions,inbox:mountInbox,resume:mountResume,privacy:mountPrivacy,
-      admin:(host,view) => mountAdmin(host,view,detail,subview),
+      admin:(host,view) => mountAdmin(host,{...view,
+        review(panel,filter,page,id) {
+          const stop=mountWorkspace(panel,{user,request,refreshUser,onHome,clearSession,
+            route:'workspace',subview:filter,adminReview:{page,id}});
+          view.signal.addEventListener('abort',stop,{once:true});
+        }
+      },subview),
       quota:(host,view) => mountMyQuota(host,view.api,view.signal)
     };
     if (route === 'crawl') {

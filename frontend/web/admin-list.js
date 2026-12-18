@@ -34,7 +34,9 @@ export function uniqueRequest() {
 export function listView(host, view, endpoint, options = {}) {
   const {filters = [], rowLabel = row => row.title || row.name || row.id || row.targetLabel, show, rowsKey = 'items', metrics = []} = options;
   const results = node('div',null,'migration-stack');
-  const details = node('div',null,'migration-stack');
+  const details = node('div',null,'migration-stack queue-detail');
+  const listPanel = node('div');
+  details.hidden=true;
   results.classList.add('queue-results');
   let scope = {}, snapshot, generation = 0;
   async function load(page = 0) {
@@ -47,10 +49,21 @@ export function listView(host, view, endpoint, options = {}) {
     for (const row of rows) {
       const item = node('article');
       const selected = async () => {
-        details.replaceChildren();
-        if (show) await show(details,row,load);
-        else details.append(json(row));
-        if (details.children.length) details.scrollIntoView({block:'nearest'});
+        const record = node('div',null,'migration-stack');
+        const back = button('返回结果列表',()=>{
+          details.replaceChildren();
+          details.hidden=true;
+          listPanel.hidden=false;
+          view.status.textContent='';
+          (choice.isConnected?choice:refresh).focus();
+        });
+        listPanel.hidden=true;
+        details.hidden=false;
+        details.replaceChildren(back,record);
+        back.focus({preventScroll:true});
+        details.scrollIntoView({block:'start'});
+        if (show) await show(record,row,load);
+        else record.append(json(row));
       };
       const label = rowLabel(row);
       const choice = button(label || '查看记录',open(view,selected));
@@ -81,8 +94,9 @@ export function listView(host, view, endpoint, options = {}) {
     },view.status);
     search.classList.add('queue-filter');
     search.append(controls(search.querySelector('button[type=submit]'),refresh));
-    host.append(search);
-  } else host.append(controls(refresh));
-  host.append(results,details);
+    listPanel.append(search);
+  } else listPanel.append(controls(refresh));
+  listPanel.append(results);
+  host.append(listPanel,details);
   return load;
 }
