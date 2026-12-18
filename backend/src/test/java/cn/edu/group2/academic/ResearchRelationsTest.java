@@ -49,7 +49,12 @@ class ResearchRelationsTest {
     }
     private long latest() {return db.count("SELECT revision FROM catalog_release WHERE id=1");}
     private String fixture(String type) {
-        return text(db.one("SELECT id FROM work WHERE simulated=TRUE AND type=? AND lifecycle_state='ACTIVE' ORDER BY id LIMIT 1",type).get("id"));
+        return text(db.one("""
+            SELECT w.id FROM work w
+            WHERE w.simulated=TRUE AND w.type=? AND w.lifecycle_state='ACTIVE'
+              AND NOT EXISTS (SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id)
+            ORDER BY w.id LIMIT 1
+            """,type).get("id"));
     }
     private String submit(String work,String kind,String target,String institution) {
         var p=new Proposal(work,latest(),kind,target,institution,"Document",URL,"v1","MIT","OPEN","2025-02-02",URL,"Public evidence");
@@ -124,6 +129,7 @@ class ResearchRelationsTest {
         assertEquals(2,links.approved(project,before).size());
         assertEquals(1,links.approved(project,latest()).size());
         assertEquals(1,links.approved(two,latest()).size());
+        assertEquals(409,assertThrows(ApiException.class,()->submit(one,"CODE",null,null)).status);
         String real=paper(doi(),false,List.of(),Map.of(),List.of());
         assertEquals(400,assertThrows(ApiException.class,()->submit(project,"FUNDS",real,null)).status);
         assertEquals(404,assertThrows(ApiException.class,()->read(real,null)).status);
