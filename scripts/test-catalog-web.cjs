@@ -8,7 +8,8 @@ async function run() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
-    const errors = [], searches = [], editions = [];
+    const errors = [], searches = [], editions = [], topicQueries = [];
+    let failNetwork = false;
     page.on('pageerror', error => errors.push(error.message));
     const root = path.join(__dirname,'../frontend/web');
     const home = 'http://127.0.0.1/api/web/';
@@ -33,11 +34,23 @@ async function run() {
         return route.abort();
       }
       const revision = Number(p.get('revision') || 2873);
+      if (pathname === '/api/topic-network') {
+        if (failNetwork) return route.fulfill({status:503,json:{}});
+        return route.fulfill({json:{revision,dataset:p.get('dataset'),
+          nodes:[{topic:'artificial-intelligence',papers:42},{topic:'data-mining',papers:23}],
+          edges:[{topic:'artificial-intelligence',related:'data-mining',papers:9}]}});
+      }
+      if (pathname === '/api/topic-network/papers') {
+        topicQueries.push(p);
+        const more=!p.get('after');
+        return route.fulfill({json:{revision,dataset:p.get('dataset'),hasMore:more,
+          items:[more?paper:{...paper,id:'p2',title:'Page two'}]}});
+      }
       if (pathname === '/api/works') {
         searches.push(p);
         const at = Number(p.get('page') || 0);
         if (at > 1000) return route.fulfill({status:400,json:{message:'请缩小检索范围'}});
-        return route.fulfill({json:{revision,page:at,size:10,maxPage:1000,total:213778,items:[paper],dataset:'real'}});
+        return route.fulfill({json:{revision,page:at,size:10,maxPage:1000,total:213778,items:[paper],dataset:p.get('dataset')||'real'}});
       }
       if (pathname === '/api/works/p1') return route.fulfill({json:{...paper,revision}});
       if (pathname === '/api/reference') {
@@ -205,16 +218,39 @@ async function run() {
     assert.equal(editions[0].publishAuthorized,true);
     await page.evaluate(() => sessionStorage.removeItem('academic-workspace-session'));
     // Topic navigation is keyboard accessible. It must keep the current dataset.
+    failNetwork=true;
     await page.goto(home + '?dataset=demo');
     await button('展开主题图谱').click();
-    const map = page.locator('.discovery-art .constellation');
-    await map.focus();
-    await page.keyboard.press('ArrowRight');
+    await page.locator('#topic-dialog').getByText('暂时无法读取主题数据。').waitFor();
+    failNetwork=false;
+    await page.locator('#topic-dialog').getByRole('button',{name:'重试'}).click();
+    const map=page.locator('#topic-dialog');
+    await map.locator('.topic-papers a').first().waitFor();
+    assert.equal(await map.locator('.topic-chart .topic-node').count(),2);
+    const plot=await map.locator('.topic-chart').boundingBox();
+    await page.mouse.click(plot.x+plot.width*.5,plot.y+plot.height*.30);
+    await map.getByRole('button',{name:'设为中心主题'}).waitFor();
+    assert.equal(await map.locator('.topic-evidence-head b').innerText(),'9');
+    await map.locator('.topic-papers a').first().waitFor();
+    assert.equal(topicQueries.at(-1).get('related'),'data-mining');
+    assert.equal(topicQueries.at(-1).get('dataset'),'demo');
+    assert.equal(topicQueries.at(-1).get('revision'),'2873');
+    await map.getByRole('button',{name:'下一页'}).click();
+    await map.getByText('Page two').waitFor();
+    assert.equal(topicQueries.at(-1).get('after'),'p1');
+    await map.getByRole('button',{name:'上一页'}).click();
+    const evidence=map.locator('.topic-papers a').first();
+    assert.equal(await evidence.getAttribute('href'),'?dataset=demo&revision=2873&work=p1');
     await page.keyboard.press('Escape');
     assert.equal(await button('展开主题图谱').getAttribute('aria-expanded'),'false');
+    assert.ok(await page.locator('#open-topics').evaluate(el=>el===document.activeElement));
     await page.setViewportSize({width:320,height:740});
     await button('展开主题图谱').click();
-    await page.locator('[data-map-topic="data-mining"]').click();
+    await map.locator('[data-map-topic="data-mining"]').click();
+    await button('设为中心主题').click();
+    assert.equal(await map.locator('select').inputValue(),'data-mining');
+    assert.ok(await map.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await map.getByRole('link',{name:'按此主题检索题名'}).click();
     await page.waitForURL(/topic=data-mining/);
     assert.equal(await button('展开主题图谱').getAttribute('aria-expanded'),'false');
     await page.locator('.preview-open').first().click();

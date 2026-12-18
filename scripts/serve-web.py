@@ -16,7 +16,7 @@ CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
 IDENTIFIER = r"[a-zA-Z0-9_-]+"
 PUBLIC = re.compile(
     rf"/api/(?:reference|statistics|trends(?:/search|/download)?|works(?:/{IDENTIFIER}(?:/connections)?)?|papers/(?:resolve|search-expansions|external-search)"
-    rf"|scholars(?:/{IDENTIFIER}/(?:portal|fields))?|institutions(?:/{IDENTIFIER})?|fields/tree|graph(?:/path|/evidence)?)"
+    rf"|scholars(?:/{IDENTIFIER}/(?:portal|fields))?|institutions(?:/{IDENTIFIER})?|fields/tree|topic-network(?:/papers)?|graph(?:/path|/evidence)?)"
 )
 SEARCH_POST = {"/api/works/expansions", "/api/papers/external-search", "/api/trends/search", "/api/trends/download"}
 CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|checkpoints|tasks(?:/{IDENTIFIER}(?:/pages/\d+)?)?|paper-documents(?:/{IDENTIFIER}/(?:PDF|HTML))?)")

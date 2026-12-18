@@ -198,19 +198,6 @@
   const applyChanges = document.querySelector('#apply-changes');
   let lastSelection;
   let displayedQuery;
-  const art = document.querySelector('.discovery-art');
-  const mapToggle = art.querySelector('.map-toggle');
-  function showMap(expanded) {
-    art.classList.toggle('map-expanded',expanded);
-    mapToggle.setAttribute('aria-expanded',String(expanded));
-    mapToggle.title = expanded ? '收起主题图谱' : '展开主题图谱';
-    mapToggle.setAttribute('aria-label',mapToggle.title);
-    mapToggle.firstElementChild.className = 'icon ' + (expanded ? 'i-close' : 'i-expand');
-  }
-  mapToggle.addEventListener('click',()=>showMap(!art.classList.contains('map-expanded')));
-  art.addEventListener('keydown',e=>{
-    if(e.key==='Escape') {showMap(false);mapToggle.focus()}
-  });
   moreTopics.addEventListener('click', () => {
     const show = moreTopics.getAttribute('aria-expanded') !== 'true';
     moreTopics.setAttribute('aria-expanded',String(show));
@@ -613,6 +600,7 @@
   }
 
   function renderCatalog(data, state, allowAuto) {
+    window.TopicNetwork.setScope(data.dataset || form.elements.dataset.value,data.revision,state.get('topic'));
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
     const topicName = topic && (window.uiSource?.(topic) ?? topic.textContent);
     const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
@@ -797,11 +785,6 @@
         sort: 'year', field: null, work: null, view: null, page: null, revision: null });
     }
     clearTopic.hidden = !topic;
-    for (const node of art.querySelectorAll('[data-map-topic]')) {
-      node.href = topicLinks.find(link => link.dataset.topic === node.dataset.mapTopic).href;
-      if(node.dataset.mapTopic === topic) node.setAttribute('aria-current','true');
-      else node.removeAttribute('aria-current');
-    }
     clearTopic.href = changedUrl({ topic: null, work: null, page: null, revision: null });
     document.querySelector('[data-topic-hint]').hidden = !topic;
   }
@@ -861,7 +844,7 @@
 
   async function render(allowAuto=false) {
     document.querySelector('#view-actions .batch-tools')?.remove();
-    showMap(false);
+    window.TopicNetwork.pause();
     document.querySelector('dialog.quick-reader[open]')?.close();
     document.querySelector('.snapshot-tools').replaceChildren();
     displayedQuery = location.search;

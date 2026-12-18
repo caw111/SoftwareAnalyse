@@ -109,6 +109,41 @@ class PaperConnectionsTest {
         assertEquals(410, assertThrows(ApiException.class, () -> query(sameAuthor, null)).status);
     }
 
+    @Test void topicPairsLinkToTheSamePublishedPapersAcrossPages() throws Exception {
+        var network = app.getBean(TopicNetworkController.class);
+        var rows = new ArrayList<Fixture>();
+        for (int i=0;i<12;i++) rows.add(publish(i!=11,"Fixture",List.of(),List.of(),List.of(),""));
+        long v=rows.getLast().revision;
+        for (int i=0;i<rows.size();i++) {
+            var row=rows.get(i);
+            db.update("INSERT INTO paper_enrichment VALUES(?,?,?,NULL,NULL)",row.id,row.revision,v);
+            db.update("INSERT INTO paper_theme VALUES(?,?,?)",row.id,row.revision,"software-testing");
+            if (i!=9) db.update("INSERT INTO paper_theme VALUES(?,?,?)",row.id,row.revision,"data-mining");
+        }
+        db.update("UPDATE work_revision SET lifecycle_state='RETRACTED' WHERE id=?",rows.get(10).id);
+        assertTrue(json.valueToTree(network.network("demo",rows.get(9).revision)).get("edges").isEmpty());
+        var graph=json.valueToTree(network.network("demo",v));
+        assertEquals(2,graph.get("nodes").size());
+        assertEquals(10,graph.at("/nodes/0/papers").asInt());
+        assertEquals(1,graph.get("edges").size());
+        assertEquals(9,graph.at("/edges/0/papers").asInt());
+        assertEquals(1,json.valueToTree(network.network("real",v)).at("/edges/0/papers").asInt());
+        var first=json.valueToTree(network.papers("demo",v,"data-mining","software-testing",""));
+        assertTrue(first.get("hasMore").asBoolean());
+        var last=json.valueToTree(network.papers("demo",v,"software-testing","data-mining",first.at("/items/7/id").asText()));
+        assertFalse(last.get("hasMore").asBoolean());
+        var ids=new HashSet<String>();
+        for(var page:List.of(first,last)) for(var paper:page.get("items")) assertTrue(ids.add(paper.get("id").asText()));
+        assertEquals(9,ids.size());
+        for (int i=0;i<9;i++) assertTrue(ids.contains(rows.get(i).id));
+        assertThrows(ApiException.class,()->network.papers("demo",v,"unknown","",""));
+        assertThrows(ApiException.class,()->network.papers("demo",v,"data-mining","data-mining",""));
+        assertThrows(ApiException.class,()->network.network("other",v));
+        var mvc=MockMvcBuilders.webAppContextSetup(app).build();
+        mvc.perform(get("/api/topic-network").param("revision",String.valueOf(v))).andExpect(status().isOk());
+        mvc.perform(get("/api/topic-network/papers").param("topic","data-mining")).andExpect(status().isBadRequest());
+    }
+
     @Test void unpublishedClassificationDoesNotLeakAndUnknownThemesDoNotMatch() {
         var a = publish(true, "Fixture", List.of(), List.of(), List.of(), "");
         var b = publish(true, "Fixture", List.of(), List.of(), List.of(), "");

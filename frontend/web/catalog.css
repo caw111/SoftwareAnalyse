@@ -14,22 +14,8 @@ body:has(.search-region) {overflow-x:clip}
 .scope-row .type-select select {font-size:.85rem;height:34px;border-radius:inherit}
 .search-line .type-select {max-width:42%}
 .search-line .type-select select {max-width:100%;text-overflow:ellipsis;field-sizing:content}
-.discovery-art {position:relative;user-select:none}
-.constellation {position:absolute;inset:0;cursor:grab;outline-offset:-8px;touch-action:pan-y;overflow:clip}
-.constellation.rotating {cursor:grabbing}
-.constellation canvas {mask-image:linear-gradient(90deg,transparent,#000 15%,#000 88%,transparent),linear-gradient(transparent,#000 12%,#000 90%,transparent);mask-composite:intersect}
-.constellation a {
-  display:flex;position:absolute;white-space:nowrap;text-decoration:none;gap:6px;align-items:center;justify-content:center;
-  border:1px solid #92adff4a;color:#e0ebff;background:linear-gradient(110deg,#162645ef,#141e3bd9);
-  font-size:.8rem;letter-spacing:.035em;line-height:1.5;padding:6px 11px;border-radius:18px;box-shadow:0 0 25px #335ffd2b;
-}
-.constellation a:nth-of-type(2),.constellation a:nth-of-type(3) {background:linear-gradient(105deg,#2a2054ec,#211739df);color:#f3e7ff;border-color:#b694ff64;box-shadow:0 0 23px #875bff29}
-.constellation a:hover,.constellation a:focus-visible,.constellation [aria-current] {background:#313b77;color:white;border-color:#a4afff;box-shadow:0 0 25px #6b6fff75}
-.map-toggle,#back-top {z-index:2;display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:10px;border:1px solid #8295ca4d;background:#151d34bf;color:#afbce1}
-.map-toggle {position:absolute;right:10%;bottom:16px;font-size:.84rem}
-.map-toggle:hover,#back-top:hover {color:white;background:#252d53;border-color:#626fba}
-.map-expanded {width:98%;right:1%;top:4px;bottom:4px;z-index:3;border-radius:16px;background:radial-gradient(ellipse at center,#191e48,#0c0f20 80%);border:1px solid #3d4771}
-.map-expanded .map-toggle {right:12px;top:12px}
+#back-top {z-index:2;display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:10px;border:1px solid #8295ca4d;background:#151d34bf;color:#afbce1}
+#back-top:hover {color:white;background:#252d53;border-color:#626fba}
 .search-line {
   display:flex;align-items:center;width:var(--measure);padding:6px;position:relative;
   background:var(--panel);
@@ -317,7 +303,6 @@ html:has(.quick-reader[open]) {overflow:hidden}
 .shelf a:hover {background:#202946;border-color:#45568a;color:var(--ink)}
 
 @media (max-width:1399px) {
-  .constellation a {font-size:.76rem;padding:5px 9px}
 }
 @media (max-width:1200px) {
   .catalog-main {column-gap:20px;grid-template-columns:minmax(0,1fr) 290px}
@@ -338,7 +323,6 @@ html:has(.quick-reader[open]) {overflow:hidden}
   .result-card {padding:18px}
   .topic-search .topic-links {gap:7px}
   .search-line .primary-button {min-width:96px;padding-inline:13px}
-  .constellation a {padding:4px 7px}
 }
 @media (max-width:960px) {
   .catalog-main {display:block}
@@ -361,8 +345,6 @@ html:has(.quick-reader[open]) {overflow:hidden}
   .topic-search .topic-links {gap:6px}
 }
 @media (max-width:760px) {
-  .discovery-art:not(.map-expanded) .constellation a {display:none}
-  .discovery-art:not(.map-expanded) .map-toggle {right:16px;bottom:16px;width:30px;height:30px}
   .search-intro {pointer-events:none;position:relative}
   .topic-search {margin-top:14px}
   .result-title {font-size:1.15rem}
@@ -403,7 +385,6 @@ html:has(.quick-reader[open]) {overflow:hidden}
   .topic-search .topic-links a,.more-topics {font-size:.79rem}
   .topic-search .topic-links a {padding:2px 9px}
   .topic-search {gap:8px;justify-content:space-between}
-  .constellation a {font-size:11px;padding:3px 6px}
   .sort-by select,#advanced-search>summary,#external-search>summary {font-size:.8rem}
   .sort-by select {padding:0 17px 0 9px}
   .sort-by .icon {display:none}
@@ -451,12 +432,6 @@ html:has(.quick-reader[open]) {overflow:hidden}
 .catalog-rail .topic-search h2 {font-size:1.05rem;color:var(--ink);font-weight:620}
 .catalog-rail .topic-links {grid-area:2/1/3/-1;gap:8px}
 .catalog-rail .topic-links a {font-size:.82rem;border-radius:20px;white-space:normal}
-.catalog-rail .discovery-art:not(.map-expanded) {
-  height:190px;background:var(--raised);border-radius:12px;border:1px solid var(--line);
-}
-.catalog-rail .map-toggle {right:8px;bottom:8px}
-.catalog-rail .map-expanded {position:fixed;inset:6%;width:auto;z-index:10;box-shadow:0 0 0 100vmax #10101688}
-.catalog-rail .constellation a {font-size:.75rem;padding:4px 8px;box-shadow:none}
 .catalog-feed .result-card {border-radius:12px;border-color:var(--edge);padding:16px 18px}
 .result-card .result-title {line-height:1.42;margin-block:9px 6px;font-weight:650;letter-spacing:-.015em}
 .result-card .result-description {font-size:.92rem;line-height:1.7}

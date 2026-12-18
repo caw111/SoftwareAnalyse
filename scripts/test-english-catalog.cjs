@@ -26,6 +26,8 @@ async function audit() {
         {id:'s1',name:'Alice',bylineInstitutions:['University A','Lab B'],exampleWork:longTitle,exampleWorkYear:2025,exampleWorkId:'p1'},
         {id:'s2',name:'Bob',institutionName:'Institute C',bylineInstitutions:['Old affiliation'],exampleWork:'Unlinked title'}]},
       '/api/scholars/s1/fields':{fields:[]},
+      '/api/topic-network':{dataset:'demo',revision:7,nodes:[{topic:'databases',papers:1}],edges:[]},
+      '/api/topic-network/papers':{dataset:'demo',revision:7,items:[paper],hasMore:false},
       '/api/graph':graph,
     };
     fixtures['/api/scholars/s1/portal']={
@@ -65,6 +67,11 @@ async function audit() {
     await page.goto(home+'?dataset=demo&q=abc');
     await page.locator('.result-link').first().waitFor();
     await verify('catalog');
+    await page.locator('#open-topics').click();
+    await page.locator('.topic-papers a').first().waitFor();
+    await verify('topic network');
+    assert.equal(await page.locator('.topic-papers a').first().innerText(),paper.title);
+    await page.keyboard.press('Escape');
     assert.match(await page.locator('.choose-work').getAttribute('aria-label'),/^Select 论文$/);
     assert.equal(await page.locator('.result-link').first().innerText(),paper.title);
     assert.equal(await page.locator('.result-description').first().innerText(),paper.abstractSnippet);
