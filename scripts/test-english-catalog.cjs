@@ -14,6 +14,7 @@ async function audit() {
     const paper={id:'p1',title:'论文',type:'PAPER',year:2025,abstractText:'摘要',abstractSnippet:'摘要',contributors:[{name:'Author'}],citationCount:3,simulated:true,revision:7,contentRevision:5};
     const graph={dataset:'demo',revision:7,nodes:[{id:'p',name:'A. Name'},{id:'q',name:'B. Name'}],
       edges:[{source:'p',target:'q',weight:2}],metrics:{nodes:2,edges:1,totalPapers:2,isolatedNodes:0,unidentifiedContributions:0},notes:'Fixture'};
+    const longTitle='LLM-Based Test-Driven Interactive Code Generation: User Study and Empirical Evaluation ' + 'x'.repeat(80);
     const fixtures={
       '/api/works':{revision:7,dataset:'demo',page:0,size:10,maxPage:1000,total:22,items:[paper]},
       '/api/works/p1':paper,
@@ -22,8 +23,8 @@ async function audit() {
       '/api/reference':{institutions:[],sourceInstitutions:[],fields:[]},
       '/api/statistics':{revision:7,metrics:{total:1,papers:1,citationKnown:0,openPapers:0},types:[{type:'PAPER',count:1}],years:[{year:2025,count:1}]},
       '/api/scholars':{revision:7,page:0,size:20,total:2,items:[
-        {id:'s1',name:'Alice',bylineInstitutions:['University A','Lab B'],exampleWork:'Example',exampleWorkYear:2025,exampleWorkId:'p1'},
-        {id:'s2',name:'Bob',institutionName:'Institute C',bylineInstitutions:['Old affiliation']}]},
+        {id:'s1',name:'Alice',bylineInstitutions:['University A','Lab B'],exampleWork:longTitle,exampleWorkYear:2025,exampleWorkId:'p1'},
+        {id:'s2',name:'Bob',institutionName:'Institute C',bylineInstitutions:['Old affiliation'],exampleWork:'Unlinked title'}]},
       '/api/graph':graph,
     };
     await page.route('**/*',async route=>{
@@ -92,7 +93,25 @@ async function audit() {
         await rows.first().waitFor();
         assert.match(await rows.first().innerText(),/Affiliation · University A · Lab B/);
         assert.match(await rows.last().innerText(),/Profile institution · Institute C/);
-        assert.equal(await page.locator('.entry-fields a').getAttribute('href'),'./?dataset=demo&revision=7&work=p1');
+        const title=page.locator('.entry-fields a');
+        assert.equal(await title.getAttribute('href'),'./?dataset=demo&revision=7&work=p1');
+        assert.equal(await title.innerText(),longTitle);
+        assert.equal(await page.locator('.entry-fields bdi').innerText(),'Unlinked title');
+        for(const width of [1793,1100,320,390]){
+          await page.setViewportSize({width,height:844});
+          const tabsFit=await page.locator('#directory-nav a').evaluateAll(tabs=>tabs.every(tab=>tab.scrollWidth<=tab.clientWidth+1));
+          assert.ok(tabsFit,'Directory links should not run together at '+width+'px');
+          const readable=await title.evaluate(link=>{
+            const style=getComputedStyle(link);
+            const meta=link.closest('.entry-meta').getBoundingClientRect();
+            const label=link.previousElementSibling.getBoundingClientRect();
+            const box=link.getBoundingClientRect();
+            return !link.translate && style.padding==='0px' && style.borderWidth==='0px' &&
+              box.top>=label.bottom && box.bottom<=meta.bottom+1 && box.left>=meta.left-1 && box.right<=meta.right+1 &&
+              link.scrollWidth<=link.clientWidth+1 && link.scrollHeight<=link.clientHeight+1;
+          });
+          assert.ok(readable,'The complete paper title should wrap below its label at '+width+'px');
+        }
       }
       if(view==='network'){
         await page.locator('canvas').waitFor();
@@ -103,6 +122,11 @@ async function audit() {
         await page.locator('[data-language="en"]').evaluate(button=>button.click());
       }
       await verify(view);
+      if(view==='scholars'){
+        await page.locator('.entry-fields a').press('Enter');
+        await page.locator('.detail-title').waitFor();
+        assert.equal(await page.locator('.detail-title').innerText(),paper.title);
+      }
     }
     // The production catalog is too large for a full graph and has no demo scholars.
     const graphPage = home + 'directory.html?view=network';
