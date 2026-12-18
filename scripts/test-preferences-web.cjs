@@ -1,6 +1,37 @@
 // For a disposable local APP_DEMO instance. Logins below are limited to the local demo roles.
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
+// Hold the deferred controls back, as on a cold load. CSS must already fit the rail.
+async function checkInitialHeader(page, base, appearance) {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const pause = async route => { await pending; await route.continue(); };
+  await page.route('**/preferences.js', pause);
+  const measure = () => page.locator('.header-inner').evaluate(header => {
+    const rail = header.closest('header').getBoundingClientRect();
+    return [...header.querySelectorAll('.brand,nav a')].map(el => {
+      const box = el.getBoundingClientRect();
+      return {top:box.top, bottom:box.bottom, height:box.height, inside:box.left>=rail.left && box.right<=rail.right+1};
+    });
+  });
+  let initial;
+  try {
+    await page.goto(new URL('account.html?dataset=demo',base).href,{waitUntil:'commit'});
+    await page.locator('#account-main > .loading-state').waitFor();
+    await page.waitForFunction(() => document.querySelector('link[href="preferences.css"]')?.sheet != null);
+    assert.equal(await page.locator('.pref-tools').count(),0);
+    assert.equal(await page.locator('html').getAttribute('data-appearance'),appearance);
+    initial = await measure();
+    assert.equal(initial.length,5);
+    assert.ok(initial.every((row,i) => row.inside && row.height<60 && (!i || row.top>=initial[i-1].bottom)), JSON.stringify(initial));
+  } finally {
+    release();
+  }
+  await page.locator('.service-trigger').waitFor();
+  await page.unroute('**/preferences.js',pause);
+  const ready = await measure();
+  assert.ok(initial.every((row,i) => Math.abs(row.top-ready[i].top)<1));
+}
 async function exercisePreferences(browser, base) {
   const url = new URL(base);
   assert.ok(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname));
@@ -54,6 +85,10 @@ async function exercisePreferences(browser, base) {
     await page.setViewportSize({width:1250,height:830});
   };
   try {
+    await checkInitialHeader(page,base,'light');
+    await page.evaluate(()=>localStorage.setItem('academic-display-v1',JSON.stringify({appearance:'dark'})));
+    await checkInitialHeader(page,base,'dark');
+    await page.evaluate(()=>localStorage.removeItem('academic-display-v1'));
     await page.goto(new URL('?dataset=demo', base).href);
     const q = page.locator('.query-label input');
     const select = page.locator('select[name=type]');
