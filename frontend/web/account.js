@@ -220,7 +220,10 @@ function displayDesk() {
   const route = section || Object.hasOwn(workspaceTools(user),tab) || tab === 'claim' ? tab : 'workspace';
   const labels = {library:'我的收藏',reading:'阅读记录',searches:'检索历史',claim:'申请详情',...workspaceTools(user)};
   const home = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
-  const page = labels[route] || home;
+  const inConsole = route === 'admin' && user.role === 'ADMIN';
+  workspace.classList.toggle('in-console',inConsole);
+  document.querySelector('#console-link').hidden = inConsole || user.role !== 'ADMIN';
+  const page = inConsole ? '管理后台' : (labels[route] || home);
   const groups = {
     '收藏与阅读':['library','reading','searches','lab','compare'],
     '订阅与通知':['subscriptions','inbox'],
@@ -229,7 +232,7 @@ function displayDesk() {
     '数据管理':['admin','crawl']
   };
   const group = Object.keys(groups).find(key => groups[key].includes(route));
-  document.querySelector('#workspace-title').textContent = group || home;
+  document.querySelector('#workspace-title').textContent = inConsole ? page : (group || home);
   window.setPageTitle(page);
   for (const item of deskNav.querySelectorAll('[data-desk]')) {
     if (item.dataset.desk === route) item.setAttribute('aria-current', 'page');

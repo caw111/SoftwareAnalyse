@@ -29,7 +29,7 @@ AUTH_COOKIE_ROUTES = {"/api/auth/login", "/api/auth/restore", "/api/auth/logout"
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me|restore)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
     rf"|me/library(?:/(?:selection|favorite|reading|search|remove|clear|folder))?"
-    rf"|admin/dashboard(?:/claims|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
+    rf"|admin/dashboard(?:/claims|/users|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
     rf"|me/outcome-archives|me/outcome-merge-archives|me/feedback|feedback(?:/challenge|/{IDENTIFIER}(?:/status|/supplement)?)?"
     rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts/{IDENTIFIER})?)"
     rf"|admin/(?:authorizations(?:/{IDENTIFIER})?|matches(?:/(?:sources|candidates|{IDENTIFIER})(?:/refresh)?)?)"

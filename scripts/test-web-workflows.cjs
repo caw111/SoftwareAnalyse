@@ -293,6 +293,8 @@ async function testWorkflows(browser, origin) {
     await applicant.getByRole('heading', {name:'我的申请'}).waitFor();
     if (await button(applicant, '来源采集').count()) throw Error('普通用户看到了管理员采集入口。');
     assert.equal(await button(applicant,'管理与治理').count(),0);
+    assert.ok(await applicant.locator('#console-link').isHidden());
+    assert.ok(await applicant.locator('#account-menu a[data-route-name=admin]').isHidden());
     await button(applicant,'个人资料').click();
     await applicant.getByLabel('个人简介').fill('桌面功能迁移验收');
     await button(applicant,'保存个人资料').click();
@@ -312,6 +314,24 @@ async function testWorkflows(browser, origin) {
     await button(applicant, '提交审核').click();
     await state(applicant, 'PENDING_REVIEW');
 
+    await reviewer.locator('#console-link').click();
+    await reviewer.locator('#queue-heading').waitFor();
+    assert.equal(await reviewer.locator('.registration-chart li').count(),7);
+    await button(reviewer,'用户目录').click();
+    await reviewer.locator('.console-users').waitFor();
+    await reviewer.getByLabel('用户名或显示名称').fill(username);
+    await reviewer.getByLabel('账号角色').selectOption('ADMIN');
+    await button(reviewer,'查询用户').click();
+    await reviewer.getByText('没有符合条件的用户。').waitFor();
+    await reviewer.getByLabel('账号角色').selectOption('USER');
+    await button(reviewer,'查询用户').click();
+    await reviewer.locator('.console-users li').filter({hasText:displayName}).waitFor();
+    assert.equal(await reviewer.locator('.console-users li').count(),1);
+    await button(reviewer,'总览与待办').click();
+    await reviewer.locator('a[href="#workspace/IDENTITY:PENDING_REVIEW"]').click();
+    await reviewer.locator('.review-filters').waitFor();
+    assert.equal(await reviewer.getByLabel('申请类型').inputValue(),'IDENTITY');
+    assert.equal(await reviewer.getByLabel('审核状态').inputValue(),'PENDING_REVIEW');
     await button(reviewer, '刷新').click();
     await reviewer.locator('.claim-row').filter({ hasText: displayName }).click();
     await state(reviewer, 'PENDING_REVIEW');

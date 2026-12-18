@@ -79,7 +79,7 @@
   trigger.popoverTargetElement = menu;
   document.body.append(menu);
   for (const [route,label] of [
-    ['workspace','个人工作台'], ['profile','个人资料'], ['library','我的收藏'],
+    ['workspace','个人工作台'], ['admin','管理后台'], ['profile','个人资料'], ['library','我的收藏'],
     ['reading','阅读记录'], ['searches','检索历史'], ['privacy','账号与隐私']
   ]) {
     const link = document.createElement('a');
@@ -113,6 +113,7 @@
     if (menu.matches(':popover-open')) menu.hidePopover();
     trigger.textContent = name || '';
     trigger.title = name || '';
+    menu.querySelector('[data-route-name=admin]').hidden = profile?.role !== 'ADMIN';
     trigger.hidden = !name;
     login.hidden = !!name;
   }

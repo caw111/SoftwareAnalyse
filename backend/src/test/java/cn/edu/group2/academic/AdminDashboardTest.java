@@ -61,10 +61,27 @@ class AdminDashboardTest {
         for(int page=0;(long)page*50<total;page++) for(var row:json.valueToTree(dashboard.imports(page,50,upper,admin)).get("items")) assertTrue(ids.add(row.get("id").asText()));
         assertEquals(total,ids.size());assertTrue(ids.containsAll(expected));assertFalse(ids.contains(later));assertEquals(100,json.valueToTree(dashboard.imports(null,20,null,admin)).size());
     }
+    @Test void directoryLimitsFieldsAndFiltersNamesAndRoles() throws Exception {
+        var person = user("RESEARCHER");
+        var token = auth.login("admin","DemoPass2026!").get("token").toString();
+        var path = "/api/admin/dashboard/users?q=" + person.username().toUpperCase(Locale.ROOT);
+        var result = json.readTree(get(path+"&role=RESEARCHER",token).body());
+        assertEquals(1,result.get("total").asInt());
+        var row = result.get("items").get(0);
+        assertEquals(person.username(),row.get("username").asText());
+        assertEquals(6,row.size());
+        for (String key : List.of("displayName","createdAt","role","orcidVerified","linked")) assertTrue(row.has(key));
+        assertEquals(0,json.readTree(get(path+"&role=USER",token).body()).get("total").asInt());
+        assertTrue(json.readTree(get(path+"&page=1",token).body()).get("items").isEmpty());
+        assertEquals(0,json.valueToTree(dashboard.users("%","",0,20,admin)).get("total").asInt());
+        var days=summary().get("registrations");
+        assertEquals(7,days.size());
+        assertTrue(days.get(6).asLong()>0);
+    }
     @Test void publicHttpRejectsNonAdminAndMalformedPaginationAndPreservesLegacyArrays() throws Exception {
         String token=auth.login("admin","DemoPass2026!").get("token").toString();var ordinary=user("USER");String other=auth.login(ordinary.username(),"DashboardTest2026!").get("token").toString();
-        for(String path:List.of("/api/admin/dashboard","/api/admin/dashboard/claims","/api/admin/dashboard/index-attention","/api/admin/imports?page=0","/api/admin/audit?page=0")) {assertEquals(401,get(path,null).statusCode());assertEquals(403,get(path,other).statusCode());}
-        for(String path:List.of("/api/admin/dashboard/claims?kind=INVALID","/api/admin/dashboard/claims?state=INVALID","/api/admin/dashboard/index-attention?page=-1","/api/admin/imports?page=0&size=101","/api/admin/audit?page=-1","/api/admin/audit?page=0&snapshot=-1")) assertEquals(400,get(path,token).statusCode());
+        for(String path:List.of("/api/admin/dashboard","/api/admin/dashboard/users","/api/admin/dashboard/claims","/api/admin/dashboard/index-attention","/api/admin/imports?page=0","/api/admin/audit?page=0")) {assertEquals(401,get(path,null).statusCode());assertEquals(403,get(path,other).statusCode());}
+        for(String path:List.of("/api/admin/dashboard/users?role=INVALID","/api/admin/dashboard/users?size=101","/api/admin/dashboard/claims?kind=INVALID","/api/admin/dashboard/claims?state=INVALID","/api/admin/dashboard/index-attention?page=-1","/api/admin/imports?page=0&size=101","/api/admin/audit?page=-1","/api/admin/audit?page=0&snapshot=-1")) assertEquals(400,get(path,token).statusCode());
         assertTrue(json.readTree(get("/api/admin/imports",token).body()).isArray());assertTrue(json.readTree(get("/api/admin/audit",token).body()).isArray());
         assertTrue(json.readTree(get("/api/admin/imports?page=0",token).body()).get("items").isArray());assertTrue(json.readTree(get("/api/admin/audit?page=0",token).body()).get("items").isArray());
     }
