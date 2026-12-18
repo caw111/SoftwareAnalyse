@@ -159,6 +159,63 @@ class ResearchFlowTest {
         call(other,"GET",search+term,null,403);
     }
 
+    class InvitationSignals implements AutoCloseable {
+        final java.util.concurrent.BlockingQueue<String> signals=new java.util.concurrent.LinkedBlockingQueue<>();
+        final java.io.InputStream body;
+
+        InvitationSignals(String token)throws Exception{
+            var response=client.send(request(token,"teams/invitations/stream").timeout(java.time.Duration.ofSeconds(10)).GET().build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+            body=response.body();
+            assertEquals(200,response.statusCode());
+            assertTrue(response.headers().firstValue("Content-Type").orElseThrow().startsWith("text/event-stream"));
+            assertEquals("no",response.headers().firstValue("X-Accel-Buffering").orElseThrow());
+            assertTrue(response.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+            Thread.startVirtualThread(()->{
+                try(var reader=new java.io.BufferedReader(new java.io.InputStreamReader(body,java.nio.charset.StandardCharsets.UTF_8))){
+                    String line;
+                    while((line=reader.readLine())!=null)if(line.startsWith("data:"))signals.add(line);
+                }catch(java.io.IOException closed){ /* stream was cancelled */ }
+            });
+            assertEquals("data:ready",next());
+        }
+        String next()throws InterruptedException{return signals.poll(5,java.util.concurrent.TimeUnit.SECONDS);}
+        @Override public void close()throws java.io.IOException{body.close();}
+    }
+
+    @Test void invitationSignalsArePrivateAndFollowCommittedMembershipChanges(
+            @Autowired org.springframework.context.ApplicationEventPublisher publisher)throws Exception{
+        call(null,"GET","teams/invitations/stream",null,401);
+        String team="teams/"+post(owner,"teams",Map.of("title","推送验证","dataset","real")).get("id").asText();
+        var userId=(String)db.one("SELECT id FROM app_user WHERE username=?",second).get("id");
+        try(var recipient=new InvitationSignals(other);var secondTab=new InvitationSignals(other);
+            var unrelated=new InvitationSignals(owner)){
+            tx.executeWithoutResult(status->{
+                publisher.publishEvent(new CollaborationService.InvitationsChanged(Set.of(userId)));
+                status.setRollbackOnly();
+            });
+            assertNull(recipient.signals.poll(200,java.util.concurrent.TimeUnit.MILLISECONDS));
+            for(int version:List.of(1,3,5,8)){
+                post(owner,team,Map.of("action","INVITE","username",second,"version",version));
+                assertEquals("data:changed",recipient.next());
+                assertEquals("data:changed",secondTab.next());
+                assertEquals(1,get(other,"teams/invitations").size());
+                switch(version){
+                    case 1 -> post(owner,team,Map.of("action","REMOVE","username",second,"version",2));
+                    case 3 -> post(other,team,Map.of("action","DECLINE","version",4));
+                    case 5 -> post(other,team,Map.of("action","ACCEPT","version",6));
+                    case 8 -> call(owner,"DELETE",team+"?version=9",null,200);
+                }
+                assertEquals("data:changed",recipient.next());
+                assertEquals("data:changed",secondTab.next());
+                assertEquals(0,get(other,"teams/invitations").size());
+                if(version==5)post(other,team,Map.of("action","LEAVE","version",7));
+            }
+            assertTrue(unrelated.signals.isEmpty());
+            assertTrue(recipient.signals.isEmpty());
+        }
+    }
+
     @Test void invitationInboxTracksDecisionsAndRevocationAcrossCatalogs()throws Exception {
         String inbox="teams/invitations";
         call(null,"GET",inbox,null,401);

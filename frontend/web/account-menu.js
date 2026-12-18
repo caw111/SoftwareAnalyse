@@ -116,7 +116,8 @@
   alert.className = 'team-invitation-alert';
   alert.setAttribute('role','status');
   document.querySelector('.site-header').after(alert);
-  let session, pending, interval, lastResult;
+  let session, pending, stream, reconnect, backoff, lastResult;
+  let retryRead, readDelay = 1000;
   function showInvitations(items) {
     const result = JSON.stringify(items);
     if (lastResult === result) return;
@@ -143,7 +144,10 @@
     menu.prepend(invitationsLink);
   }
   async function refreshInvitations() {
-    if (!session || pending || document.hidden) return;
+    if (!session || document.hidden) return;
+    clearTimeout(retryRead);
+    // An event arriving during a previous read must not get lost behind that response.
+    pending?.abort();
     const token = session;
     const request = pending = new AbortController();
     try {
@@ -158,16 +162,76 @@
       if (!response.ok) throw Error();
       const items = await response.json();
       if (!Array.isArray(items)) throw Error();
-      if (pending === request && sessionStorage.getItem('academic-workspace-session') === token) showInvitations(items);
+      if (pending === request && sessionStorage.getItem('academic-workspace-session') === token) {
+        readDelay = 1000;
+        showInvitations(items);
+      }
     } catch {
-      if (pending === request && lastResult === undefined) showInvitations(null);
+      if (pending === request) {
+        if (lastResult === undefined) showInvitations(null);
+        retryRead = setTimeout(refreshInvitations,readDelay);
+        readDelay = Math.min(readDelay*2,15000);
+      }
     } finally {
       if (pending === request) pending = null;
     }
   }
+  function stopStream() {
+    clearTimeout(reconnect);
+    clearTimeout(retryRead);
+    stream?.abort();
+    stream = null;
+  }
+  async function connectInvitations() {
+    if (!session || document.hidden || stream) return;
+    clearTimeout(reconnect);
+    const connection = stream = new AbortController();
+    let watchdog = setTimeout(()=>connection.abort(),5000);
+    try {
+      // Auth stays in the header. The stream only invalidates the authenticated snapshot.
+      const response = await fetch('/api/teams/invitations/stream',{
+        headers:{Authorization:'Bearer '+session,Accept:'text/event-stream, application/json'},
+        cache:'no-store',credentials:'omit',redirect:'error',signal:connection.signal
+      });
+      if (stream !== connection) return;
+      if (response.status === 401) {
+        watchInvitations(null);
+        return;
+      }
+      if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) return;
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      while (stream === connection) {
+        const {value,done} = await reader.read();
+        if (done || stream !== connection) break;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(()=>connection.abort(),40000);
+        buffer = (buffer+value).replaceAll('\r\n','\n');
+        const end = buffer.lastIndexOf('\n\n');
+        if (end<0) continue;
+        // A ready event on every reconnect catches changes made while offline.
+        // Comment-only heartbeats keep the proxy alive without querying the database.
+        if (/^data:/m.test(buffer.slice(0,end))) {
+          backoff = 1000;
+          refreshInvitations();
+        }
+        buffer = buffer.slice(end+2);
+      }
+    } catch { /* Reconnect below, including when a gateway drops an idle connection. */ }
+    finally {
+      clearTimeout(watchdog);
+      connection.abort();
+      if (stream === connection) {
+        stream = null;
+        refreshInvitations();
+        reconnect = setTimeout(connectInvitations,backoff);
+        backoff = Math.min(backoff*2,15000);
+      }
+    }
+  }
   function watchInvitations(token) {
     if (token === session) return;
-    clearInterval(interval);
+    stopStream();
     pending?.abort();
     pending = null;
     lastResult = undefined;
@@ -175,11 +239,15 @@
     alert.replaceChildren();
     invitationsLink.remove();
     trigger.classList.remove('has-invitations');
-    if (!token) return;
-    refreshInvitations();
-    interval = setInterval(refreshInvitations,30000);
+    backoff = readDelay = 1000;
+    connectInvitations();
   }
-  document.addEventListener('visibilitychange',refreshInvitations);
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) stopStream();
+    else connectInvitations();
+  });
+  window.addEventListener('offline',stopStream);
+  window.addEventListener('online',connectInvitations);
   window.addEventListener('focus',refreshInvitations);
   window.addEventListener('pagehide',() => watchInvitations(null));
 
