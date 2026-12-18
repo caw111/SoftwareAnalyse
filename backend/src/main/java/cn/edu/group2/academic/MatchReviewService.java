@@ -21,15 +21,25 @@ public class MatchReviewService {
     private static String aliasHash(String value) {return AuthService.hash(InstitutionService.key(value));}
     private Map<String,Object> page(List<Map<String,Object>> items,long total,int page,int size) {return Map.of("items",items,"total",total,"page",page,"size",size);}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,timeout=30)
-    public Object sources(String kind,String workId,int page,int size,AuthService.Actor actor) {
+    public Object sources(String kind,String workId,int page,int size,boolean quick,AuthService.Actor actor) {
         actor.admin();kind(kind);paging(page,size);
         String filter=" FROM contributor c JOIN work w ON w.id=c.work_id WHERE w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_redirect_current r WHERE r.source_id=w.id)";
         filter+=kind.equals("PERSON")?" AND c.scholar_id IS NULL":" AND c.raw_affiliations_json<>'[]'";
         var args=new ArrayList<Object>();if(!workId.isBlank()) {filter+=" AND w.id=?";args.add(workId);}
-        long total=db.count("SELECT COUNT(*)"+filter,args.toArray());var paged=new ArrayList<>(args);paged.add(size);paged.add((long)page*size);
-        var items=db.rows("SELECT c.*,w.title,w.type,w.simulated,w.revision AS base_revision"+filter+" ORDER BY w.created_at DESC,w.id,c.position LIMIT ? OFFSET ?",paged.toArray());
+        // The web queue only needs a next-page flag. Follow the contributor primary key
+        // so a page never requires sorting the entire catalog by the work's creation time.
+        // The default retains the exact count and ordering expected by the desktop client.
+        String order=quick?"c.work_id,c.position":"w.created_at DESC,w.id,c.position";
+        var paged=new ArrayList<>(args);
+        paged.add(quick?size+1:size);
+        paged.add((long)page*size);
+        var rows=db.rows("SELECT c.*,w.title,w.type,w.simulated,w.revision AS base_revision"+filter+" ORDER BY "+order+" LIMIT ? OFFSET ?",paged.toArray());
+        var items=rows.subList(0,Math.min(size,rows.size()));
         for(var row:items) enrichSource(row);
-        return page(items,total,page,size);
+        if(!quick) return page(items,db.count("SELECT COUNT(*)"+filter,args.toArray()),page,size);
+        boolean more=rows.size()>size;
+        boolean atLimit=(long)(page+1)*size>=10000;
+        return Map.of("items",items,"page",page,"size",size,"hasMore",more&&!atLimit,"windowEnd",more&&atLimit);
     }
     private void enrichSource(Map<String,Object> row) {
         var raw=rawAffiliations(row);row.put("rawAffiliations",raw);

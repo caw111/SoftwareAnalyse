@@ -327,6 +327,30 @@ async function exercise(page,base) {
     emailDomain:'',rorId:'',reason},reason,evidenceUrl:proof,duplicatesReviewed:true});
   await merge('institution-merge',tag,tag+'i','/institution-merges');
   console.log('PASS work and institution merges on disposable records');
+
+  const manyPeople={...sample,title:'多署名分页 '+tag,sourceKey:tag+'pages',doi:sample.doi+'pages',
+    contributors:Array.from({length:21},(_,index)=>({name:'分页作者'+index,role:'AUTHOR',rawAffiliations:[]}))};
+  await api('admin/imports',{requestKey:tag+'pages',sourceName:'Page test '+tag,works:[manyPeople]});
+  const manyId=(await api('admin/lifecycle?q='+encodeURIComponent(manyPeople.title))).items[0].id;
+  p=await route('sources');
+  await fill(p,'workId',manyId);
+  await by(p,'查找').click();
+  const sourcePage=async (pageNo,count)=>{
+    await p.getByText('第 '+pageNo+' 页',{exact:true}).waitFor();
+    await p.locator('[aria-busy]').waitFor({state:'hidden'});
+    assert.equal(await list.getByRole('button').count(),count);
+    await p.getByText('本页记录',{exact:true}).waitFor();
+  };
+  await sourcePage(1,20);
+  await by(p,'下一页').click();
+  await sourcePage(2,1);
+  assert.equal(await by(p,'下一页').isDisabled(),true);
+  await by(p,'刷新列表').click();
+  await sourcePage(2,1);
+  await by(p,'上一页').click();
+  await sourcePage(1,20);
+  assert.equal(await p.locator('[name=workId]').inputValue(),manyId);
+  console.log('PASS paging signatures without an exact total');
   assert.deepEqual(errors,[]);
 }
 

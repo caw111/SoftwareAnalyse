@@ -74,6 +74,31 @@ class MatchReviewIntegrationTest {
         String full=first15+(check==10?"X":Integer.toString(check));return full.replaceAll("(.{4})(?!$)","$1-");
     }
 
+    @Test void fastSourcePagesUseOneExtraRowAndPreserveTheDefaultCount() throws Exception {
+        var work=paper(true,person("甲","","一所大学"),person("乙",""),person("丙","","二所大学"));
+        String path="/api/admin/matches/sources?quick=true&workId="+work.id()+"&size=2";
+        var first=ok("GET",path,null);
+        var last=ok("GET",path+"&page=1",null);
+        assertFalse(first.has("total"));
+        assertTrue(first.get("hasMore").asBoolean());
+        assertFalse(first.get("windowEnd").asBoolean());
+        assertEquals(2,first.get("items").size());
+        assertEquals(1,last.get("items").size());
+        assertFalse(last.get("hasMore").asBoolean());
+        var exact=sources(work,"PERSON");
+        assertEquals(3,exact.get("total").asInt());
+        assertEquals(exact.get("items").get(0),first.get("items").get(0));
+        assertEquals(exact.get("items").get(1),first.get("items").get(1));
+        assertEquals(exact.get("items").get(2),last.get("items").get(0));
+        var units=ok("GET",path+"&kind=INSTITUTION",null);
+        assertEquals(2,units.get("items").size());
+        assertFalse(units.get("hasMore").asBoolean());
+        assertEquals("二所大学",units.get("items").get(1).get("unmatchedAffiliations").get(0).asText());
+        assertEquals(0,ok("GET",path+"&page=2",null).get("items").size());
+        assertEquals(400,request("GET",path+"&page=5000",null,adminToken).statusCode());
+        assertEquals(401,request("GET",path,null,null).statusCode());
+    }
+
     @Test void ambiguousNameCandidatesKeepIndependentIdsWithoutChangingSourceOrAuthorizations() throws Exception {
         String name="同名候选"+Db.id().substring(0,8),one=scholar(name,true,null),two=scholar(name,true,null),real=scholar(name,false,null);
         var work=paper(true,person(name,"","未核验来源单位"));long old=release();
