@@ -76,6 +76,22 @@ class CatalogRetentionIntegrationTest {
         assertThrows(IllegalArgumentException.class,()->new CatalogReleaseService(db,0));assertThrows(IllegalArgumentException.class,()->new CatalogReleaseService(db,Long.MAX_VALUE));
         expired(()->releases.resolve(-1L));expired(()->releases.resolve(latest()+1));
     }
+    @Test void warmedOptionsAreSharedButNeverCrossCatalogOrRetentionBoundaries() throws Exception {
+        long revision=publish(paper("options","候选项预加载",1000));
+        var job=catalog.warmCatalogOptions(revision,0).orElseThrow();
+        var options=job.get(15,TimeUnit.SECONDS);
+        assertSame(options,catalog.catalogOptions(revision,"real"));
+        assertTrue(catalog.warmCatalogOptions(revision,0).isEmpty());
+        assertNotSame(options,catalog.catalogOptions(revision,"demo"));
+        long current=publish(paper("options","新目录候选项",2000));
+        assertEquals(current,catalog.warmCatalogOptions(current,60_000).orElseThrow().get(15,TimeUnit.SECONDS).get("revision"));
+        long next=publish(paper("options","连续发布",3000));
+        assertTrue(catalog.warmCatalogOptions(next,60_000).isEmpty());
+        assertEquals(next,catalog.catalogOptions(null,"real").get("revision"));
+        expireThrough(revision);
+        expiredEndpoint("/api/reference?dataset=real",revision);
+    }
+
     @Test void cachedRequestsKeepExactPreferenceDatasetAndRetentionBoundaries() throws Exception {
         long old=publish(paper("hot","缓存题名",1000));
         String doi="10.55556/"+scope+"-hot";
