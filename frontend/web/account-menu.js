@@ -213,6 +213,9 @@
         // Comment-only heartbeats keep the proxy alive without querying the database.
         if (/^data:/m.test(buffer.slice(0,end))) {
           backoff = 1000;
+          // Include the first ready event. Membership can change between loading a page
+          // and opening the stream, even when the invitation list stays empty.
+          document.dispatchEvent(new Event('academic:team-update'));
           refreshInvitations();
         }
         buffer = buffer.slice(end+2);

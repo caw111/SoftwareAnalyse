@@ -46,7 +46,8 @@ public class CollaborationService implements ResearchBlockPolicy {
     }
     private void tell(String user,Map<String,Object> team,long version,String category,String title) {
         String id=team.get("id").toString();
-        String target=category.equals("INVITE")?"teamId":"team";
+        // Applicants notify the owner, who can open the member list directly.
+        String target=category.equals("INVITE") && !user.equals(team.get("ownerId"))?"teamId":"team";
         events.publish(user,category,id,Long.toString(version),title,
             "community.html?dataset="+team.get("dataset")+"&teams=1&"+target+"="+id);
     }
@@ -61,6 +62,7 @@ public class CollaborationService implements ResearchBlockPolicy {
         db.update("INSERT INTO research_team(id,owner_id,dataset,title,summary,discoverable,created_at) VALUES(?,?,?,?,?,?,?)",
                 id,user,dataset,name.strip(),summary,visible,Db.now());
         enroll(id,user,"OWNER","ACTIVE");
+        signalTeam(Set.of(user));
         return Map.of("id",id);
     }
     public Object groups(String user,String dataset){
@@ -154,28 +156,28 @@ public class CollaborationService implements ResearchBlockPolicy {
         if (s==null || s.isBlank())throw ApiException.bad("请填写内容");
         return s.strip();
     }
-    record InvitationsChanged(Set<String> recipients) {}
+    record TeamChanged(Set<String> recipients) {}
 
-    // The version is shared by the whole team. Existing invitees must also see a new
-    // version when someone else joins or when the team owner changes.
-    private Set<String> inviteesBeforeChange(String id){
+    // Take the snapshot before deleting membership rows. Removed users and pending
+    // invitees need to invalidate their old view, even after the team disappears.
+    private Set<String> teamRecipients(String id,boolean includeApplicants){
         var recipients=new HashSet<String>();
-        for(var row:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND state='INVITED'",id))
+        for(var row:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND (state<>'PENDING' OR ?)",id,includeApplicants))
             recipients.add((String)row.get("userId"));
         return recipients;
     }
 
-    private void signalInvitations(Set<String> recipients){
-        if(!recipients.isEmpty())publisher.publishEvent(new InvitationsChanged(Set.copyOf(recipients)));
+    private void signalTeam(Set<String> recipients){
+        if(!recipients.isEmpty())publisher.publishEvent(new TeamChanged(Set.copyOf(recipients)));
     }
 
     @Transactional
     public Object dissolve(String id,String user,long version){
         if(db.rows("SELECT id FROM research_team WHERE id=? AND owner_id=? AND version=? FOR UPDATE",id,user,version).isEmpty())
             throw ApiException.conflict("仅组长可按当前版本解散课题组");
-        var recipients=inviteesBeforeChange(id);
+        var recipients=teamRecipients(id,true);
         db.update("DELETE FROM research_team WHERE id=?",id);
-        signalInvitations(recipients);
+        signalTeam(recipients);
         return Map.of("removed",true);
     }
 
@@ -188,11 +190,12 @@ public class CollaborationService implements ResearchBlockPolicy {
         if (role.isEmpty() && !Set.of("ACCEPT","DECLINE","APPLY").contains(c.action())) throw ApiException.forbidden();
         if (!c.action().equals("LEAVE") && !c.action().equals("DECLINE"))canInteract(user);
         if (version!=c.version())throw ApiException.conflict("成员或组库已变更，请刷新后重试");
-        var recipients=inviteesBeforeChange(id);
+        var recipients=teamRecipients(id,false);
         switch (c.action()) {
             case "APPLY" -> {
                 if (!Boolean.TRUE.equals(team.get("discoverable")) || blocked(user,owner)) throw ApiException.forbidden();
                 if (db.count("SELECT COUNT(*) FROM team_member WHERE team_id=? AND user_id=?",id,user)>0)throw ApiException.conflict("已提交申请或已加入");
+                recipients.add(user);
                 enroll(id,user,"READER","PENDING");
                 tell(owner,team,version,"INVITE","有新的课题组申请");
             }
@@ -220,11 +223,11 @@ public class CollaborationService implements ResearchBlockPolicy {
                 } else target=lookup(text(c.username()));
                 if(target.equals(owner))throw ApiException.bad("不能修改自己的成员角色");
                 if(!c.action().equals("REMOVE") && blocked(user,target))throw ApiException.forbidden();
+                recipients.add(target);
                 var access="EDITOR".equals(c.access())?"EDITOR":"READER";
                 switch(c.action()) {
                     case "INVITE" -> {
                         if (db.count("SELECT COUNT(*) FROM team_member WHERE team_id=? AND user_id=?",id,target)>0)throw ApiException.conflict("已在组内或邀请处理中");
-                        recipients.add(target);
                         enroll(id,target,access,"INVITED");tell(target,team,version,"INVITE","收到课题组邀请");
                     }
                     case "REMOVE" -> {
@@ -275,7 +278,7 @@ public class CollaborationService implements ResearchBlockPolicy {
             for(var m:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND state='ACTIVE' AND user_id<>? ORDER BY user_id",id,user))
                 if(!blocked(user,(String)m.get("userId")))tell((String)m.get("userId"),team,version,"INTERACTION","课题组内容已更新");
         }
-        signalInvitations(recipients);
+        signalTeam(recipients);
         return Map.of("version",version+1);
     }
 
@@ -284,7 +287,15 @@ public class CollaborationService implements ResearchBlockPolicy {
         var id=event.userId();
         if (db.count("SELECT COUNT(*) FROM research_team WHERE owner_id=?",id)>0)
             throw ApiException.conflict("注销前请先移交或解散本人管理的课题组");
+        var recipients=new HashSet<String>();
+        for(var row:db.rows("SELECT team_id FROM team_member WHERE user_id=? ORDER BY team_id",id)){
+            String team=row.get("teamId").toString();
+            db.update("UPDATE research_team SET version=version+1 WHERE id=?",team);
+            recipients.addAll(teamRecipients(team,false));
+        }
+        recipients.remove(id);
         db.update("DELETE FROM team_member WHERE user_id=?",id);
+        signalTeam(recipients);
         db.update("DELETE FROM interaction_block WHERE owner_id=? OR target_id=?",id,id);
         db.update("DELETE FROM forum_vote WHERE voter_id=?",id);
         db.update("DELETE FROM research_file WHERE owner_id=?",id);

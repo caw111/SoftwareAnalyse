@@ -45,7 +45,7 @@ class TeamInvitationStream {
     }
 
     @TransactionalEventListener
-    void changed(CollaborationService.InvitationsChanged event){
+    void changed(CollaborationService.TeamChanged event){
         send(event.recipients(),false);
     }
 

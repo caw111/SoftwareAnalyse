@@ -98,16 +98,19 @@ const categories={SYSTEM:'系统',REVIEW:'审核与补件',RESEARCH:'研究动�
 const deliveries={INBOX:'仅站内',PENDING:'邮件待发送',SENT:'邮件已发送',FAILED:'邮件失败'};
 export async function mountInbox(host,view) {
   const {api,status}=view;
-  let category='',unread=false,page=0,sequence=0;
-  async function load(message='') {
+  let category='',unread=false,page=0,sequence=0,previous;
+  const picker=field('消息分类','category',{options:{'':'全部分类',...categories},value:category});
+  const only=field('只看未读','unread',{type:'checkbox',value:unread});
+  const filters=form([picker,only],'查看',values=>{category=values.get('category'); unread=values.has('unread'); page=0;return load();},status);
+  filters.classList.add('queue-filter');
+  async function load(message='',background=false) {
     const run=++sequence;
     const data=await api('/api/me/inbox?'+params({category,unread,page}));
     if (view.signal.aborted||run!==sequence) return;
-    status.textContent=message;
-    const picker=field('消息分类','category',{options:{'':'全部分类',...categories},value:category});
-    const only=field('只看未读','unread',{type:'checkbox',value:unread});
-    const filters=form([picker,only],'查看',values=>{category=values.get('category'); unread=values.has('unread'); page=0;return load();},status);
-    filters.classList.add('queue-filter');
+    const snapshot=JSON.stringify(data);
+    if (background && previous===snapshot) return;
+    previous=snapshot;
+    if (!background) status.textContent=message;
     const sync=async()=>{const result=await send(view,'/api/me/inbox/sync'); await load(result.failed?'部分订阅同步失败，请稍后重试。':'已同步。');};
     const header=controls(node('strong','未读 '+data.unread),action(view,'全部已读',async()=>{
       await send(view,'/api/me/inbox/read');page=0;await load();
@@ -120,10 +123,14 @@ export async function mountInbox(host,view) {
       });
       toggle.setAttribute('aria-pressed',String(muted));settings.append(toggle);
     }
-    host.replaceChildren(header,filters,disclosure('分类静音',settings));
+    const muteOptions=disclosure('分类静音',settings);
+    muteOptions.open=!!host.querySelector('details[open]');
+    host.replaceChildren(header,filters,muteOptions);
     if (!data.items.length) host.append(block('暂无消息',muted('新消息会出现在这里。')));
     for (const item of data.items) {
-      const actions=controls(link(item.title==='收到课题组邀请'?'查看邀请':'查看来源',item.href));
+      const application=item.category==='INVITE' && item.title==='有新的课题组申请';
+      const label=application?'查看组员':item.title==='收到课题组邀请'?'查看邀请':'查看来源';
+      const actions=controls(link(label,application?item.href.replace('&teamId=','&team='):item.href));
       if (!item.readAt) actions.append(action(view,'标为已读',async()=>{await send(view,'/api/me/inbox/read?id='+item.id);await load();}));
       if (item.deliveryState==='FAILED') actions.append(action(view,'重试邮件',async()=>{await send(view,'/api/me/inbox/retry?id='+item.id);await load('已安排重试。');}));
       const delivery=(deliveries[item.deliveryState]||'')+(item.deliveryState==='FAILED'?' × '+item.attempts:'');
@@ -131,6 +138,9 @@ export async function mountInbox(host,view) {
     }
     if (data.total>data.size||page) host.append(paging(data,next=>{page=next;load().catch(error=>status.textContent=error.message);}));
   }
+  document.addEventListener('academic:team-update',()=>{
+    load('',true).catch(error=>{if(!view.signal.aborted)status.textContent=error.message;});
+  },{signal:view.signal});
   const result=await send(view,'/api/me/inbox/sync').catch(()=>({failed:true}));
   await load(result.failed?'部分订阅同步失败，请稍后重试。':'');
 }
