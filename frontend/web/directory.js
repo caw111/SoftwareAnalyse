@@ -100,7 +100,7 @@ function showContext(dataset, revision) {
 }
 function empty(title, text, ...actions) {
   const box = node('section',null,'directory-empty');
-  box.append(icon('scholars'),node('h3',title),node('p',text));
+  box.append(icon(body.dataset.view === 'institutions' ? 'institutions' : 'scholars'),node('h3',title),node('p',text));
   if (actions.length) box.append(controls(...actions));
   return box;
 }
@@ -208,11 +208,17 @@ async function directory(state, api, signal) {
     const filtered = Boolean(q || institution || domain || orgState && orgState !== 'all');
     if (result.page > 0) body.append(empty('此页没有记录','请回到第一页查看当前范围。',
       button('回到第一页',() => go({...state,page:0}))));
+    else if (!people && q?.trim()) body.append(empty('没有符合条件的机构',
+      '可以调整筛选条件，或用当前关键词查找论文中的署名机构。',
+      link('按署名机构检索论文','./?' + params({dataset,type:'PAPER',sourceInstitution:q.trim()})),reset));
     else if (filtered) body.append(empty('没有符合条件的' + (people ? '学者' : '机构'),'可缩短名称或放宽筛选范围。',reset));
     else if (people && dataset === 'real') body.append(empty('真实目录暂无学者资料',
       '论文可在成果检索中查看，也可进入演示目录探索学者与合作关系。',
       link('浏览演示学者',href({view,dataset:'demo'})),link('体验合作图谱',href({view:'network',dataset:'demo'})),link('检索成果','./')));
-    else body.append(empty(people ? '暂无学者资料' : '暂无机构资料','可切换目录，或稍后重新载入。',button('重新载入',render)));
+    else if (people) body.append(empty('演示目录暂无学者资料','可前往真实目录查找学者。',
+      link('浏览真实学者',href({view,dataset:'real'})),button('重新载入',render)));
+    else body.append(empty('暂无登记机构','这里仅列出已登记的机构。要查看作者的署名机构，请前往学者目录。',
+      link('查看学者目录',href({view:'scholars',dataset})),button('重新载入',render)));
     return;
   }
   const heading = node('div',null,'directory-results-heading');

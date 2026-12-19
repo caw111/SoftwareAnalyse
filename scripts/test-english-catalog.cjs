@@ -147,6 +147,39 @@ async function audit() {
         assert.equal(await page.locator('.detail-title').innerText(),paper.title);
       }
     }
+    // Registered institutions and the affiliations printed on papers are distinct.
+    const institutions=home+'directory.html?view=institutions&dataset=demo';
+    await page.goto(institutions);
+    const empty=page.locator('.directory-empty');
+    await empty.getByText('No registered institutions yet').waitFor();
+    await empty.getByRole('button',{name:'Reload'}).click();
+    await empty.getByRole('link',{name:'Browse scholars'}).click();
+    await page.locator('.entry-affiliation').first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('dataset'),'demo');
+    await page.goto(institutions);
+    const institution='University A & Lab B';
+    await page.locator('input[name=q]').fill(institution);
+    await page.locator('input[name=q]').press('Enter');
+    await empty.getByText('No institutions match').waitFor();
+    await verify('institution search without matches');
+    await empty.getByRole('link',{name:'Papers by affiliation'}).click();
+    await page.locator('article[data-work-id]').first().waitFor();
+    assert.equal(await page.locator('#search-by').inputValue(),'sourceInstitution');
+    assert.equal(await page.locator('.query-label input').inputValue(),institution);
+    assert.equal(new URL(page.url()).searchParams.get('dataset'),'demo');
+    await page.goto(institutions+'&state=disabled');
+    await empty.getByRole('link',{name:'Clear filters'}).click();
+    await empty.getByText('No registered institutions yet').waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('state'),false);
+    const scholars=fixtures['/api/scholars'];
+    fixtures['/api/scholars']={revision:7,page:0,items:[],total:0};
+    await page.goto(home+'directory.html?view=scholars&dataset=demo');
+    await empty.getByText('No scholars in the demo catalog').waitFor();
+    await verify('empty demo directory');
+    fixtures['/api/scholars']=scholars;
+    await empty.getByRole('link',{name:'Browse live scholars'}).click();
+    await page.locator('.entry-affiliation').first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('dataset'),'real');
     // The production catalog is too large for a full graph and has no demo scholars.
     const graphPage = home + 'directory.html?view=network';
     const queries = [];
