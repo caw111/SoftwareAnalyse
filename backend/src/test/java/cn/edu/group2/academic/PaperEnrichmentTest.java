@@ -42,7 +42,11 @@ class PaperEnrichmentTest {
         assertFalse(catalog.detail(id,initial).containsKey("sourceInstitutions"));
         assertEquals(1,db.count("SELECT COUNT(*) FROM work_revision WHERE id=?",id));
 
-        var options=json.valueToTree(catalog.catalogOptions(enriched,"real"));
+        var snapshot=catalog.catalogOptions(enriched,"real");
+        assertSame(snapshot,catalog.catalogOptions(enriched,"real"));
+        var before=json.valueToTree(catalog.catalogOptions(initial,"real"));
+        assertFalse(before.path("sourceInstitutions").valueStream().anyMatch(row->row.path("name").asText().equals("Fixture University")));
+        var options=json.valueToTree(snapshot);
         assertTrue(options.path("sourceInstitutions").valueStream().anyMatch(row->row.path("name").asText().equals("Fixture University")));
         assertTrue(options.path("fields").valueStream().anyMatch(row->row.path("name").asText().equals("Computer Science")));
         assertTrue(json.valueToTree(catalog.catalogOptions(enriched,"demo")).path("sourceInstitutions").isEmpty());

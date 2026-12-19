@@ -32,6 +32,7 @@ public class CatalogService {
     @Value("${app.statistics.worker-enabled:true}") private boolean automaticStatistics;
     private final int statisticsInlineLimit;
     private final TransactionTemplate catalogReadTransaction;
+    private final TransactionTemplate optionReadTransaction;
     private final TransactionTemplate statisticsReadTransaction;
     private final ExecutorService searchWorker=backgroundWorker("catalog-search");
     private final ExecutorService statisticsWorker=backgroundWorker("catalog-statistics");
@@ -63,6 +64,8 @@ public class CatalogService {
         catalogReadTransaction.setReadOnly(true);
         catalogReadTransaction.setIsolationLevel(Isolation.REPEATABLE_READ.value());
         catalogReadTransaction.setTimeout(120);
+        optionReadTransaction=new TransactionTemplate(transactions,catalogReadTransaction);
+        optionReadTransaction.setTimeout(45);
         statisticsReadTransaction=new TransactionTemplate(transactions,catalogReadTransaction);
         statisticsReadTransaction.setTimeout(330);
         this.db=db;this.json=json;this.index=index;this.papers=papers;this.identities=identities;this.scholars=scholars;this.institutionDirectory=institutionDirectory;this.releases=releases;this.rankings=rankings;
@@ -964,10 +967,15 @@ public class CatalogService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object referenceData() {return referenceData(null);}
     /** Restrict search choices to published works in this dataset. Directory editors still use referenceData. */
-    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> catalogOptions(Long revision,String dataset) {
         var scope=query("","","","","",null,null,dataset,"relevance",0,10,revision);
-        return optionCache.get(scope,this::loadOptions);
+        // Counting distinct papers for all affiliations can exceed the interactive query limit.
+        // Only the cache loader opens the longer read transaction. Requests for the same
+        // snapshot share its result without each holding a database connection while waiting.
+        return optionCache.get(scope,key->optionReadTransaction.execute(status->{
+            requireAvailable(key);
+            return loadOptions(key);
+        }));
     }
     private Map<String,Object> loadOptions(Query scope) {
         var f=filter(scope);
