@@ -188,10 +188,11 @@ class ResearchFlowTest {
         call(null,"GET","teams/invitations/stream",null,401);
         String team="teams/"+post(owner,"teams",Map.of("title","推送验证","dataset","real")).get("id").asText();
         var userId=(String)db.one("SELECT id FROM app_user WHERE username=?",second).get("id");
+        String outsider=login("observer-"+Db.id().substring(0,8),"USER");
         try(var recipient=new InvitationSignals(other);var secondTab=new InvitationSignals(other);
-            var unrelated=new InvitationSignals(owner)){
+            var manager=new InvitationSignals(owner);var unrelated=new InvitationSignals(outsider)){
             tx.executeWithoutResult(status->{
-                publisher.publishEvent(new CollaborationService.InvitationsChanged(Set.of(userId)));
+                publisher.publishEvent(new CollaborationService.TeamChanged(Set.of(userId)));
                 status.setRollbackOnly();
             });
             assertNull(recipient.signals.poll(200,java.util.concurrent.TimeUnit.MILLISECONDS));
@@ -199,6 +200,7 @@ class ResearchFlowTest {
                 post(owner,team,Map.of("action","INVITE","username",second,"version",version));
                 assertEquals("data:changed",recipient.next());
                 assertEquals("data:changed",secondTab.next());
+                assertEquals("data:changed",manager.next());
                 assertEquals(1,get(other,"teams/invitations").size());
                 switch(version){
                     case 1 -> post(owner,team,Map.of("action","REMOVE","username",second,"version",2));
@@ -208,8 +210,14 @@ class ResearchFlowTest {
                 }
                 assertEquals("data:changed",recipient.next());
                 assertEquals("data:changed",secondTab.next());
+                assertEquals("data:changed",manager.next());
                 assertEquals(0,get(other,"teams/invitations").size());
-                if(version==5)post(other,team,Map.of("action","LEAVE","version",7));
+                if(version==5){
+                    post(other,team,Map.of("action","LEAVE","version",7));
+                    assertEquals("data:changed",manager.next());
+                    assertEquals("data:changed",recipient.next());
+                    assertEquals("data:changed",secondTab.next());
+                }
             }
             assertTrue(unrelated.signals.isEmpty());
             assertTrue(recipient.signals.isEmpty());

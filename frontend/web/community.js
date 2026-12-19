@@ -11,11 +11,12 @@
   const route=(params={})=>url('community.html',{...(ids.length?{ids,revision}:{}),...params});
   function invitationList(box,items){
     box.replaceChildren();
-    if(!items.length){
-      if(location.hash==='#team-invitations' || query.has('teamId'))
-        box.append(muted('当前没有待处理的邀请。'));
-      return;
-    }
+    const requested=query.get('teamId');
+    if(requested && !items.some(t=>t.id===requested))
+      box.append(muted('这条邀请已处理或已失效。'));
+    else if(!items.length && location.hash==='#team-invitations')
+      box.append(muted('当前没有待处理的邀请。'));
+    if(!items.length)return;
     const heading=row(el('h2','待处理的课题组邀请'),tag(items.length));
     const list=panel(null,heading);
     list.classList.add('invitation-list');
@@ -55,47 +56,49 @@
 
   async function groups(){
     if(!token())throw Object.assign(Error('请登录后创建或加入课题组。'),{status:401});
-    const inbox=el('div');
+    const inbox=el('div'),cards=el('div',null,'hub-tiles');
     inbox.id='team-invitations';
     root.append(inbox);
-    const publicGroups=new Map();
-    let received;
+    let received,sequence=0;
     document.addEventListener('academic:team-invitations',event=>{
       event.preventDefault();
       if(!event.detail)return;
       received=event.detail;
-      // A public group may have been open for applications when this page first loaded.
-      for(const invitation of received)publicGroups.get(invitation.id)?.remove();
       invitationList(inbox,received);
     });
-    const teams=await api('teams?dataset='+dataset);
-    // Keep invitations in the current catalog actionable if the cross-catalog request fails.
-    if(!received)invitationList(inbox,teams.filter(t=>t.state==='INVITED'));
-    const cards=el('div',null,'hub-tiles');
     const title=field('新组名称'),intro=field('简介','','area',600);
     const privacy=choose('可见范围',{PRIVATE:'私密 · 仅邀请',PUBLIC:'公开介绍 · 可申请'});
     cards.append(panel('创建课题组',title,intro,privacy,primary('创建',async()=>{
       const result=await api('teams','POST',{title:val(title),summary:val(intro),dataset,discoverable:val(privacy)==='PUBLIC'});
       location.assign(route({team:result.id}));
     })));
-    for(const t of teams){
-      if(t.state==='INVITED' || received?.some(invite=>invite.id===t.id))continue;
-      const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),t.summary?raw(muted(t.summary)):muted('暂无简介'));
-      raw(content.firstElementChild);
-      if(t.state==='ACTIVE')content.append(row(tag(access[t.accessRole]),link('进入组库',route({team:t.id}),'page-link')));
-      else if(t.state==='PENDING')content.append(muted('加入申请待处理'));
-      else {
-        publicGroups.set(t.id,content);
-        content.append(button('申请加入',async()=>{
-          await api('teams/'+t.id,'POST',{action:'APPLY',version:t.version});
-          reload();
-        }));
-      }
-      cards.append(content);
-      if(query.get('teamId')===t.id)requestAnimationFrame(()=>content.scrollIntoView({block:'center'}));
-    }
     if(ids.length)root.append(muted('已带入 '+ids.length+' 条选集。进入你管理或可编辑的课题组后确认添加。'));
     root.append(cards);
+    let initial=true;
+    async function refresh(){
+      const request=++sequence;
+      const teams=await api('teams?dataset='+dataset);
+      if(request!==sequence)return;
+      if(!received)invitationList(inbox,teams.filter(t=>t.state==='INVITED'));
+      // Refresh membership and current versions without replacing the new-group draft.
+      while(cards.children.length>1)cards.lastChild.remove();
+      for(const t of teams){
+        if(t.state==='INVITED')continue;
+        const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),t.summary?raw(muted(t.summary)):muted('暂无简介'));
+        raw(content.firstElementChild);
+        if(t.state==='ACTIVE')content.append(row(tag(access[t.accessRole]),link('进入组库',route({team:t.id}),'page-link')));
+        else if(t.state==='PENDING')content.append(muted('加入申请待处理'));
+        else content.append(button('申请加入',async()=>{
+          await api('teams/'+t.id,'POST',{action:'APPLY',version:t.version});
+          await refresh();
+        }));
+        cards.append(content);
+        if(initial && query.get('teamId')===t.id)requestAnimationFrame(()=>content.scrollIntoView({block:'center'}));
+      }
+      initial=false;
+    }
+    document.addEventListener('academic:team-update',()=>refresh().catch(e=>msg(e.message,true)));
+    await refresh();
   }
 
   function invitePicker(path,change){
@@ -133,6 +136,9 @@
         name.input.disabled=level.input.disabled=selected.lastChild.disabled=true;
         try {
           await change('INVITE',{username:user.username,access:val(level)});
+          name.input.disabled=false;
+          name.input.value='';
+          reset();
         }catch(error){
           name.input.disabled=level.input.disabled=selected.lastChild.disabled=false;
           feedback.classList.add('hub-alert');
@@ -191,49 +197,102 @@
   }
 
   async function team(id){
-    const path='teams/'+encodeURIComponent(id),t=await api(path);
+    const path='teams/'+encodeURIComponent(id);
+    const me=await api('auth/me');
+    let view,sequence=0;
+    async function refresh(){
+      const request=++sequence;
+      try{
+        const next=await api(path);
+        if(request!==sequence)return;
+        if(view && view.update(next))return;
+        const fresh=teamView(path,id,next,me,refresh);
+        if(view){
+          // Carry editable drafts across a new note, task or role change. Only restore
+          // controls still visible to this member and bound to the same work.
+          const drafts=new Map([...view.grid.querySelectorAll('[data-draft]')].map(n=>[n.dataset.draft,n.value]));
+          for(const control of fresh.grid.querySelectorAll('[data-draft]')){
+            if(drafts.has(control.dataset.draft))control.value=drafts.get(control.dataset.draft);
+          }
+          view.grid.replaceWith(fresh.grid);
+        }else root.append(fresh.grid);
+        view=fresh;
+      }catch(error){
+        if(request!==sequence)return;
+        if(error.status===403 || error.status===404 || error.status===401){
+          view?.grid.remove();
+          view=null;
+          window.setPageTitle('课题组协作');
+          if(error.status===401)throw error;
+          root.append(panel('无法进入课题组',muted('你已不在组内，或该课题组已解散。'),link('我的课题组',route({teams:1}),'page-link')));
+          document.removeEventListener('academic:team-update',update);
+          return;
+        }
+        throw error;
+      }
+    }
+    const update=()=>refresh().catch(e=>msg(e.message,true));
+    document.addEventListener('academic:team-update',update);
+    await refresh();
+  }
+
+  function teamView(path,id,t,me,refresh){
     window.setPageTitle('课题组协作',t.title);
     const writable=t.role!=='READER', owner=t.role==='OWNER';
-    const active=t.members.filter(m=>m.state==='ACTIVE');
+    let active=t.members.filter(m=>m.state==='ACTIVE');
     const entries=t.entries, papers=t.items.filter(w=>w.id);
     const change=async(action,args={},leave=false)=>{
       await api(path,'POST',{action,version:t.version,...args});
-      if(leave)location.assign(url('community.html'));else reload();
+      if(leave)location.assign(route({teams:1}));
+      else if(['INVITE','APPROVE','REMOVE','ROLE','TRANSFER'].includes(action))await refresh().catch(e=>msg(e.message,true));
+      else reload();
     };
     const grid=el('div',null,'hub-grid'), stack=el('div',null,'hub-stack');
     const members=panel('成员 · '+active.length);
     if(owner)members.append(invitePicker(path,change));
-    for(const m of t.members.filter(m=>m.state!=='ACTIVE').concat(active)){
-      const item=el('div',null,'hub-entry'), username=m.username;
-      const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请，等待对方接受':access[m.accessRole];
-      item.append(row(tag(state),raw(el('strong',m.displayName))),raw(muted('@'+username)));
-      const research=t.research.find(entry=>entry.username===username);
-      if(research)item.append(muted('已核验 '+research.count+' 项 · '+(research.fields.join('、')||'未分类')));
-      if(owner && m.accessRole!=='OWNER'){
-        const opts=row();
-        if(m.state==='ACTIVE'){
-          const level=m.accessRole==='READER'?'EDITOR':'READER';
-          opts.append(button('设为'+access[level],()=>change('ROLE',{username,access:level})),
-            button('转让',()=>confirm(ui('确认向 '+username+' 转让组长？'))&&change('TRANSFER',{username})));
-        }else if(m.state==='PENDING')opts.append(button('批准加入',()=>change('APPROVE',{username})));
-        if(m.state==='INVITED')opts.append(button('撤回邀请',()=>confirm(ui('确认撤回给 @'+username+' 的邀请？'))&&change('REMOVE',{username})));
-        else opts.append(button('移除',()=>confirm(ui('移除 '+username+' 的组内权限？'))&&change('REMOVE',{username})));
-        item.append(opts);
+    const memberList=el('div',null,'hub-stack');
+    members.append(memberList);
+    function renderMembers(){
+      members.firstElementChild.textContent='成员 · '+active.length;
+      memberList.replaceChildren();
+      for(const m of t.members.filter(m=>m.state!=='ACTIVE').concat(active)){
+        const item=el('div',null,'hub-entry'), username=m.username;
+        const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请，等待对方接受':access[m.accessRole];
+        item.append(row(tag(state),raw(el('strong',m.displayName))),raw(muted('@'+username)));
+        const research=t.research.find(entry=>entry.username===username);
+        if(research)item.append(muted('已核验 '+research.count+' 项 · '+(research.fields.join('、')||'未分类')));
+        if(owner && m.accessRole!=='OWNER'){
+          const opts=row();
+          if(m.state==='ACTIVE'){
+            const level=m.accessRole==='READER'?'EDITOR':'READER';
+            opts.append(button('设为'+access[level],()=>change('ROLE',{username,access:level})),
+              button('转让',()=>confirm(ui('确认向 '+username+' 转让组长？'))&&change('TRANSFER',{username})));
+          }else if(m.state==='PENDING'){
+            opts.append(button('批准加入',()=>change('APPROVE',{username})),
+              button('拒绝申请',()=>confirm(ui('确认拒绝 @'+username+' 的入组申请？'))&&change('REMOVE',{username})));
+          }
+          if(m.state==='INVITED')opts.append(tag(access[m.accessRole]),button('撤回邀请',()=>confirm(ui('确认撤回给 @'+username+' 的邀请？'))&&change('REMOVE',{username})));
+          else if(m.state==='ACTIVE')opts.append(button('移除',()=>confirm(ui('移除 '+username+' 的组内权限？'))&&change('REMOVE',{username})));
+          item.append(opts);
+        }
+        memberList.append(item);
       }
-      members.append(item);
     }
-    const intro=panel(t.title,row(tag(access[t.role]),muted('协作版本 '+t.version+' · '+(t.dataset==='demo'?'演示数据':'真实数据'))),raw(muted(t.summary)));
+    renderMembers();
+    const versionLabel=()=>'协作版本 '+t.version+' · '+(t.dataset==='demo'?'演示数据':'真实数据');
+    const researchLabel=()=>'本组已核验成果 '+t.confirmedTotal+' 项。按当前成员公开确认的有效成果去重，研究方向取自成果学科。';
+    const versionText=muted(versionLabel()),researchText=muted(researchLabel());
+    const intro=panel(t.title,row(tag(access[t.role]),versionText),raw(muted(t.summary)),researchText);
     raw(intro.firstElementChild);
-    intro.append(muted('本组已核验成果 '+t.confirmedTotal+' 项。按当前成员公开确认的有效成果去重，研究方向取自成果学科。'));
     if(owner)members.append(button('解散课题组',async()=>{
       if(prompt(ui('将删除该组的共享资料。输入完整组名确认解散。'))!==t.title)return;
-      await api(path+'?version='+t.version,'DELETE');location.replace(url('community.html'));
+      await api(path+'?version='+t.version,'DELETE');location.replace(route({teams:1}));
     }));
     else members.append(button('退出课题组',()=>confirm(ui('退出后将失去组库、附件与笔记的访问权。确认退出？'))&&change('LEAVE',{},true)));
     grid.append(members,stack);stack.append(intro);
-    root.append(grid);
     if(writable && ids.length){
       const section=field('课题分类','','text',100);
+      section.input.dataset.draft='section';
       intro.append(section,primary('添加或移动所选 '+ids.length+' 条题录',async()=>{
         await api(path,'POST',{action:'ADD',version:t.version,section:val(section),workIds:ids,revision});
         location.replace(url('community.html',{dataset:t.dataset,team:id}));
@@ -245,7 +304,7 @@
         try{return (await api(path)).items.filter(w=>w.id)}catch(e){msg(e.message,true);return []}
       });
       bar.querySelector('button').textContent='导出组库';shelf.append(bar);
-    }else shelf.append(muted('在检索页勾选文献，选择「加入课题组」带入题录。'));
+    }else shelf.append(muted(writable?'在检索页勾选文献，选择「加入课题组」带入题录。':'暂无共享文献。组长或编辑添加文献后，你可以在这里阅读。'));
     for(const w of t.items){
       const item=el('div',null,'hub-entry');
       item.append(paper(w,t.dataset));
@@ -254,6 +313,7 @@
         for(const entry of entries.filter(e=>e.workId===w.id&&e.entryKind==='NOTE'))item.append(raw(el('blockquote',entry.actor+' · '+entry.content)));
         if(writable){
           const note=field('组内批注','','area',5000);
+          note.input.dataset.draft='note:'+w.id;
           const privateNotes=el('div',null,'hub-stack');
           const copy=button('选择私人笔记副本',async()=>{
             const lab=await api('me/lab');
@@ -278,15 +338,19 @@
       shelf.append(item);
     }
     const tasks=panel('阅读任务与组会');
+    let person;
     const assignees=Object.fromEntries(active.map(m=>[m.username,m.displayName+' · '+m.username]));
     if(writable){
       if(papers.length){
         const target=choose('文献',Object.fromEntries(papers.map(w=>[w.id,w.title])));
-        const person=choose('负责人',assignees),due=field('截止日期','','date'),what=field('阅读任务','','text',500);
+        person=choose('负责人',assignees);
+        const due=field('截止日期','','date'),what=field('阅读任务','','text',500);
+        for(const [key,control] of Object.entries({target,person,due,what}))control.input.dataset.draft=key;
         raw(target.input);raw(person.input);
         tasks.append(target,row(person,due),what,primary('分配任务',()=>change('TASK',{workId:val(target),username:val(person),due:val(due),content:val(what)})));
       }
       const entry=field('会议内容','','area',5000);
+      entry.input.dataset.draft='meeting';
       tasks.append(entry,row(button('保存议程',()=>change('AGENDA',{content:val(entry)})),button('记录纪要',()=>change('MEETING',{content:val(entry)}))));
     }
     const kinds={TASK:'阅读任务',AGENDA:'议程',MEETING:'纪要',CHANGE:'组库变更',NOTE:'批注'};
@@ -308,7 +372,6 @@
       const lines=current.entries.filter(e=>e.entryKind!=='NOTE').map(e=>'- '+line(e,true));
       exportText(['# '+t.title,ui('## 议程与任务'),...lines,ui('## 阅读清单'),...current.items.filter(w=>w.id).map(w=>'- '+w.title)].join('\n'), '组会清单');
     }));
-    const me=await api('auth/me');
     for(const e of entries.filter(e=>e.entryKind!=='NOTE')){
       const item=el('div',null,'hub-entry');
       item.append(muted(date(e.createdAt)+' · '+e.actor),line(e));
@@ -316,6 +379,24 @@
       tasks.append(item);
     }
     stack.append(shelf,tasks);
+    return {grid,update(next){
+      if(next.version<=t.version && next.role===t.role)return true;
+      if(next.role!==t.role || JSON.stringify(next.entries)!==JSON.stringify(t.entries)
+        || JSON.stringify(next.items)!==JSON.stringify(t.items))return false;
+      // Membership-only updates must not disturb a note, meeting or file in progress.
+      Object.assign(t,next);
+      active=t.members.filter(m=>m.state==='ACTIVE');
+      versionText.textContent=versionLabel();
+      researchText.textContent=researchLabel();
+      renderMembers();
+      if(person){
+        const previous=person.input.value;
+        person.input.replaceChildren(...active.map(m=>new Option(m.displayName+' · '+m.username,m.username)));
+        if(active.some(m=>m.username===previous))person.input.value=previous;
+        else person.input.selectedIndex=-1;
+      }
+      return true;
+    }};
   }
   async function forum(){
     const workId=ids[0]||query.get('work')||null;

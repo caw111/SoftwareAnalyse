@@ -21,6 +21,52 @@ function demoDocument(){
   return Buffer.from(pdf+'xref\n0 5\n0000000000 65535 f \n'+offsets.join('')+
     'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+table+'\n%%EOF\n');
 }
+async function verifyPublicGroup(owner,member,username){
+  const list=base+'web/community.html?dataset=demo&teams=1';
+  const title='申请加入测试'+Date.now();
+  const button=(parent,name)=>parent.getByRole('button',{name,exact:true});
+  member.setDefaultTimeout(7500);
+  await owner.goto(list);
+  await owner.getByLabel('新组名称').fill(title);
+  await owner.getByLabel('可见范围').selectOption('PUBLIC');
+  await button(owner,'创建').click();
+  await owner.getByText('成员 · 1',{exact:true}).waitFor();
+  await member.goto(list);
+  const card=member.locator('.hub-tiles .hub-panel').filter({hasText:title});
+  await button(card,'申请加入').waitFor();
+  await member.getByLabel('新组名称').fill('保留草稿');
+  await owner.getByLabel('邀请成员',{exact:true}).fill(username);
+  await owner.locator('.invite-option').filter({hasText:'@'+username}).click();
+  await button(owner,'发出邀请').click();
+  await button(member,'接受邀请').waitFor();
+  await card.waitFor({state:'detached'});
+  owner.once('dialog',dialog=>dialog.accept());
+  await button(owner,'撤回邀请').click();
+  await button(member,'接受邀请').waitFor({state:'detached'});
+  await button(card,'申请加入').click();
+  await card.getByText('加入申请待处理').waitFor();
+  assert.equal(await member.getByLabel('新组名称').inputValue(),'保留草稿');
+  await button(owner,'拒绝申请').waitFor();
+  assert.equal(await button(owner,'移除').count(),0);
+  const teamId=new URL(owner.url()).searchParams.get('team');
+  await owner.goto(base+'web/account.html?dataset=demo#inbox');
+  await owner.getByRole('link',{name:'查看组员',exact:true}).click();
+  await button(owner,'批准加入').click();
+  assert.equal(new URL(owner.url()).searchParams.get('team'),teamId);
+  await card.getByRole('link',{name:'进入组库'}).click();
+  await member.getByText('成员 · 2',{exact:true}).waitFor();
+  assert.equal(await member.getByLabel('会议内容').count(),0);
+  await button(owner,'设为编辑').click();
+  await member.getByLabel('会议内容').waitFor();
+  owner.once('dialog',dialog=>dialog.accept(title));
+  await button(owner,'解散课题组').click();
+  await member.getByText('无法进入课题组',{exact:true}).waitFor();
+  assert.equal(await member.getByLabel('会议内容').count(),0);
+  await member.goto(list+'&teamId='+teamId);
+  await member.getByText('这条邀请已处理或已失效。',{exact:true}).waitFor();
+  await owner.getByLabel('新组名称').waitFor();
+  console.log('PASS 撤回后恢复申请、审批、权限同步、解散后关闭组库');
+}
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
@@ -218,15 +264,20 @@ async function run(){
     const [stream,snapshot]=await Promise.all([
       member.waitForResponse(base+'teams/invitations/stream',{timeout:7000}),
       member.waitForResponse(base+'teams/invitations',{timeout:7000}),
-      member.goto(base+'web/community.html?dataset=real&feed=1')
+      member.goto(base+'web/account.html?dataset=real#inbox')
     ]);
     assert.match(stream.headers()['content-type'],/^text\/event-stream/);
     assert.deepEqual(await snapshot.json(),[]);
     const banner=member.locator('.team-invitation-alert a');
     assert.equal(await banner.count(),0);
+    await member.getByText('暂无消息',{exact:true}).waitFor();
+    const meetingDraft='核对邀请期间的组会议程';
+    await p.getByLabel('会议内容').fill(meetingDraft);
     // Keep the recipient on the same page. No navigation, focus events or manual refresh.
     await btn('发出邀请').click();
     await banner.waitFor({timeout:5000});
+    await member.getByText('收到课题组邀请',{exact:true}).waitFor({timeout:5000});
+    assert.equal(await member.getByText('暂无消息',{exact:true}).count(),0);
     await p.getByText('已邀请，等待对方接受',{exact:true}).waitFor();
     await member.locator('.account-trigger').click();
     const menuLink=member.locator('#account-menu .invitations-link');
@@ -242,7 +293,7 @@ async function run(){
     // A second invitation arrives while disconnected. Reconnecting must fetch the missed state.
     await member.context().setOffline(true);
     await member.waitForFunction(()=>!navigator.onLine);
-    await p.reload();
+    await btn('撤回邀请').waitFor({state:'detached'});
     await input.fill(invitee.displayName);
     await chooseMate();
     await btn('发出邀请').click();
@@ -254,9 +305,13 @@ async function run(){
     await member.getByText('共享文献 · 5').waitFor();
     assert.equal(await member.getByLabel('邀请成员',{exact:true}).count(),0);
     assert.equal(await member.locator('.team-invitation-alert a').count(),0);
-    await member.close();
-    await p.reload();
     await p.getByText('成员 · 2',{exact:true}).waitFor();
+    assert.equal(await btn('撤回邀请').count(),0);
+    assert.equal(await p.getByLabel('会议内容').inputValue(),meetingDraft);
+    await btn('保存议程').click();
+    await p.getByText(meetingDraft,{exact:true}).waitFor();
+    await member.getByText(meetingDraft,{exact:true}).waitFor({timeout:5000});
+    console.log('PASS 消息中心实时邀请、离线重连、组长免刷新保存议程、组员同步');
     const files=p.locator('.hub-entry details').first();
     await files.locator('summary').click();
     await files.locator('input[type=file]').setInputFiles({name:'example.pdf',mimeType:'application/pdf',buffer:demoDocument()});
@@ -294,6 +349,7 @@ async function run(){
     await p.getByText('本库还没有可见的关注动态。',{exact:true}).waitFor();
     await p.getByText('为你推荐',{exact:true}).waitFor();
     console.log('PASS 跨库核对与未收录来源隔离、建组、组内批注、访客拒绝、窄屏社区');
+    await verifyPublicGroup(p,member,invitee.username);
     assert.deepEqual(errors,[]);
     console.log('PASS 36 篇智能检索、跨页 3+2、进出详情、5/4 条导出、取消换条件、匿名分享与撤销');
   }finally{await browser.close()}

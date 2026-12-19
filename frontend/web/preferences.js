@@ -156,6 +156,7 @@
     "课题组邀请": "Group invitations",
     "待处理的课题组邀请": "Pending group invitations",
     "查看邀请": "View invitations",
+    "查看组员": "View members",
     "课题组": "Groups",
     "个人": "Your ",
     "整理收藏，跟进阅读，回到上一次检索。": "Organize your library, track reading and revisit past searches.",
