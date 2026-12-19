@@ -36,6 +36,9 @@ public class CatalogService {
     private final TransactionTemplate statisticsReadTransaction;
     private final ExecutorService searchWorker=backgroundWorker("catalog-search");
     private final ExecutorService statisticsWorker=backgroundWorker("catalog-statistics");
+    private final ExecutorService optionWorker=backgroundWorker("catalog-options");
+    private long nextOptionWarmup;
+    private Future<?> warmingOptions;
 
     private static ExecutorService backgroundWorker(String name) {
         return new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(2),
@@ -54,7 +57,9 @@ public class CatalogService {
     private final Cache<SearchRequest,Optional<Map<String,Object>>> quickCache=Caffeine.newBuilder().maximumSize(96).expireAfterWrite(Duration.ofMinutes(2)).build();
     private final Cache<Filter,List<Map<String,Object>>> facetCache=Caffeine.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<Query,Map<String,Object>> statsCache=Caffeine.newBuilder().maximumSize(64).expireAfterAccess(Duration.ofMinutes(10)).build();
-    private final Cache<Query,Map<String,Object>> optionCache=Caffeine.newBuilder().maximumSize(16).expireAfterAccess(Duration.ofMinutes(10)).build();
+    // Options are immutable per catalog release. Keep idle snapshots bounded by count,
+    // and always validate their revision before serving them, including on a cache hit.
+    private final Cache<Query,Map<String,Object>> optionCache=Caffeine.newBuilder().maximumSize(16).build();
     public CatalogService(Db db,ObjectMapper json,SearchIndexService index,PaperAccessService papers,WorkIdentity identities,ScholarDirectoryService scholars,InstitutionDirectoryService institutionDirectory,CatalogReleaseService releases,JournalRankingService rankings,
                           PlatformTransactionManager transactions,StatisticsSnapshots snapshots,
                           @Value("${app.statistics.inline-limit:10000}") int statisticsInlineLimit) {
@@ -72,7 +77,7 @@ public class CatalogService {
         this.postgres=Boolean.TRUE.equals(db.jdbc.execute((ConnectionCallback<Boolean>) connection ->
             "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
-    @PreDestroy void stopWorkers() {searchWorker.shutdownNow();statisticsWorker.shutdownNow();}
+    @PreDestroy void stopWorkers() {searchWorker.shutdownNow();statisticsWorker.shutdownNow();optionWorker.shutdownNow();}
 
     public record Query(String q,String type,String scholar,String institution,String field,Integer from,Integer to,
                         String dataset,String sort,int page,int size,long revision,boolean excludeRetracted,SearchCriteria criteria) {
@@ -781,6 +786,7 @@ public class CatalogService {
     }
     void refreshStatistics(long minimumInterval) {
         long revision=releases.resolve(null);
+        if(postgres && automaticStatistics) warmCatalogOptions(revision,minimumInterval);
         for(String dataset:List.of("real","demo")) {
             for(String type:List.of("","PAPER")) {
                 var scope=StatisticsSnapshots.standard(dataset,type,revision);
@@ -966,6 +972,25 @@ public class CatalogService {
     public Object scholars(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long revision) {return scholars.search(q,dataset,institution,field,fieldScope,descendants,page,size,revision);}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object referenceData() {return referenceData(null);}
+    // Use the existing snapshot schedule. Never hold up the scheduler or interactive
+    // statistics, and coalesce releases during sustained imports.
+    synchronized Optional<Future<Map<String,Object>>> warmCatalogOptions(long revision,long minimumInterval) {
+        long now=Db.now();
+        if(now<nextOptionWarmup || (warmingOptions!=null && !warmingOptions.isDone()))return Optional.empty();
+        var scope=new Query("","","","","",null,null,"real","relevance",0,10,revision);
+        if(optionCache.getIfPresent(scope)!=null)return Optional.empty();
+        var task=optionWorker.submit(()->{
+            try {
+                return catalogOptions(revision,"real");
+            } catch(RuntimeException ex) {
+                LoggerFactory.getLogger(getClass()).warn("Filter options could not be prepared for revision {}",revision,ex);
+                throw ex;
+            }
+        });
+        warmingOptions=task;
+        nextOptionWarmup=now+minimumInterval;
+        return Optional.of(task);
+    }
     /** Restrict search choices to published works in this dataset. Directory editors still use referenceData. */
     public Map<String,Object> catalogOptions(Long revision,String dataset) {
         var scope=query("","","","","",null,null,dataset,"relevance",0,10,revision);
