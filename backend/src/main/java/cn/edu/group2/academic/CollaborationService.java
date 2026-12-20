@@ -74,10 +74,20 @@ public class CollaborationService implements ResearchBlockPolicy {
             ORDER BY CASE WHEN m.user_id IS NULL THEN 1 ELSE 0 END,t.created_at DESC LIMIT 150
             """,user,dataset);
     }
+    private record InviteName(String term,boolean handleOnly) {
+        static InviteName parse(String value) {
+            String input=Objects.toString(value,"").strip();
+            boolean handleOnly=input.startsWith("@") || input.startsWith("＠");
+            String term=(handleOnly?input.substring(1):input).strip().toLowerCase(Locale.ROOT);
+            return new InviteName(term,handleOnly);
+        }
+    }
+
     public Object invitees(String id,String user,String query) {
         if (!"OWNER".equals(role(id,user))) throw ApiException.forbidden();
         canInteract(user);
-        var term=query.strip().replaceFirst("^[@＠]","").strip().toLowerCase(Locale.ROOT);
+        var name=InviteName.parse(query);
+        String term=name.term();
         if (term.isEmpty()) return Map.of("items",List.of(),"more",false);
         if (term.length()>100) throw ApiException.bad("搜索内容最多 100 个字符");
         String pattern="%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
@@ -85,15 +95,31 @@ public class CollaborationService implements ResearchBlockPolicy {
         var matches=db.rows("""
             SELECT u.username,u.display_name FROM app_user u
             WHERE u.closed_at IS NULL AND u.id<>?
-              AND (u.username LIKE ? ESCAPE '!' OR LOWER(u.display_name) LIKE ? ESCAPE '!')
+              AND (u.username LIKE ? ESCAPE '!' OR (? AND LOWER(TRIM(u.display_name)) LIKE ? ESCAPE '!'))
               AND NOT EXISTS (SELECT 1 FROM team_member m WHERE m.team_id=? AND m.user_id=u.id)
               AND NOT EXISTS (SELECT 1 FROM interaction_block b WHERE
                   (b.owner_id=? AND b.target_id=u.id) OR (b.owner_id=u.id AND b.target_id=?))
-            ORDER BY CASE WHEN u.username=? THEN 0 WHEN LOWER(u.display_name)=? THEN 1 ELSE 2 END,u.username
+            ORDER BY CASE WHEN u.username=? THEN 0 WHEN LOWER(TRIM(u.display_name))=? THEN 1 ELSE 2 END,u.username
             LIMIT 9
-            """,user,pattern,pattern,id,user,user,term,term);
+            """,user,pattern,!name.handleOnly(),pattern,id,user,user,term,term);
         return Map.of("items",matches.subList(0,Math.min(matches.size(),8)),"more",matches.size()>8);
     }
+    // Older clients submit the typed name. A selection from the picker is always
+    // sent as @username so a nickname cannot redirect the invitation.
+    private String resolveInvitee(String value) {
+        var name=InviteName.parse(value);
+        String term=name.term();
+        if(term.isBlank())throw ApiException.bad("请输入对方的用户名或昵称");
+        var matches=db.rows("""
+            SELECT id FROM app_user
+            WHERE closed_at IS NULL AND (username=? OR (? AND LOWER(TRIM(display_name))=?))
+            LIMIT 2
+            """,term,!name.handleOnly(),term);
+        if(matches.isEmpty())throw ApiException.bad("找不到该用户。请核对本站用户名或完整昵称，或请对方先注册。");
+        if(matches.size()>1)throw ApiException.bad("有多个账号与该名称完全匹配，请从搜索结果中选择或输入 @用户名。");
+        return matches.getFirst().get("id").toString();
+    }
+
     public Object invitations(String user) {
         // Pending invitations are independent of notification preferences and the current catalog.
         return db.rows("""
@@ -183,7 +209,9 @@ public class CollaborationService implements ResearchBlockPolicy {
 
     @Transactional
     public Object change(String id,String user,TeamController.Change c) {
-        var team=db.one("SELECT * FROM research_team WHERE id=? FOR UPDATE",id);
+        var teams=db.rows("SELECT * FROM research_team WHERE id=? FOR UPDATE",id);
+        if(teams.isEmpty())throw new ApiException(404,"TEAM_NOT_FOUND","课题组不存在或已解散，请返回“我的课题组”重新选择。");
+        var team=teams.getFirst();
         var owner=(String)team.get("ownerId");
         String role=role(id,user);
         long version=((Number)team.get("version")).longValue();
@@ -214,11 +242,7 @@ public class CollaborationService implements ResearchBlockPolicy {
                 if(!user.equals(owner))throw ApiException.forbidden();
                 String target;
                 if(c.action().equals("INVITE")) {
-                    String handle=Objects.toString(c.username(),"").strip().replaceFirst("^[@＠]","").strip();
-                    if(handle.isBlank()) throw ApiException.bad("请输入对方在本站注册的用户名");
-                    var matches=db.rows("SELECT id FROM app_user WHERE username=? AND closed_at IS NULL",handle.toLowerCase(Locale.ROOT));
-                    if(matches.isEmpty()) throw ApiException.bad("无法邀请该账号。请核对本站用户名，或请对方先注册。");
-                    target=matches.getFirst().get("id").toString();
+                    target=resolveInvitee(c.username());
                     if(target.equals(owner)) throw ApiException.bad("你已是组长，无需邀请自己");
                 } else target=lookup(text(c.username()));
                 if(target.equals(owner))throw ApiException.bad("不能修改自己的成员角色");
