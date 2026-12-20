@@ -41,7 +41,7 @@
 #research :is(input:not([type=checkbox]),select,textarea) {min-height:43px;width:100%;font:inherit;color:var(--ink)}
 #research form [type=submit] {min-height:43px;font-size:.92rem;justify-self:start}
 #research table {table-layout:fixed;width:100%;border-collapse:collapse;text-align:left;font-size:.91rem}
-#research th {font-weight:550;color:var(--muted);background:#181e2c}
+#research th {font-weight:550;color:var(--muted);background:var(--raised)}
 #research td,#research th {padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.7}
 #research td {color:#d6e1ff}
 #research tr:hover td {background:#7a91fc0c}
