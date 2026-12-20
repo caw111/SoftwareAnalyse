@@ -108,7 +108,7 @@
     name.input.placeholder='搜索用户名或昵称';
     const results=el('div',null,'invite-results'),feedback=muted('');
     feedback.setAttribute('role','status');
-    picker.append(name,results,feedback);
+    picker.append(name,muted('输入用户名或昵称，核对 @用户名 后再邀请。只查登录账号时，请在前面加 @。'),results,feedback);
 
     let timer,request;
     function reset(){
@@ -135,14 +135,18 @@
       const send=primary('发出邀请',async()=>{
         name.input.disabled=level.input.disabled=selected.lastChild.disabled=true;
         try {
-          await change('INVITE',{username:user.username,access:val(level)});
+          await change('INVITE',{username:'@'+user.username,access:val(level)});
           name.input.disabled=false;
           name.input.value='';
           reset();
+          feedback.append(ui('邀请已发出'), ' · ',raw(el('strong','@'+user.username)));
         }catch(error){
           name.input.disabled=level.input.disabled=selected.lastChild.disabled=false;
           feedback.classList.add('hub-alert');
-          if(error.status===409){
+          if(error.status===404){
+            results.replaceChildren();
+            feedback.replaceChildren(ui('无法进入课题组'),' ',link('我的课题组',route({teams:1}),'page-link'));
+          }else if(error.status===409){
             send.remove();
             feedback.replaceChildren(ui(error.message),' ',button('刷新课题组',reload));
           }else feedback.textContent=ui(error.status ? error.message : '邀请发送失败，请重试。');
@@ -151,7 +155,7 @@
       results.append(selected,level,muted('对方接受邀请后才能查看组内资料。'),send);
       level.input.focus();
     }
-    async function search(){
+    async function search(selectExact=false){
       reset();
       const q=val(name);
       if(!q.replace(/^[@＠]/,'').trim())return;
@@ -165,6 +169,13 @@
         if(!data.items.length){
           feedback.textContent='没有可邀请的用户。请核对用户名或昵称，已入组、已邀请或已申请的用户不会重复显示。';
           return;
+        }
+        if(selectExact===true){
+          const term=q.replace(/^[@＠]/,'').trim().toLowerCase();
+          const exact=data.items.filter(u=>u.username.toLowerCase()===term ||
+            (!/^[@＠]/.test(q) && u.displayName.trim().toLowerCase()===term));
+          // Enter may select an exact match. Only the explicit send button can invite.
+          if(exact.length===1)return select(exact[0]);
         }
         for(const user of data.items){
           const option=button(null,()=>select(user),'invite-option');
@@ -190,7 +201,7 @@
     name.input.addEventListener('keydown',event=>{
       if(event.key==='Enter' && !event.isComposing){
         event.preventDefault();
-        search();
+        search(true);
       }
     });
     return picker;

@@ -247,15 +247,18 @@ async function run(){
     await input.clear();
     assert.equal(await empty.count(),0);
     await input.fill(invitee.displayName);
+    await input.press('Enter');
     const matches=p.locator('.invite-option');
     await matches.nth(1).waitFor();
     assert.equal(await matches.count(),2);
+    assert.equal(await btn('发出邀请').count(),0);
     const chooseMate=()=>matches.filter({hasText:'@'+invitee.username}).click();
     await chooseMate();
     await btn('重新选择').click();
     await input.fill('＠'+invitee.username.toUpperCase());
     assert.equal(await btn('发出邀请').count(),0);
-    await chooseMate();
+    await input.press('Enter');
+    await p.locator('.selected-invitee').getByText('@'+invitee.username).waitFor();
     const member=await browser.newPage({viewport:{width:390,height:844}});
     member.on('pageerror',error=>errors.push(error.message));
     const signIn=await member.request.post(base+'auth/login',{data:{username:invitee.username,password:invitee.password}});
@@ -274,8 +277,13 @@ async function run(){
     const meetingDraft='核对邀请期间的组会议程';
     await p.getByLabel('会议内容').fill(meetingDraft);
     // Keep the recipient on the same page. No navigation, focus events or manual refresh.
-    await btn('发出邀请').click();
+    const [sent]=await Promise.all([
+      p.waitForRequest(r=>r.method()==='POST' && r.url().includes('/api/teams/') && r.postDataJSON().action==='INVITE'),
+      btn('发出邀请').click()
+    ]);
+    assert.equal(sent.postDataJSON().username,'@'+invitee.username);
     await banner.waitFor({timeout:5000});
+    await p.locator('.invite-picker [role=status]').getByText('@'+invitee.username).waitFor();
     await member.getByText('收到课题组邀请',{exact:true}).waitFor({timeout:5000});
     assert.equal(await member.getByText('暂无消息',{exact:true}).count(),0);
     await p.getByText('已邀请，等待对方接受',{exact:true}).waitFor();

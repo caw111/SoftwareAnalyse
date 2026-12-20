@@ -125,6 +125,33 @@ class ResearchFlowTest {
         call(null,"POST","works/selection",payload,410);
     }
 
+    @Test void inviteByNicknameResolvesOnlyAnUnambiguousExactAccount()throws Exception {
+        String team="teams/"+post(owner,"teams",Map.of("title","昵称邀请","dataset","real")).get("id").asText();
+        String search=team+"/invitees?q=",inbox="teams/invitations";
+        db.update("UPDATE app_user SET display_name='der' WHERE username=?",second);
+        assertEquals(second,get(owner,search+"DER").at("/items/0/username").asText());
+        // Older forms post the typed nickname directly. A partial name must never send an invite.
+        call(owner,"POST",team,Map.of("action","INVITE","version",1,"username","de"),400);
+        post(owner,team,Map.of("action","INVITE","version",1,"username"," DeR ","access","EDITOR"));
+        assertEquals("EDITOR",get(other,inbox).at("/0/accessRole").asText());
+        post(other,team,Map.of("action","DECLINE","version",2));
+        call(owner,"POST",team,Map.of("action","INVITE","version",3,"username","@der"),400);
+        String peer="peer-"+Db.id().substring(0,8);
+        String third=login(peer,"USER");
+        db.update("UPDATE app_user SET display_name='DER' WHERE username=?",peer);
+        var ambiguous=call(owner,"POST",team,Map.of("action","INVITE","version",3,"username","der"),400);
+        assertTrue(ambiguous.path("message").asText().contains("@用户名"));
+        assertEquals(0,get(other,inbox).size());
+        assertEquals(0,get(third,inbox).size());
+        // An account chosen in the picker remains precise even if a nickname matches its handle.
+        db.update("UPDATE app_user SET display_name=? WHERE username=?",second,peer);
+        call(owner,"POST",team,Map.of("action","INVITE","version",3,"username",second),400);
+        post(owner,team,Map.of("action","INVITE","version",3,"username","＠"+second));
+        assertEquals(0,get(third,inbox).size());
+        post(other,team,Map.of("action","ACCEPT","version",4));
+        assertEquals(2,get(other,team).path("members").size());
+    }
+
     @Test void onlyGroupOwnerCanSearchEligibleAccountsByHandleOrDisplayName()throws Exception {
         String team="teams/"+post(owner,"teams",Map.of("title","查找成员","dataset","real")).get("id").asText();
         String search=team+"/invitees?q=",alias="同名_"+Db.id().substring(0,8);
@@ -136,6 +163,7 @@ class ResearchFlowTest {
         call(other,"GET",search+term,null,403);
         assertEquals(0,get(owner,search+"%40").path("items").size());
         assertEquals(0,get(owner,search+"%25").path("items").size());
+        assertEquals(0,get(owner,search+"%40"+term).path("items").size());
         var matches=get(owner,search+term);
         assertFalse(matches.path("more").asBoolean());
         assertEquals(2,matches.path("items").size());
@@ -148,6 +176,7 @@ class ResearchFlowTest {
         for(boolean outgoing:List.of(true,false)) {
             db.update("INSERT INTO interaction_block(owner_id,target_id) VALUES(?,?)",outgoing?me:peer,outgoing?peer:me);
             assertEquals(1,get(owner,search+term).path("items").size());
+            call(owner,"POST",team,Map.of("action","INVITE","username","@"+another,"version",1),403);
             db.update("DELETE FROM interaction_block WHERE owner_id=? AND target_id=?",outgoing?me:peer,outgoing?peer:me);
         }
         db.update("UPDATE app_user SET closed_at=? WHERE id=?",Db.now(),peer);

@@ -19,7 +19,7 @@ public class TeamController {
     TeamController(CollaborationService service,AuthService auth,TeamInvitationStream streams){this.service=service;this.auth=auth;this.streams=streams;}
     @ModelAttribute void headers(HttpServletResponse response){response.setHeader("Cache-Control","private, no-store");}
     record Team(@NotBlank @Size(max=120) String title,@Size(max=600) String summary,Boolean discoverable,String dataset){}
-    record Change(@NotBlank String action,@NotNull Long version,@Size(max=80) String username,String access,
+    record Change(@NotBlank String action,@NotNull Long version,@Size(max=100) String username,String access,
                   @Size(max=100) List<String> workIds,Long revision,@Size(max=100) String section,
                   String workId,@Size(max=5000) String content,@Size(max=10) String due,String entryId) {
         public Change {section=Objects.toString(section,"").strip();}
