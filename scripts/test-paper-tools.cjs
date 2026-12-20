@@ -13,6 +13,17 @@ async function run() {
   assert.match(citation(work,'gb'),/\[1\].*分析\[J\]\. Lab, 2026, 3\(2\): 1-9/);
   assert.ok(citation(work,'bib').includes('Graph \\& 分析'));
   assert.match(citation(work,'ris'),/AU  - Alex Wilson\r\nAU  - 杨一/);
+  const denning = {type:'PAPER',title:'An Intrusion-Detection Model',contributors:[{name:'D.E. Denning'}],
+    year:1987,doi:'10.1109/tse.1987.232894',venue:'IEEE Transactions on Software Engineering',
+    details:{sourceType:'journal-article',volume:'SE-13',issue:'2',pages:'222-232'}};
+  const expected = 'Denning, D. E. (1987). An Intrusion-Detection Model. IEEE Transactions on Software Engineering, SE-13(2), 222-232. https://doi.org/10.1109/tse.1987.232894';
+  assert.equal(citation(denning,'apa'),expected);
+  assert.ok((await build([denning,work],'apa').text()).startsWith(expected+'\r\n\r\nWilson, A., & 杨一'));
+  for(const name of ['D. E. Denning','Denning, D.E.','Dorothy E. Denning','D.E Denning'])
+    assert.equal(citation({...denning,contributors:[{name}]},'apa'),expected);
+  const team = ['L.S. Nyland','Jean-Pierre Martin','M.-L. Li','J.P.R. Singh'].map(name=>({name}));
+  assert.ok(citation({...work,contributors:team},'apa').startsWith('Nyland, L. S., Martin, J.-P., Li, M.-L., & Singh, J. P. R. '));
+  for (const fmt of ['gb','bib','ris','csv']) assert.ok((await build([denning],fmt).text()).includes('D.E. Denning'));
   const ease = {type:'PAPER',year:2024,doi:'10.1145/3661167.3661281',
     title:'Software Vulnerability Prediction in Low-Resource Languages: An Empirical Study of CodeBERT and ChatGPT',
     venue:'International Conference on Evaluation and Assessment in Software Engineering (EASE)',
