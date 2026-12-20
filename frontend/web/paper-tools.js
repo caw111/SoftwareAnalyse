@@ -29,7 +29,9 @@
     const parts = raw.split(/\s+/);
     const comma = raw.indexOf(',');
     const family = comma > 0 ? raw.slice(0,comma) : parts.pop();
-    const given = comma > 0 ? raw.slice(comma + 1).trim().split(/\s+/) : parts;
+    // A source may store multiple initials in one token, e.g. D.E. Denning.
+    const given = (comma > 0 ? raw.slice(comma + 1).trim().split(/\s+/) : parts)
+      .flatMap(part => part.split(/(?<=\.)(?=\p{L})/u));
     if (!given.length || !given.every(p => /^[\p{L}.'-]+$/u.test(p))) return raw;
     return family + ', ' + given.map(s => s.split('-').filter(Boolean).map(p => p[0].toUpperCase() + '.').join('-')).join(' ');
   }
