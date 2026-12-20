@@ -33,24 +33,32 @@
     if (!given.length || !given.every(p => /^[\p{L}.'-]+$/u.test(p))) return raw;
     return family + ', ' + given.map(s => s.split('-').filter(Boolean).map(p => p[0].toUpperCase() + '.').join('-')).join(' ');
   }
+  function isConferencePaper(details, venue) {
+    // Crossref and OpenAlex use different types. Older records may only identify the venue.
+    const type = text(details.sourceType).toLowerCase();
+    if (type === 'conference-paper' || type === 'proceedings-article') return true;
+    if (type === 'journal-article' || /\b(?:journal|transactions)\b|期刊|学报/i.test(venue)) return false;
+    return /\b(?:conference|symposium|workshop|congress)\b|(?:会议|大会|研讨会)论文集/i.test(venue);
+  }
   function citation(w, format, index = 0) {
     const d = w.details || {};
     const authors = names(w), title = text(w.title), date = year(w);
     const venue = text(w.venue), volume = text(d.volume), issue = text(d.issue), pp = pages(d);
-    const journal = w.type === 'PAPER', patent = w.type === 'PATENT';
+    const conference = w.type === 'PAPER' && isConferencePaper(d,venue);
+    const journal = w.type === 'PAPER' && !conference, patent = w.type === 'PATENT';
     const url = doiUrl(w);
     const number = text(w.identifier);
     if (format === 'bib') {
       const key = String(w.id || index + 1).replace(/[^a-zA-Z0-9_-]/g,'');
-      const data = {title, author:authors.join(' and '), year:date, [journal?'journal':'howpublished']:venue,
+      const data = {title, author:authors.join(' and '), year:date, [conference?'booktitle':journal?'journal':'howpublished']:venue,
         volume, number:issue || number, pages:pp.replace(/(\d)\s*[-–]\s*(\d)/g,'$1--$2'), doi:w.doi, url,note:provenance(w)};
       const fields = Object.entries(data).filter(([,v]) => v).map(([k,v]) => '  ' + k + ' = {' + tex(v) + '}');
-      return '@' + (journal && venue ? 'article' : 'misc') + '{work' + key + ',\n' + fields.join(',\n') + '\n}';
+      return '@' + (conference ? 'inproceedings' : journal && venue ? 'article' : 'misc') + '{work' + key + ',\n' + fields.join(',\n') + '\n}';
     }
     if (format === 'ris') {
       const [start,end] = pp.split(/\s*[-–]\s*/,2);
-      return [['TY',journal?'JOUR':patent?'PAT':'GEN'],['TI',title],...authors.map(v => ['AU',v]),
-        ['PY',date],['JO',venue],['VL',volume],['IS',issue],['SP',start],['EP',end],['DO',w.doi],
+      return [['TY',conference?'CPAPER':journal?'JOUR':patent?'PAT':'GEN'],['TI',title],...authors.map(v => ['AU',v]),
+        ['PY',date],[conference?'T2':'JO',venue],['VL',volume],['IS',issue],['SP',start],['EP',end],['DO',w.doi],
         ['UR',url],['AN',originalId(w)],['DB',w.primarySourceName],['N1',provenance(w)],['ER','']].filter(([k,v]) => v || k === 'ER')
         .map(([key,v]) => key + '  - ' + text(v)).join('\r\n');
     }
@@ -63,10 +71,11 @@
         punctuate([venue,edition,pp,number].filter(Boolean).join(', ')),url].filter(Boolean).join(' ');
     }
     const by = authors.slice(0,3).join(', ') + (authors.length > 3 ? (/\p{Script=Han}/u.test(authors[0]) ? ', 等' : ', et al') : '');
-    const kind = journal ? 'J' : patent ? 'P' : 'Z';
+    const kind = conference ? 'C' : journal ? 'J' : patent ? 'P' : 'Z';
     const source = [venue,date,edition].filter(Boolean).join(', ') + (pp ? ': ' + pp : '');
-    return ['[' + (index+1) + ']',punctuate(by),title + (number ? ': ' + number : '') + '[' + kind + '].',
-      punctuate(source),w.doi && 'DOI: ' + text(w.doi) + '.'].filter(Boolean).join(' ');
+    const heading = title + (number ? ': ' + number : '') + '[' + kind + ']';
+    const entry = heading + (conference && venue ? '//' : '. ') + punctuate(source);
+    return ['[' + (index+1) + ']',punctuate(by),entry.trimEnd(),w.doi && 'DOI: ' + text(w.doi) + '.'].filter(Boolean).join(' ');
   }
 
   function table(works) {

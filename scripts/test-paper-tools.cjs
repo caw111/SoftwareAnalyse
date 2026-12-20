@@ -13,6 +13,24 @@ async function run() {
   assert.match(citation(work,'gb'),/\[1\].*分析\[J\]\. Lab, 2026, 3\(2\): 1-9/);
   assert.ok(citation(work,'bib').includes('Graph \\& 分析'));
   assert.match(citation(work,'ris'),/AU  - Alex Wilson\r\nAU  - 杨一/);
+  const ease = {type:'PAPER',year:2024,doi:'10.1145/3661167.3661281',
+    title:'Software Vulnerability Prediction in Low-Resource Languages: An Empirical Study of CodeBERT and ChatGPT',
+    venue:'International Conference on Evaluation and Assessment in Software Engineering (EASE)',
+    details:{pages:'679–685',sourceType:'conference-paper'}};
+  assert.equal(citation(ease,'gb'),'[1] '+ease.title+'[C]//'+ease.venue+', 2024: 679–685. DOI: '+ease.doi+'.');
+  const proceedings = {...work,venue:'EASE',details:{sourceType:'proceedings-article'}};
+  assert.match(citation(proceedings,'gb'),/\[C\]\/\/EASE, 2026\./);
+  assert.match(citation(proceedings,'bib'),/^@inproceedings\{[\s\S]+booktitle = \{EASE\}/);
+  assert.match(citation(proceedings,'ris'),/^TY  - CPAPER\r\n[\s\S]+T2  - EASE/);
+  assert.match(citation({...proceedings,venue:null},'gb'),/\[C\]\. 2026\./);
+  assert.match(citation({...ease,details:{}},'gb'),/\[C\]\/\//);
+  assert.match(citation({...work,venue:'软件工程学术会议论文集'},'gb'),/\[C\]\/\//);
+  assert.match(citation({...work,venue:'Proceedings of the ACM on Software Engineering'},'gb'),/\[J\]/);
+  const journal = {...ease,details:{sourceType:'journal-article'}};
+  assert.match(citation(journal,'bib'),/^@article\{[\s\S]+journal = /);
+  assert.match(citation(journal,'ris'),/^TY  - JOUR\r\n/);
+  const batch = await build([journal,ease,{...ease,type:'PATENT'}],'gb').text();
+  assert.match(batch,/\[1\] .+\[J\]\.[\s\S]+\[2\] .+\[C\]\/\/[\s\S]+\[3\] .+\[P\]\./);
   const versioned={...work,revision:12,contentRevision:7,primarySourceName:'Catalog A',sourceKey:'origin-47'};
   for(const fmt of ['csv','xlsx','bib','ris','apa','gb']){
     const exported=await build([versioned],fmt).text();
