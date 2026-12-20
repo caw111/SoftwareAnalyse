@@ -137,8 +137,42 @@ async function run() {
     await show('view=monitor');
     await page.getByText('此操作需要管理员权限',{exact:false}).waitFor();
     assert.equal(await page.locator('#content table').count(),0);
+    await page.route('**/api/research/monitor',route=>route.fulfill({json:{
+      measurements:['QUERY','OPENALEX'].map(name=>({name,count:1,meanMs:16,maxMs:16,slow:0,errors:0,missing:0})),
+      queues:[{queue:'CLAIM',waiting:0}],reviews:[{queue:'FEEDBACK',decisions:2}],quota:{status:'OK'},
+      http:{count:1,client:0,server:0},deadLinks:{},startedAt:100,checkedAt:200
+    }}));
+    await page.setViewportSize({width:1366,height:768});
+    await show('view=monitor&back=admin');
+    const headers=page.locator('#content thead th');
+    await headers.first().waitFor();
+    assert.equal(await page.locator('#content thead').count(),6);
+    await page.locator('.pref-trigger').click();
+    for(const theme of ['light','dark','light']){
+      await page.locator('button[data-theme='+theme+']').click();
+      assert.equal(await page.locator('html').getAttribute('data-appearance'),theme);
+      const ratios=await headers.evaluateAll(cells=>{
+        const luminance=rgb=>{
+          const [r,g,b]=rgb.match(/\d+/g).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+          return 0.2126*r+0.7152*g+0.0722*b;
+        };
+        return cells.map(cell=>{
+          const style=getComputedStyle(cell);
+          const fg=luminance(style.color),bg=luminance(style.backgroundColor);
+          return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+        });
+      });
+      assert.equal(ratios.length,31);
+      assert.ok(Math.min(...ratios)>=4.5,theme+' monitor table header contrast '+Math.min(...ratios));
+    }
+    await page.locator('.pref-trigger').click();
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await headers.first().isVisible(),false);
+    assert.ok(await page.locator('#content td').evaluateAll(cells=>cells.length===31 &&
+      cells.every(td=>td.dataset.label && getComputedStyle(td,'::before').content.includes(td.dataset.label))));
+    await responsive();
     assert.deepEqual(errors,[]);
-    console.log('Research UI: graph batches, navigation, evidence, report export and permissions passed.');
+    console.log('Research UI: graph batches, navigation, evidence, report export, permissions and monitor contrast passed.');
   } finally {await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});
