@@ -583,6 +583,8 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     else openTool(tools[route],mount[route]);
   } else if (route === 'workspace' && (location.hash === '#workspace' || user.role === 'ADMIN')) {
     list();
+  } else if (intent.get('kind') === 'INSTITUTION' && user.role !== 'ADMIN') {
+    compose('INSTITUTION');
   } else if (['OUTCOME','CORRECTION','PORTAL'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
     compose(intent.get('kind'),intent.get('work'));
   } else if (intent.get('kind') === 'FEEDBACK' && user.role !== 'ADMIN') {

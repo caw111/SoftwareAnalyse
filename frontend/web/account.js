@@ -200,7 +200,7 @@ function enterWorkspace(result) {
   auth.hidden = true;
   workspace.hidden = false;
   if (user.role === 'ADMIN' && (!location.hash || location.hash === '#login')) {
-    history.replaceState(null,'','#admin');
+    history.replaceState(null,'',intent.get('kind') === 'INSTITUTION' ? '#admin/institution-new' : '#admin');
   }
   renderIdentity();
   displayDesk();

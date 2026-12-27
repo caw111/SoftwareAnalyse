@@ -9,17 +9,28 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class Bootstrap implements ApplicationRunner {
     final Db db;final AuthService auth;final ImportService imports;
+    private final InstitutionDirectoryService directory;
     @Value("${app.demo}") boolean demo;
+    @Value("${app.initialize-institutions:true}") boolean initializeInstitutions;
     @Value("${app.admin-password}") String adminPassword;
     @Value("${app.demo-count}") int demoCount;
-    Bootstrap(Db db,AuthService auth,ImportService imports) {this.db=db;this.auth=auth;this.imports=imports;}
+    Bootstrap(Db db,AuthService auth,ImportService imports,InstitutionDirectoryService directory) {
+        this.db=db;this.auth=auth;this.imports=imports;this.directory=directory;
+    }
     @Override @Transactional
     public void run(ApplicationArguments args) {
         db.one("SELECT revision FROM catalog_release WHERE id=1 FOR UPDATE");
-        if(db.count("SELECT COUNT(*) FROM app_user")>0) return;
-        if(!demo&&adminPassword.length()<16) throw new IllegalStateException("Production first start requires ADMIN_PASSWORD with at least 16 characters");
-        String admin=auth.createUser("admin",demo?"DemoPass2026!":adminPassword,"平台管理员","ADMIN");
-        if(!demo) return;
+        boolean firstStart=db.count("SELECT COUNT(*) FROM app_user")==0;
+        if(firstStart) {
+            if(!demo&&adminPassword.length()<16) throw new IllegalStateException("Production first start requires ADMIN_PASSWORD with at least 16 characters");
+            auth.createUser("admin",demo?"DemoPass2026!":adminPassword,"平台管理员","ADMIN");
+        }
+        if(!demo) {
+            if(initializeInstitutions && db.count("SELECT COUNT(*) FROM institution")==0) registerInstitutions();
+            return;
+        }
+        if(!firstStart) return;
+        String admin=db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString();
         auth.createUser("researcher","DemoPass2026!","林知远 · 演示科研人员","RESEARCHER");
         auth.createUser("reader","DemoPass2026!","访客研究员 · 演示普通用户","USER");
         String[] institutions={"示例大学 · 计算机学院","示例科技大学","示例研究院","示例大学 · 信息学院"};
@@ -32,6 +43,33 @@ public class Bootstrap implements ApplicationRunner {
             List<ImportService.WorkInput> works=new ArrayList<>();
             for(int i=offset;i<Math.min(offset+200,count);i++) works.add(sample(i,names));
             imports.ingest(new ImportService.Batch("bootstrap-"+offset,"课程模拟数据 v1",works),actor);
+        }
+    }
+    // The release lock above serializes startup with manual registration. Use the same
+    // validation, audit trail and versioned records as an administrator registration.
+    private void registerInstitutions() {
+        var admins=db.rows("SELECT id,display_name FROM app_user WHERE username='admin' AND role='ADMIN' AND closed_at IS NULL");
+        if(admins.isEmpty()) return;
+        var admin=admins.getFirst();
+        var actor=new AuthService.Actor(admin.get("id").toString(),"admin",admin.get("displayName").toString(),"ADMIN");
+        record Entry(String code,String name,String english,String website,String evidence) {}
+        var entries=List.of(
+            new Entry("CAS","中国科学院","Chinese Academy of Sciences","https://www.cas.cn/","https://english.cas.cn/about-cas/profile/"),
+            new Entry("THU","清华大学","Tsinghua University","https://www.tsinghua.edu.cn/","https://www.tsinghua.edu.cn/en/"),
+            new Entry("UCAS","中国科学院大学","University of Chinese Academy of Sciences","https://www.ucas.ac.cn/","https://english.ucas.ac.cn/"),
+            new Entry("ZJU","浙江大学","Zhejiang University","https://www.zju.edu.cn/","https://www.zju.edu.cn/english/"),
+            new Entry("SJTU","上海交通大学","Shanghai Jiao Tong University","https://www.sjtu.edu.cn/","https://en.sjtu.edu.cn/"),
+            new Entry("PKU","北京大学","Peking University","https://www.pku.edu.cn/","https://english.pku.edu.cn/"),
+            new Entry("BUAA","北京航空航天大学","Beihang University","https://www.buaa.edu.cn/","https://ev.buaa.edu.cn/"),
+            new Entry("HIT","哈尔滨工业大学","Harbin Institute of Technology","https://www.hit.edu.cn/","https://en.hit.edu.cn/"),
+            new Entry("USTC","中国科学技术大学","University of Science and Technology of China","https://www.ustc.edu.cn/","https://en.ustc.edu.cn/"),
+            new Entry("BUPT","北京邮电大学","Beijing University of Posts and Telecommunications","https://www.bupt.edu.cn/","https://xwb.bupt.edu.cn/info/1069/2714.htm")
+        );
+        String reason="系统自动初始化空机构目录，依据机构官网核对中英文名称，未变更人员归属或认证权限。";
+        for(var entry:entries) {
+            var details=new InstitutionService.Details(entry.name(),entry.english(),"中国",entry.website(),"","",reason);
+            directory.register(new InstitutionDirectoryService.Register("bootstrap-institution-v1-"+entry.code(),
+                "INST-"+entry.code(),details,reason,entry.evidence(),false),actor);
         }
     }
     static ImportService.WorkInput sample(int i,String[] names) {

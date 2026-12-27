@@ -113,6 +113,7 @@ jobs:
           node ../scripts/test-web-workflows.cjs "http://127.0.0.1:$PORT/api/web/"
           node ../scripts/test-web-library.cjs "http://127.0.0.1:$PORT/api/web/"
           node ../scripts/test-catalog-web.cjs
+          node ../scripts/test-institution-directory.cjs
           node ../scripts/test-trends-web.cjs
           node ../scripts/test-paper-tools.cjs
           node ../scripts/test-openalex-quota-web.cjs

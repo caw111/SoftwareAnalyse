@@ -16,7 +16,7 @@ const labels = {PAPER:'论文', PATENT:'授权专利', PROJECT:'科研项目', A
 const orgLabels = {ACTIVE:'使用中', DISABLED:'已停用', MERGED:'已合并'};
 const descriptions = {
   scholars:'按姓名、机构或研究领域查找学者',
-  institutions:'查找机构、历史名称与关联学者',
+  institutions:'查找登记机构、关联学者和论文署名机构',
   network:'从共同署名的论文探索学者之间的联系',
   resolve:'从唯一标识定位论文与出版方页面',
   feedback:'提交资料修订建议，跟踪处理进度'
@@ -150,7 +150,8 @@ function creditedWork(row,scope) {
   credit.append(icon('paper'),details);
   return credit;
 }
-function directoryCard(row, scope, people) {
+function directoryCard(row, scope, kind) {
+  const people = kind === 'scholars', source = kind === 'source';
   const card = node('article',null,'directory-entry');
   const avatar = node('span',null,'directory-avatar');
   avatar.setAttribute('aria-hidden','true');
@@ -160,10 +161,19 @@ function directoryCard(row, scope, people) {
   const details = node('div');
   const name = node('h3',row.name);
   name.translate = false;
-  const label = [row.id,people ? row.claimed && '已认领' : orgLabels[row.state],row.country].filter(Boolean).join(' · ');
+  const label = source ? row.count.toLocaleString('zh-CN') + ' 篇'
+    : [row.id,people ? row.claimed && '已认领' : orgLabels[row.state],row.country].filter(Boolean).join(' · ');
   details.append(name,node('p',label));
   identity.append(avatar,details);
   card.append(identity);
+  if (source) {
+    card.classList.add('source-institution');
+    const papers = affiliationSearch(row.name,scope);
+    papers.className = 'dir-text-link';
+    papers.append(icon('arrow'));
+    card.append(controls(papers));
+    return card;
+  }
   const meta = node('div',null,'entry-meta');
   if (people) {
     const org = node('p',null,'entry-affiliation');
@@ -187,11 +197,43 @@ function directoryCard(row, scope, people) {
   primary.className = 'dir-text-link';
   primary.append(icon('arrow'));
   const secondary = people ? link('查看合作',href({...scope,view:'network',scholar:row.id}))
+    : scope.dataset === 'real' ? affiliationSearch(row.englishName || row.name,scope)
     : link('查找当前学者',href({...scope,view:'scholars',institution:row.id}));
   secondary.className = 'dir-secondary-link';
-  secondary.prepend(icon(people ? 'network' : 'scholars'));
+  secondary.prepend(icon(people ? 'network' : scope.dataset === 'real' ? 'paper' : 'scholars'));
   card.append(controls(secondary,primary));
   return card;
+}
+function affiliationSearch(name, scope) {
+  return link('按署名机构检索论文','./?' + params({...scope,type:'PAPER',sourceInstitution:name}));
+}
+async function sourceDirectory(state, scope, api, signal) {
+  const pending = node('p','正在读取论文署名机构…','directory-note');
+  body.append(pending);
+  let sources;
+  try {
+    const data = await api('/api/reference?' + params(scope));
+    sources = data.sourceInstitutions || [];
+  } catch (error) {
+    if (signal.aborted) return;
+    if (error.status === 410) throw error;
+    body.append(controls(node('span','暂时无法读取论文署名机构。'),button('重新载入',render)));
+    return;
+  } finally { pending.remove(); }
+  if (signal.aborted || !sources.length) return;
+  const query = (state.q || '').trim().toLowerCase();
+  const rows = sources.filter(row => row.name.toLowerCase().includes(query));
+  if (!rows.length) return;
+  const heading = node('div',null,'directory-results-heading');
+  heading.append(node('h2','论文署名机构'),node('span',rows.length + ' 家'));
+  const grid = node('section',null,'directory-grid');
+  body.append(heading,node('p','按论文数量列出最多 100 家常见署名机构。署名只反映发表时的记录，不代表当前任职或已通过登记。','directory-note'),grid);
+  const size = 20;
+  const page = Math.min(Math.max(0,parseInt(state.sourcePage,10) || 0),Math.ceil(rows.length / size)-1);
+  grid.append(...rows.slice(page*size,(page+1)*size).map(row => directoryCard(row,scope,'source')));
+  if (rows.length > size) {
+    body.append(paging({page,size,total:rows.length},next => go({...state,...scope,sourcePage:next})));
+  }
 }
 async function directory(state, api, signal) {
   const {view, q, dataset, revision, institution, field:domain, fieldScope, includeDescendants, state:orgState, page = 0} = state;
@@ -202,7 +244,19 @@ async function directory(state, api, signal) {
     : {q, state:orgState, revision, page, size:20}));
   if (signal.aborted) return;
   const scope = {dataset,revision:result.revision};
-  showContext(people ? dataset : null,result.revision);
+  const showSources = !people && dataset === 'real' && (!orgState || orgState === 'all') && result.page === 0;
+  showContext(people || showSources ? dataset : null,result.revision);
+  if (!people) {
+    const heading = node('div',null,'directory-results-heading');
+    heading.append(node('h2','已登记机构'),node('span',result.total.toLocaleString('zh-CN') + ' 家'),
+      link('申请登记机构','account.html?kind=INSTITUTION'));
+    body.append(heading);
+    if (showSources && q?.trim() && !result.items.length) body.append(affiliationSearch(q.trim(),scope));
+    if (showSources && !result.items.length) {
+      body.append(node('p',q?.trim() ? '没有匹配的登记机构。' : '尚无登记机构。可提交机构注册申请，审核通过后即可在此查找。','directory-note'));
+      return sourceDirectory(state,scope,api,signal);
+    }
+  }
   if (!result.items.length) {
     const reset = link('清除筛选',href({view,dataset}));
     const filtered = Boolean(q || institution || domain || orgState && orgState !== 'all');
@@ -210,7 +264,7 @@ async function directory(state, api, signal) {
       button('回到第一页',() => go({...state,page:0}))));
     else if (!people && q?.trim()) body.append(empty('没有符合条件的机构',
       '可以调整筛选条件，或用当前关键词查找论文中的署名机构。',
-      link('按署名机构检索论文','./?' + params({dataset,type:'PAPER',sourceInstitution:q.trim()})),reset));
+      affiliationSearch(q.trim(),scope),reset));
     else if (filtered) body.append(empty('没有符合条件的' + (people ? '学者' : '机构'),'可缩短名称或放宽筛选范围。',reset));
     else if (people && dataset === 'real') body.append(empty('真实目录暂无学者资料',
       '论文可在成果检索中查看，也可进入演示目录探索学者与合作关系。',
@@ -221,22 +275,23 @@ async function directory(state, api, signal) {
       link('查看学者目录',href({view:'scholars',dataset})),button('重新载入',render)));
     return;
   }
-  const heading = node('div',null,'directory-results-heading');
-  heading.append(node('h2',people ? '学者列表' : '机构列表'),node('span',result.total.toLocaleString('zh-CN') + (people ? ' 位' : ' 家')));
   if (people) {
+    const heading = node('div',null,'directory-results-heading');
     const explore = link('探索共著网络',href({view:'network',...scope}));
     explore.prepend(icon('network'));
-    heading.append(explore);
+    heading.append(node('h2','学者列表'),node('span',result.total.toLocaleString('zh-CN') + ' 位'),explore);
+    body.append(heading);
   }
   const grid = node('section',null,'directory-grid');
-  grid.append(...result.items.map(row => directoryCard(row,scope,people)));
-  body.append(heading,grid);
+  grid.append(...result.items.map(row => directoryCard(row,scope,view)));
+  body.append(grid);
   if (result.total > result.size) {
     const shown = people ? Math.min(result.total,10000) : result.total;
     body.append(paging({...result,total:shown},next => go({...state,...scope,page:next})));
     if (shown < result.total) body.append(node('p','最多浏览前 10,000 位学者，请缩小检索范围。','directory-note'));
   }
   if (result.notes) body.append(node('p',result.notes,'directory-note'));
+  if (showSources) await sourceDirectory(state,scope,api,signal);
 }
 
 function profile(person, items, more) {
@@ -247,7 +302,7 @@ function profile(person, items, more) {
   info.append(heading,names,more);
   title.translate = false;
   title.textContent = person.name;
-  window.setPageTitle('学者主页',person.name);
+  window.setPageTitle(body.dataset.view === 'scholar' ? '学者主页' : '机构详情',person.name);
   hint.textContent = '';
   body.append(info);
   return info;
@@ -339,6 +394,8 @@ async function org(state, api, signal) {
   showContext(null,scope.revision);
   const actions = controls(link('查找当前学者',href({view:'scholars',...scope})),
     link('查找历史署名成果','./?' + params(scope)));
+  if (state.dataset === 'real') actions.prepend(affiliationSearch(result.englishName || result.name,
+    {dataset:state.dataset,revision:scope.revision}));
   actions.append(link('机构主页与报表','relations.html?' + params({
     view:'report',dataset:'real',revision:scope.revision,unit:result.canonicalId || result.id
   })));
@@ -356,7 +413,7 @@ async function org(state, api, signal) {
     if (!members.items.length) body.append(node('p','当前目录尚未登记隶属于本机构的学者。','directory-note'));
     else {
       const grid = node('section',null,'directory-grid');
-      grid.append(...members.items.map(row => directoryCard(row,{dataset:scope.dataset,revision:scope.revision},true)));
+      grid.append(...members.items.map(row => directoryCard(row,{dataset:scope.dataset,revision:scope.revision},'scholars')));
       body.append(grid);
     }
   } catch (error) {

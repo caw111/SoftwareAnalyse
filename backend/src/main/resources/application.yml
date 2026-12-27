@@ -54,6 +54,7 @@ app:
   search:
     openalex-daily-limit: ${OPENALEX_SEARCH_DAILY_LIMIT:50}
   demo: ${APP_DEMO:true}
+  initialize-institutions: ${APP_INITIALIZE_INSTITUTIONS:true}
   admin-password: ${ADMIN_PASSWORD:}
   demo-count: ${DEMO_COUNT:64}
   catalog:

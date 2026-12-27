@@ -99,6 +99,11 @@
 #directory .directory-grid { overflow:hidden; }
 #directory .directory-entry { display:grid; align-items:center; grid-template-columns:minmax(13rem,1fr) minmax(0,1.3fr) auto; gap:1.4rem; padding:1rem 1.42rem; }
 #directory .directory-entry + .directory-entry { border-top:1px solid var(--line); }
+#directory .directory-note + .directory-grid { margin-top:.8rem; }
+@media (min-width: 761px) {
+  #directory .directory-entry.source-institution { grid-template-columns:minmax(0,1fr) auto; }
+}
+#directory .source-institution h3 { overflow-wrap:anywhere; }
 #directory .directory-entry:is(:hover,:focus-within) { background:linear-gradient(105deg,#1b2340,#141a2d); }
 #directory .entry-identity,#directory .network-identity { display:flex; gap:14px; align-items:center; }
 #directory .entry-identity p, #directory .entry-fields { font-size:.81rem; margin-top:3px; }
