@@ -1,7 +1,13 @@
 /* Reviewed records, evidence and reproducible reports. */
-#research {--gap:18px;--pad:clamp(18px,2.25vw,30px);line-height:1.65;overflow-wrap:anywhere}
-#research :is(.heading,.action-bar,#research-nav,#message,.row-select) {display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+#research {--gap:18px;--pad:clamp(18px,2.25vw,30px);--control-height:max(43px,2.65rem);line-height:1.65;overflow-wrap:anywhere}
+#research :is(.heading,.action-bar,.row-select),#research-nav,#message {display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
 #research .heading {justify-content:space-between;margin:6px 0 22px}
+#research .action-bar:has(>h2) {justify-content:space-between;flex-wrap:nowrap}
+#research .action-bar>h2 {text-wrap:balance}
+#research .action-bar>h2+.page-link {flex:none}
+#research .action-bar:empty {display:none}
+#research .action-bar>.field {grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px}
+#research .action-bar:has(>.field)>.page-link {min-height:var(--control-height)}
 #research h1 {font-size:1.65rem;font-weight:680;letter-spacing:.01em}
 #research h2 {font-size:1.18rem;line-height:1.5;font-weight:640}
 #research h3 {font-size:1rem;font-weight:600}
@@ -36,10 +42,25 @@
 #research summary {cursor:pointer;color:#bdc9ee}
 #research :is(.fields,form) {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,206px),1fr));align-items:end;gap:14px}
 #research form .fields {grid-column:1/-1}
+#unit-management {container-type:inline-size}
+#research #unit-management form {grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+@container (min-width:53rem) {
+  #research #unit-management form {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #unit-management .field:has(>input[type=url]) {grid-column:span 2}
+}
 #research .field {display:grid;gap:6px;color:#c4cfe6;font-size:.91rem;max-width:100%}
 #research .field:has(textarea) {grid-column:1/-1}
-#research :is(input:not([type=checkbox]),select,textarea) {min-height:43px;width:100%;font:inherit;color:var(--ink)}
-#research form [type=submit] {min-height:43px;font-size:.92rem;justify-self:start}
+#research :is(input:not([type=checkbox]),select,textarea) {min-height:var(--control-height);width:100%;font:inherit;color:var(--ink)}
+#research .field>:is(input:not([type=checkbox]),select) {height:var(--control-height);padding-block:0}
+#research form [type=submit] {min-height:var(--control-height);font-size:.92rem;justify-self:start}
+@media (forced-colors:none) {
+  #research .field:has(>select) {position:relative}
+  #research .field>select {appearance:none;padding-inline-end:36px}
+  #research .field:has(>select)::after {
+    content:"";position:absolute;right:11px;bottom:calc((var(--control-height) - 16px)/2);
+    width:16px;height:16px;pointer-events:none;background:currentColor;mask:var(--glyph-down) center/contain no-repeat
+  }
+}
 #research table {table-layout:fixed;width:100%;border-collapse:collapse;text-align:left;font-size:.91rem}
 #research th {font-weight:550;color:var(--muted);background:var(--raised)}
 #research td,#research th {padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.7}
@@ -99,10 +120,17 @@
   #research .numbers {grid-template-columns:repeat(2,minmax(0,1fr))}
   #research :is(.fields,form) {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(max-width:700px) {
+  #research-nav {gap:7px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;width:100%}
+  #research-nav a {text-align:center}
+  #research-nav a:last-child:nth-child(odd) {grid-column:1/-1}
+}
 @media(max-width:620px) {
   #research {--gap:13px;--pad:16px}
   #research .heading {gap:16px;margin-top:0}
-  #research-nav {gap:7px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  #research .action-bar>h2 {font-size:1.1rem}
+  #research .action-bar>.field {grid-template-columns:minmax(0,1fr);gap:6px;flex:1}
+  #research .action-bar:has(>.field) {align-items:end}
   #research .panel {border-radius:13px}
   #research :is(.primary-button,.secondary-button,.page-link) {font-size:.85rem;padding:8px 11px}
   #research :is(.fields,form) {grid-template-columns:minmax(0,1fr)}
