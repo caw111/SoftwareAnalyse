@@ -316,11 +316,18 @@ async function run() {
     await page.locator('#advanced-search > summary').click();
     await page.locator('input[name=author]').waitFor();
     await page.evaluate(() => window.scrollTo(0,0));
-    for (const width of [320,390,620,768,841,1024,1366]) {
+    for (const width of [320,390,620,768,841,1024,1100,1280,1366]) {
       await page.setViewportSize({width,height:860});
       const issues = await page.evaluate(() => {
         const problems = [];
-        const controls = document.querySelectorAll('.primary-filters input,.primary-filters select,.reset-button,#advanced-search>summary,#external-search>summary');
+        const toolbar = [...document.querySelectorAll('.sort-by select,#advanced-search>summary,#external-search>summary')];
+        const [sort,advanced,external] = toolbar.map(control => control.getBoundingClientRect());
+        for (const box of [advanced,external]) {
+          if (Math.abs(box.top-sort.top) > 0.5 || Math.abs(box.bottom-sort.bottom) > 0.5) problems.push('toolbar alignment');
+        }
+        const gap = advanced.left-sort.right;
+        if (gap <= 0 || Math.abs(external.left-advanced.right-gap) > 0.5) problems.push('toolbar spacing');
+        const controls = [...toolbar,...document.querySelectorAll('.primary-filters input,.primary-filters select,.reset-button')];
         for (const control of controls) {
           const rect = control.getBoundingClientRect();
           const hit = document.elementFromPoint(rect.left + rect.width/2,rect.top + rect.height/2);

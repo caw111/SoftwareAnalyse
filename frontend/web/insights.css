@@ -15,12 +15,8 @@
   display:inline-flex;align-items:center;gap:9px;margin-top:12px;padding:6px 0;
   color:var(--accent);font-size:.9rem;background:none;border:none
 }
-:is(#statistics,#detail) .insight-more::after,#detail .citation>summary::after {
-  content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
-  transform:translateY(-2px) rotate(45deg)
-}
 :is(#statistics,#detail) .insight-more[aria-expanded=true]::after,#detail .citation[open]>summary::after {
-  transform:translateY(2px) rotate(225deg)
+  transform:rotate(180deg)
 }
 :is(#statistics,#detail) .insight-more:hover {color:var(--ink)}
 :is(#statistics,#detail) :is(.stat-section,.stat-grid,.detail-section,.detail-header,.empty-state,.error-state) {

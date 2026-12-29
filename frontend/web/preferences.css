@@ -57,7 +57,7 @@ html[lang=en] .catalog-rail .shelf a {gap:6px;font-size:.81rem;line-height:1.4}
 html[lang=en] .desk-nav button {font-size:.86rem}
 html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 @media (max-width:520px) {
-  html[lang=en] .search-line .primary-button .icon,html[lang=en] #external-search>summary .icon {display:none}
+  html[lang=en] .search-line .primary-button .icon {display:none}
   html[lang=en] .search-intro p {max-width:80%;font-size:.78rem}
   html[lang=en] .query-label input {padding-inline:6px}
   html[lang=en] .hub-links {gap:8px 6px}
@@ -69,8 +69,6 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 }
 @media (max-width:370px) {
   html[lang=en] .search-intro h1 {font-size:25px}
-  html[lang=en] #advanced-search>summary .icon,html[lang=en] .sort-by:after {display:none}
-  html[lang=en] .sort-by select {padding-inline:5px}
 }
 
 /* Shared light surface palette. Graph canvases keep a dark plotting surface. */
@@ -254,7 +252,7 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 [data-appearance=light] .account-page .desk-wave {display:none}
 
 .account-trigger {
-  margin-left:auto;align-self:center;padding:8px 12px;border:0;border-radius:24px;
+  position:relative;margin-left:auto;align-self:center;padding:8px 32px 8px 12px;border:0;border-radius:24px;
   background:var(--tint);color:var(--accent);font-size:.9rem;font-weight:600;
   max-width:min(18vw,170px);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
 }
@@ -266,7 +264,9 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 .team-invitation-alert b{margin-left:auto;text-align:right;text-decoration:underline;text-underline-offset:3px}
 .account-trigger.has-invitations:before{content:"";display:inline-block;width:8px;height:8px;
   margin-right:6px;border-radius:50%;background:var(--accent);vertical-align:middle}
-.account-trigger:after {content:"⌄";margin-left:7px}
+.account-trigger:after {position:absolute;right:10px;inset-block:0;margin-block:auto}
+body:has(#account-menu:popover-open) .account-trigger:after,
+body:has(#service-menu:popover-open) .service-trigger:after {transform:rotate(180deg)}
 #account-menu {
   position:fixed;inset:auto;margin:0;width:196px;max-height:calc(100dvh - 16px);padding:6px;
   background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:14px;
@@ -276,13 +276,15 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
 #account-menu .invitations-link{color:var(--accent);font-weight:600}
 #account-menu a:is(:hover,:focus-visible) {background:var(--tint);color:var(--accent)}
 @media(min-width:1100px) {
-  .account-trigger {margin:8px 0 0;align-self:stretch;text-align:left;max-width:100%;padding:12px 15px}
+  .account-trigger {margin:8px 0 0;align-self:stretch;text-align:left;max-width:100%;padding:12px 38px 12px 15px}
+  .account-trigger:after {right:15px}
 }
 @media(max-width:800px) {
   .account-trigger {max-width:min(32vw,140px);font-size:.8rem}
 }
 @media(max-width:390px) {
-  .account-trigger {max-width:25vw;padding-inline:7px}
+  .account-trigger {max-width:25vw;padding-inline:7px 24px}
+  .account-trigger:after {right:5px}
 }
 
 .service-trigger {
@@ -293,7 +295,7 @@ html[lang=en] #detail .detail-jump button {white-space:normal;line-height:1.3}
   content:"";display:block;width:7px;height:7px;border:1.5px solid currentColor;border-radius:2px;
   box-shadow:10px 0,0 10px,10px 10px;margin:0 10px 10px 0;box-sizing:border-box
 }
-.service-trigger:after {content:"⌄";margin-left:auto}
+.service-trigger:after {margin-left:auto}
 .service-trigger:is(:hover,:focus-visible),body:has(#service-menu:popover-open) .service-trigger {
   color:var(--accent);background:var(--tint)
 }
