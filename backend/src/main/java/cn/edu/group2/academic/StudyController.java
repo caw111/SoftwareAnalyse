@@ -32,11 +32,14 @@ public class StudyController {
     @ModelAttribute void noStore(HttpServletResponse res){res.setHeader("Cache-Control","private, no-store");}
     @GetMapping Object index(HttpServletRequest req){
         var me=auth.require(req).id();
-        return Map.of("modelAvailable",reader.configured(),"maxCalls",reader.calls,"callPriceFen",reader.priceFen,
+        var config=new LinkedHashMap<String,Object>();
+        if(reader.configured()&&reader.useCloud())config.put("modelProvider","deepseek");
+        config.putAll(Map.of("modelAvailable",reader.configured(),"maxCalls",reader.calls,"callPriceFen",reader.priceFen,
             "budgetFen",reader.budgetFen,"projects",db.rows("""
             SELECT id,question,dataset,state,next_item,updated_at FROM study_project
             WHERE user_id=? ORDER BY updated_at DESC LIMIT 80
-            """,me));
+            """,me)));
+        return config;
     }
     @PostMapping Object start(HttpServletRequest req,@RequestBody @Valid Plan p) {
         String user=auth.require(req).id();
