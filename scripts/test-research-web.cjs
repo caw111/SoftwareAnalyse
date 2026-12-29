@@ -66,6 +66,7 @@ async function run() {
           institutions:{org:{name:'Research Lab',country:'中国',evidenceUrl:'https://example.org/lab'}}
         }});
       }
+      if(pathname==='/api/research/desk') return route.fulfill({json:{admin:true,items:[],revision:7}});
       if(pathname==='/api/research/monitor') return route.fulfill({status:403,json:{message:'此操作需要管理员权限'}});
       return route.abort();
     });
@@ -171,8 +172,32 @@ async function run() {
     assert.ok(await page.locator('#content td').evaluateAll(cells=>cells.length===31 &&
       cells.every(td=>td.dataset.label && getComputedStyle(td,'::before').content.includes(td.dataset.label))));
     await responsive();
+    await page.evaluate(()=>sessionStorage.setItem('academic-workspace-session','fixture'));
+    await show('view=desk&state=PENDING&back=admin');
+    const state=page.locator('select[name=state]');
+    await state.waitFor();
+    const tabs=await page.locator('#research-nav a').evaluateAll(links=>links.map(a=>a.getBoundingClientRect().x));
+    assert.equal(tabs.length,4);
+    assert.ok(tabs[0]<tabs[1] && tabs[0]===tabs[2] && tabs[1]===tabs[3]);
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      const select=await state.boundingBox();
+      const refresh=await page.getByRole('link',{name:'刷新',exact:true}).boundingBox();
+      assert.ok(Math.abs(select.y-refresh.y)<1 && Math.abs(select.height-refresh.height)<1, 'Review filter at '+width);
+      for(const panel of await page.locator('#content>.panel').all()){
+        const title=await panel.locator('h2').boundingBox();
+        const action=await panel.locator('a').first().boundingBox();
+        assert.ok(Math.abs(title.y+title.height/2-action.y-action.height/2)<1, 'Review heading at '+width);
+      }
+      await responsive();
+    }
+    await state.selectOption('APPROVED');
+    await page.waitForURL(/state=APPROVED/);
+    await click('刷新');
+    assert.equal(await state.inputValue(),'APPROVED');
+    assert.equal(new URL(page.url()).searchParams.get('back'),'admin');
     assert.deepEqual(errors,[]);
-    console.log('Research UI: graph batches, navigation, evidence, report export, permissions and monitor contrast passed.');
+    console.log('Research UI: graph batches, navigation, evidence, report export, review controls, permissions and monitor contrast passed.');
   } finally {await browser.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

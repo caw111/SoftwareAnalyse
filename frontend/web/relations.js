@@ -554,7 +554,8 @@ async function desk() {
   const filter=field('状态','state',{options:{'':'全部',...states},value:options.state||''});
   filter.lastElementChild.onchange=()=>location.assign(local({view:'desk',state:filter.lastElementChild.value}));
   const checks=[];
-  const box=panel('我的申请与待审关联',controls(filter,link('刷新',local({view:'desk',state:options.state,page:options.page}))));
+  const heading=controls(node('h2','我的申请与待审关联'));
+  const box=panel(null,heading,controls(filter,link('刷新',local({view:'desk',state:options.state,page:options.page}))));
   const feedback=status();
   const review=required('处理操作','action',{options:actionsWithoutSubmit()});
   function actionsWithoutSubmit() {
@@ -602,7 +603,7 @@ async function desk() {
   } else box.append(note('此状态下没有可处理的记录。'));
   box.append(pager(page,data.more));content.append(box);
   if(data.admin) {
-    box.prepend(controls(link('运行监控',local({view:'monitor'}))));
+    heading.append(link('运行监控',local({view:'monitor'})));
     const unitStatus=status(),grantStatus=status();
     const structure=form([required('已有机构编号','id'),field('上级机构编号','parent'),required('组织类别','kind',{
       options:{SCHOOL:'学校',COLLEGE:'学院',LAB:'实验室'}}),urlField()],'发布层级',async fd=>{
@@ -616,8 +617,9 @@ async function desk() {
         grant.elements.version.value=result.version;
         grantStatus.textContent='操作成功，授权修订号为 '+result.version+'。';
       },grantStatus);
-    const units=panel('机构层级与审核权限',note('使用机构目录中的规范编号。仅授权处理指定机构的认领，不能核验本人申请。'),
-      link('机构目录',fromAdmin?'account.html#admin/institutions':'directory.html?view=institutions'),
+    const units=panel(null,controls(node('h2','机构层级与审核权限'),
+      link('机构目录',fromAdmin?'account.html#admin/institutions':'directory.html?view=institutions')),
+      note('使用机构目录中的规范编号。仅授权处理指定机构的认领，不能核验本人申请。'),
       node('h3','调整机构层级'),structure,unitStatus,node('h3','授予或收回审核权限'),grant,grantStatus);
     units.id='unit-management';
     for(const name of ['institution','username']) grant.elements[name].oninput=()=>{ grant.elements.version.value=0;grantStatus.textContent=''; };
