@@ -46,7 +46,9 @@ dialog.lab-dialog {
 .lab-external {margin-top:10px;font:13px/1.7 var(--sans)}
 .lab-external ul {padding-left:16px}
 .lab-feed {margin-bottom:14px;border-color:var(--line)}
-.lab-feed summary {padding:14px 16px;color:var(--ink)}
+.lab-feed>summary {display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;padding:14px 16px;color:var(--ink)}
+.lab-feed>summary::-webkit-details-marker {display:none}
+.lab-feed[open]>summary:after {transform:rotate(180deg)}
 .lab-feed .lab-body {padding:0 16px 16px}
 .lab-recommendation .lab-link {font-size:14px}
 .lab-relax {padding:16px;justify-content:center;border-color:var(--line);margin-top:12px}

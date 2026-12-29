@@ -69,6 +69,11 @@ textarea {min-height:6rem;resize:vertical}
   content:"";display:inline-block;flex:none;width:1.2em;height:1.2em;background:currentColor;
   mask:var(--glyph) center / contain no-repeat;vertical-align:middle;pointer-events:none;
 }
+.type-select:after,.more-topics:after,.sort-by:after,#advanced-search>summary:after,#external-search>summary:after,
+.service-trigger:after,.account-trigger:after,.insight-more:after,#detail .citation>summary:after,.lab-feed>summary:after {
+  content:"";display:block;flex:none;width:16px;height:16px;pointer-events:none;
+  background:currentColor;mask:var(--glyph-down) center/contain no-repeat;
+}
 .i-search {--glyph:var(--glyph-search)}
 .i-user {--glyph:var(--glyph-user)}
 .i-calendar {--glyph:var(--glyph-calendar)}
