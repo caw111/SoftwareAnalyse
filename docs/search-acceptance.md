@@ -119,7 +119,19 @@ Python 脚本只请求回环 18770–18773，目录版本固定，读取 HTTP �
 
 预期 `filters` 为 `{"q":"软件缺陷预测","type":"PAPER","from":2023,"to":2025}`，`alternatives` 包含 `software defect prediction`。开源代码单独给出无法可靠判断的警告，不修改开放全文状态。可编辑关键词、类型、年份，单独去除建议词，冲突默认保留现值，可主动改用候选。原问题在确认前保留，亦可直接普通检索。
 
-模型为可选功能。使用既有 `APP_SEARCH_AGENT_URL`、`APP_SEARCH_AGENT_MODEL`，按需设置 `APP_SEARCH_AGENT_TOKEN`、`APP_SEARCH_AGENT_TIMEOUT_MS`（条件解析默认 5000，限制 100–15000 毫秒）、`APP_SEARCH_AGENT_INTENT_ENABLED`（设 false 只关闭模型解析）。留空模型名仅用规则。百度翻译配置生效时沿用原服务选择逻辑，条件解析走本地规则。模型请求只在显示告知后再点“同意发送原问题并解析”触发，正文不含用户标识、笔记或检索历史。模型只提供条件，由程序白名单校验后复用 SearchCriteria，最终检索仍通过普通目录接口。
+模型为可选功能。初次提取条件只使用本地规则。登录用户展开“使用 DeepSeek 重新解析”并确认后，后端才向 DeepSeek 发送原问题，正文不含用户标识、笔记或检索历史。返回条件经过白名单和范围校验，最终检索仍通过普通目录接口。失败时保留规则结果，不自动重试。关键词扩展仍可独立使用百度翻译。
+
+### DeepSeek 云端配置
+
+生产机上只在受保护的 `/opt/academic-platform/secrets.env` 中设置 `DEEPSEEK_API_KEY`。将 `APP_DEEPSEEK_ENABLED` 设为 `true` 后启用，默认模型为 `deepseek-flash`，可用 `APP_DEEPSEEK_MODEL` 指定模型。后端固定请求 [DeepSeek 官方对话接口](https://api-docs.deepseek.com/zh-cn/)，不复用 Ollama 地址或令牌。
+
+若要启用论文研读中的云端翻译，还需将 `APP_STUDY_ENABLED` 设为 `true`。用户选择云端模式并勾选同意后，每次仅发送研究问题、一篇公开摘要和目标语言。默认仍选本地摘要摘录。已有项目按原引擎和预算校验，切换引擎后请新建任务。
+
+两项功能合用 `APP_DEEPSEEK_DAILY_LIMIT`，默认全站每天 100 次，按北京时间自然日统计。发送前预留一次，失败和超时也计入，重启保留计数。设为 0 可停用云端调用。此上限约束请求数，费用按实际使用的 token 计算。
+
+已有服务器还需将 `deploy/server/compose.yml` 中相应的 API 服务环境变量同步至服务器的 `compose.yml`。核验 Compose 配置后通过正常发布或仅重建 API 容器生效。不要将密钥写入仓库、前端或日志。可用 `GET /api/works/intent` 查看 `modelAvailable` 和 `modelProvider`，该请求不调用模型。
+
+未启用云端时，原有 Ollama 配置仍使用 `APP_SEARCH_AGENT_URL`、`APP_SEARCH_AGENT_MODEL`、`APP_SEARCH_AGENT_TOKEN`。在这种模式下，启用百度翻译时条件解析使用本地规则。两种模型共用 `APP_SEARCH_AGENT_TIMEOUT_MS`（条件解析限制 100–15000 毫秒）和 `APP_SEARCH_AGENT_INTENT_ENABLED`（设为 false 只关闭模型解析）。
 
 `SearchLabTest` 使用回环模拟服务验证成功、无配置、未授权、超时、429、非法 JSON、额外字段、错误类型、年份冲突及 DOI/arXiv 原样保留。超时后没有自动二次调用。浏览器测试另确认解析前后网络次数，没有确认时不提交目录。外部失败会保留原问题，能用规则则展示回退结果。普通检索、翻页和统计不依赖模型。
 

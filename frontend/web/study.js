@@ -150,8 +150,16 @@
     const initialQuestion=question.input.value,initialPlan=plan.input.value;
     if(!context?.question&&!query.get('q'))suggest(question,()=>ui(initialQuestion));
     suggest(plan,context?.renderPlan||(()=>ui(initialPlan)));
-    const mode=choose('处理方式',config.modelAvailable?{extract:'本地摘要摘录', 'translate-zh':'模型辅助 · 译为中文','translate-en':'模型辅助 · 译为英文'}:{extract:'本地摘要摘录'});
-    const consent=tick('同意将研究问题和所选公开摘要发送至配置的模型服务，可能产生费用。');
+    const deepseek=config.modelProvider==='deepseek';
+    const modes={extract:'本地摘要摘录'};
+    if(config.modelAvailable){
+      modes['translate-zh']=deepseek?'DeepSeek · 译为中文':'模型辅助 · 译为中文';
+      modes['translate-en']=deepseek?'DeepSeek · 译为英文':'模型辅助 · 译为英文';
+    }
+    const mode=choose('处理方式',modes);
+    const consent=tick(deepseek
+      ?'我同意将研究问题、所选公开摘要和目标语言发送至 DeepSeek 云端。服务可能收费。'
+      :'同意将研究问题和所选公开摘要发送至配置的模型服务，可能产生费用。');
     consent.hidden=true;
     mode.input.onchange=()=>{consent.hidden=val(mode)==='extract';consent.input.checked=false};
     const form=panel('确认研读计划',muted((dataset==='demo'?'演示数据':'真实数据')+' · R'+revision+' · 仅使用题录和摘要，私人笔记与附件不会发送给模型。'),

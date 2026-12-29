@@ -34,7 +34,7 @@ const pages = {
   '/api/forum':[{id:'A',topic:'研究方向',body:'删除',state:'LIVE',author:'Me',mine:true,editedAt:12,createdAt:6,votes:6}],
   '/api/forum/cases':{blocked:[],cases:[]},'/api/me/inbox':{items:[]},
   '/api/me/search-feed':{items:[{...work,reason:'兴趣词 · School'}]},'/api/trends':{keywords:[],downloads:[]},
-  '/api/me/studies':{modelAvailable:true,maxCalls:3,callPriceFen:5,budgetFen:10,
+  '/api/me/studies':{modelAvailable:true,modelProvider:'deepseek',maxCalls:3,callPriceFen:5,budgetFen:10,
     projects:[{id:'test',state:'PAUSED',dataset:'demo',question:'Methods?',updatedAt:12}]},
   '/api/me/studies/test':{id:'test',state:'REVIEW',dataset:'demo',nextItem:1,total:1,modelCalls:1,
     callLimit:3,callPriceFen:5,budgetFen:10,question:'Study?',plan:'Notes',papers:[work],catalogRevision:8,excluded:{X1:'Reason'},
@@ -84,6 +84,17 @@ async function run() {
         assert.doesNotMatch(cells.join(' '),/[\u3400-\u9fff]/);
       }
       if(address.includes('ids=paper')){
+        const mode=page.getByRole('combobox',{name:'Reading mode'});
+        assert.equal(await mode.inputValue(),'extract');
+        await mode.selectOption({label:'DeepSeek · translate into English'});
+        const consent=page.getByRole('checkbox',{name:/research question.*public abstracts.*DeepSeek.*Charges may apply/});
+        assert.equal(await consent.isChecked(),false);
+        await consent.check();
+        await mode.selectOption('extract');
+        assert.equal(await consent.isVisible(),false);
+        await mode.selectOption('translate-zh');
+        assert.equal(await consent.isChecked(),false);
+        await mode.selectOption('extract');
         await page.locator('.hub-entry summary').first().click();
         await page.getByRole('button',{name:'Read and highlight'}).click();
         const doc=page.locator('.pdf-paper');

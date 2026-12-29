@@ -44,7 +44,7 @@
       cache:'no-store'
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data) throw new Error(data?.message || '暂时无法读取数据，请稍后重试。');
+    if (!response.ok || !data) throw Object.assign(new Error(data?.message || '暂时无法读取数据，请稍后重试。'), {status:response.status});
     return data;
   }
   const json = (payload, signal, method = 'POST') => ({
@@ -166,7 +166,12 @@
       original.select();
     }
     const back = button('返回修改问题',editQuestion);
-    async function parse(allowModel = false) {
+    function signIn() {
+      const link = elem('a','lab-link','请先登录再使用 DeepSeek');
+      link.href = 'account.html' + (control('dataset').value === 'demo' ? '?dataset=demo' : '') + '#login';
+      return link;
+    }
+    async function parse(allowModel = false, provider) {
       if (!original.value.trim()) { original.focus(); original.reportValidity(); return; }
       request?.abort();
       request = new AbortController();
@@ -176,24 +181,36 @@
       body.setAttribute('aria-busy','true');
       footer.replaceChildren(back,ordinary);
       try {
-        const plan = await api('works/intent', json({q,allowModel}, signal));
+        const options = json({q,allowModel}, signal);
+        if (allowModel && provider === 'deepseek') {
+          const session = token();
+          if (!session) { body.replaceChildren(signIn()); return; }
+          options.headers.Authorization = 'Bearer ' + session;
+          options.redirect = 'error';
+        }
+        const plan = await api('works/intent',options);
         if (signal.aborted) return;
         previewIntent(modal,plan,q);
         if (!allowModel) {
           const config = await api('works/intent',{signal}).catch(()=>null);
           if (config?.modelAvailable && !signal.aborted) {
+            const deepseek = config.modelProvider === 'deepseek';
             const disclosure = elem('details','lab-model');
-            disclosure.append(elem('summary','','使用模型重新解析'),
-              hint('仅将原问题发送至已配置的模型服务，不发送账号、笔记或历史。服务可能计费，将替换当前建议。'),
-              button('同意发送原问题并解析',()=>parse(true)));
+            disclosure.append(elem('summary','',deepseek ? '使用 DeepSeek 重新解析' : '使用模型重新解析'),
+              hint(deepseek
+                ? '仅将原问题发送至 DeepSeek 云端，不发送账号、笔记或历史。服务可能收费，解析结果将替换当前建议。'
+                : '仅将原问题发送至已配置的模型服务，不发送账号、笔记或历史。服务可能计费，将替换当前建议。'),
+              deepseek && !token() ? signIn() : button('同意发送原问题并解析',()=>parse(true,config.modelProvider)));
             body.append(disclosure);
           }
         }
-      } catch {
+      } catch (error) {
         if (!signal.aborted) {
           const originalText=hint(q);
           originalText.translate=false;
-          body.replaceChildren(elem('p','lab-alert','解析服务暂时不可用，原问题已保留。'), originalText);
+          const retry = provider === 'deepseek' && error.status === 401
+            ? signIn() : elem('p','lab-alert','解析服务暂时不可用，原问题已保留。');
+          body.replaceChildren(retry,originalText);
         }
       } finally {
         if (!signal.aborted) body.removeAttribute('aria-busy');

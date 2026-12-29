@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 import org.apache.pdfbox.pdmodel.*;
@@ -11,6 +12,9 @@ import org.apache.pdfbox.pdmodel.font.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import tools.jackson.databind.ObjectMapper;
 
@@ -18,12 +22,14 @@ import tools.jackson.databind.ObjectMapper;
     "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:search-lab-tests;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=YEAR;DB_CLOSE_DELAY=-1}",
     "spring.datasource.username=${TEST_DB_USER:sa}","spring.datasource.password=${TEST_DB_PASSWORD:}",
     "app.demo=true","app.demo-count=64","management.server.port=0","app.search-agent.model=",
-    "app.search-agent.baidu.api-key=","app.search-agent.baidu.app-id="
+    "app.search-agent.baidu.api-key=","app.search-agent.baidu.app-id=","app.deepseek.enabled=false"
 })
 class SearchLabTest {
     @Autowired CatalogService catalog;
     @Autowired SearchTools tools;
     @Autowired SearchIntent intent;
+    @Autowired AuthService auth;
+    @Autowired DeepSeekClient cloud;
     @Autowired SearchFeed feed;
     @Autowired ConceptIndex index;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
@@ -52,7 +58,7 @@ class SearchLabTest {
             });
             server.start();
             var agent=new SearchAgent(json,"http://127.0.0.1:"+server.getAddress().getPort(),"fixture","en,zh-Hans",new BaiduSearchTranslation(json,"","",""));
-            var smart=new SearchIntent(catalog,agent,json);
+            var smart=new SearchIntent(catalog,agent,json,auth,cloud);
             var request=new SearchIntent.Input(TEXT,true);
             var rules=smart.parse(new SearchIntent.Input(TEXT,null));
             assertEquals("rules",rules.mode());
@@ -92,6 +98,93 @@ class SearchLabTest {
             agent.intentEnabled=false;
             assertEquals("rules",smart.parse(request).mode());
             assertEquals(before+1,calls.get());
+        } finally { server.stop(0); }
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void deepSeekRequiresConsentAndSharesItsDailyBudgetWithStudyButNotBaidu() throws Exception {
+        var calls=new AtomicInteger();
+        var body=new AtomicReference<tools.jackson.databind.JsonNode>();
+        var authorization=new AtomicReference<String>();
+        var baiduAuthorization=new AtomicReference<String>();
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        try {
+            server.createContext("/ait/api/agent/text/translate",exchange->{
+                try(exchange) {
+                    baiduAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                    byte[] out=json.writeValueAsBytes(Map.of("from","zh","trans_result",List.of(Map.of("dst","solid state battery"))));
+                    exchange.sendResponseHeaders(200,out.length);
+                    exchange.getResponseBody().write(out);
+                }
+            });
+            server.createContext("/chat/completions",exchange->{
+                try(exchange) {
+                    int n=calls.incrementAndGet();
+                    authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                    body.set(json.readTree(exchange.getRequestBody()));
+                    String content=n==4 ? "{\"quote\":\"准确率提高。\",\"answer\":\"有提高\",\"translation\":\"Accuracy improved.\"}"
+                        : "{\"filters\":{\"q\":\"软件缺陷预测\"},\"alternatives\":[\"defect prediction\"]}";
+                    var choice=Map.of("finish_reason",n==3?"length":"stop","message",Map.of("role","assistant","content",content));
+                    byte[] out=json.writeValueAsBytes(Map.of("choices",List.of(choice)));
+                    exchange.sendResponseHeaders(n==2?429:200,out.length);
+                    exchange.getResponseBody().write(out);
+                }
+            });
+            server.start();
+            var origin=URI.create("http://127.0.0.1:"+server.getAddress().getPort());
+            var endpoint=origin.resolve("/chat/completions");
+            var baidu=new BaiduSearchTranslation(json,"baidu-fixture","","",origin);
+            var agent=new SearchAgent(json,"","","en",baidu);
+            var env=new MockEnvironment().withProperty("app.deepseek.enabled","true")
+                .withProperty("app.deepseek.api-key","fixture-private").withProperty("app.deepseek.daily-limit","4")
+                .withProperty("app.study.enabled","true");
+            var tx=new TransactionTemplate(transactions);
+            var noKey=new MockEnvironment().withProperty("app.deepseek.enabled","true");
+            assertFalse(new DeepSeekClient(json,noKey,db,tx,endpoint).enabled());
+            var client=new DeepSeekClient(json,env,db,tx,endpoint);
+            var smart=new SearchIntent(catalog,agent,json,auth,client);
+            var config=json.valueToTree(smart.config());
+            assertTrue(config.path("modelAvailable").asBoolean());
+            assertEquals("deepseek",config.path("modelProvider").asText());
+            assertFalse(config.toString().contains("fixture-private"));
+            assertEquals(List.of("solid state battery"),agent.expand("固态电池"));
+            assertEquals("Bearer baidu-fixture",baiduAuthorization.get());
+
+            var request=new MockHttpServletRequest();
+            var input=new SearchIntent.Input(TEXT,true);
+            assertEquals("rules",smart.preview(new SearchIntent.Input(TEXT,false),request).mode());
+            assertEquals(401,assertThrows(ApiException.class,()->smart.preview(input,request)).status);
+            request.addHeader("Authorization","Bearer "+auth.login("reader","DemoPass2026!").get("token"));
+            assertEquals("rules",smart.preview(new SearchIntent.Input("arXiv:2401.01234",true),request).mode());
+            assertEquals(0,calls.get());
+            assertEquals(0,db.count("SELECT COUNT(*) FROM federated_search_budget WHERE source='DeepSeek' AND requests>0"));
+            assertEquals("model",smart.preview(input,request).mode());
+            assertEquals("Bearer fixture-private",authorization.get());
+            assertEquals("deepseek-flash",body.get().path("model").asText());
+            assertEquals("json_object",body.get().at("/response_format/type").asText());
+            assertEquals("disabled",body.get().at("/thinking/type").asText());
+            assertEquals(TEXT,body.get().at("/messages/1/content").asText());
+            assertEquals("fallback",smart.preview(input,request).mode(),"429");
+            assertEquals(2,calls.get(),"no automatic retry");
+            assertEquals("fallback",smart.preview(input,request).mode(),"truncated response");
+            assertEquals(3,calls.get());
+
+            var reader=new StudyReader(json,env,client);
+            var paper=Map.<String,Object>of("id","W1","title","论文","revision",1,"abstractText","准确率提高。",
+                "userId","private-user","notes","私人笔记","files",List.of("private.pdf"));
+            var reservations=new AtomicInteger();
+            var result=reader.analyze(paper,"准确率如何","translate-en",reservations::incrementAndGet);
+            assertEquals("有提高",result.get("answer"));
+            assertEquals("Accuracy improved.",result.get("translation"));
+            assertEquals("准确率提高。",json.readTree(body.get().at("/messages/1/content").asText()).path("abstract").asText());
+            for(String value:List.of("private-user","私人笔记","private.pdf"))assertFalse(body.get().toString().contains(value));
+            assertEquals(4,db.count("SELECT requests FROM federated_search_budget WHERE source='DeepSeek'"));
+            var restarted=new SearchIntent(catalog,agent,json,auth,new DeepSeekClient(json,env,db,tx,endpoint));
+            assertEquals("fallback",restarted.preview(input,request).mode());
+            assertEquals(429,assertThrows(ApiException.class,()->
+                reader.analyze(paper,"准确率如何","translate-en",reservations::incrementAndGet)).status);
+            assertEquals(1,reservations.get(),"global exhaustion must not charge a second study step");
+            assertEquals(4,calls.get(),"the shared daily limit must survive a new client");
         } finally { server.stop(0); }
     }
 

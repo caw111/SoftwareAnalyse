@@ -34,12 +34,22 @@ async function audit() {
       scholar:fixtures['/api/scholars'].items[0],works:{revision:7,items:[],total:0},candidateTotal:0,
       statistics:{metrics:{total:0}},notes:'Test profile'
     };
+    const intentRequests=[];
     await page.route('**/*',async route=>{
       const url=new URL(route.request().url());
       if (url.href.startsWith(home)) {
         const file=url.pathname.slice('/api/web/'.length)||'index.html';
         if (!/^(?:assets\/)?[\w.-]+$/.test(file))return route.abort();
         return route.fulfill({path:path.join(root,file)});
+      }
+      if(url.pathname==='/api/works/intent'){
+        const auth=route.request().headers().authorization;
+        if(route.request().method()==='GET'){
+          assert.equal(auth,undefined);
+          return route.fulfill({json:{modelAvailable:true,modelProvider:'deepseek'}});
+        }
+        intentRequests.push({body:route.request().postDataJSON(),auth});
+        if(auth==='Bearer expired')return route.fulfill({status:401,json:{message:'登录已过期'}});
       }
       return route.fulfill({json:fixtures[url.pathname]||{items:[],total:0}});
     });
@@ -86,7 +96,27 @@ async function audit() {
     await page.locator('[data-language="en"]').evaluate(button=>button.click());
     await page.locator('#search-intent').click();
     await page.locator('[name=intent-type]').waitFor();
+    await page.getByText('Re-analyze with DeepSeek',{exact:true}).click();
+    assert.match(await page.locator('.lab-model .lab-hint').innerText(),/original question.*DeepSeek.*Charges may apply/);
+    const login=page.getByRole('link',{name:'Sign in to use DeepSeek'});
+    const agree=page.getByRole('button',{name:'Send question and analyze'});
+    assert.equal(await login.getAttribute('href'),'account.html?dataset=demo#login');
+    assert.equal(await agree.count(),0);
     await verify('intent');
+    for(const session of ['expired','signed-in']){
+      await page.keyboard.press('Escape');
+      await page.evaluate(value=>sessionStorage.setItem('academic-workspace-session',value),session);
+      await page.locator('#search-intent').click();
+      await page.getByText('Re-analyze with DeepSeek',{exact:true}).click();
+      assert.deepEqual(intentRequests.at(-1),{body:{q:'abc',allowModel:false},auth:undefined});
+      await agree.click();
+      if(session==='expired')await login.waitFor();
+      else await page.locator('[name=intent-type]').waitFor();
+      assert.deepEqual(intentRequests.at(-1),{body:{q:'abc',allowModel:true},auth:'Bearer '+session});
+    }
+    assert.equal(intentRequests.length,5);
+    await page.evaluate(()=>sessionStorage.removeItem('academic-workspace-session'));
+    assert.equal(await page.locator('.lab-model').count(),0);
     await page.keyboard.press('Escape');
     await page.goto(home+'?dataset=demo&work=p1');
     await page.locator('.detail-title').waitFor();

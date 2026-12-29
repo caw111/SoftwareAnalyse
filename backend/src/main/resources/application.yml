@@ -59,6 +59,11 @@ app:
   demo-count: ${DEMO_COUNT:64}
   catalog:
     retention-hours: ${APP_CATALOG_RETENTION_HOURS:168}
+  deepseek:
+    enabled: ${APP_DEEPSEEK_ENABLED:false}
+    api-key: '${DEEPSEEK_API_KEY:}'
+    model: '${APP_DEEPSEEK_MODEL:deepseek-flash}'
+    daily-limit: ${APP_DEEPSEEK_DAILY_LIMIT:100}
   search-agent:
     url: ${APP_SEARCH_AGENT_URL:http://127.0.0.1:11434}
     model: '${APP_SEARCH_AGENT_MODEL:}'
