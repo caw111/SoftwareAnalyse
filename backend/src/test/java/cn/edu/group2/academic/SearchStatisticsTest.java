@@ -92,7 +92,47 @@ class SearchStatisticsTest {
   assertEquals(2L,catalog.search(query).get("total"));
   assertNull(catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","relevance",0,2,revision),false));
   parameters.add("variant","routing only");
-  assertNull(catalog.quickSearch(catalog.query("模型路由",SearchCriteria.from(parameters),null,null,"demo","relevance",0,1,revision),false));
+  var multi=catalog.query("模型路由",SearchCriteria.from(parameters),null,null,"demo","relevance",0,1,revision);
+  assertEquals(true,catalog.quickSearch(multi,false).get("quickSearch"));
+  assertEquals(3L,catalog.search(multi).get("total"));
+ }
+ @Test void quickMultilingualPagesDeduplicateBeforePagingAndExplainTheBestMatchingGroup() throws Exception {
+  try(var connection=db.jdbc.getDataSource().getConnection()) {
+   Assumptions.assumeTrue("PostgreSQL".equals(connection.getMetaData().getDatabaseProductName()));
+  }
+  String field=unique(),original=unique(),russian=unique(),mixed=unique(),last=unique();
+  long revision=publish(
+    paper(original,"模型路由 model routing","","2024",null,List.of(),field),
+    paper(russian,"Модель маршрутизации","","2024",null,List.of(),field),
+    paper(mixed,"Modell Routing Modell Routing","model routing","2024",null,List.of(),field),
+    paper(last,"Routage neuronal","","2024",null,List.of(),field),
+    paper(unique(),"Model neuronal","","2024",null,List.of(),field),
+    paper(unique(),"Модель маршрутизации","","2024",null,List.of(),unique()));
+  var parameters=new org.springframework.util.LinkedMultiValueMap<String,String>();
+  parameters.add("field",field);
+  parameters.put("variant",List.of("model routing","Модель маршрутизации","Modell Routing","Routage neuronal"));
+  var criteria=SearchCriteria.from(parameters);
+  var query=catalog.query("模型路由",criteria,null,null,"demo","relevance",0,2,revision);
+  var first=catalog.quickSearch(query,false);
+  var second=catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","relevance",1,2,revision),false);
+  assertTrue((boolean)first.get("hasMore"));
+  assertFalse((boolean)second.get("hasMore"));
+  assertFalse(first.containsKey("total"));
+  var hits=new ArrayList<>(rows(first.get("items")));
+  hits.addAll(rows(second.get("items")));
+  assertEquals(4,hits.size());
+  assertEquals("10.77777/"+original,hits.getFirst().get("doi"));
+  assertFalse(hits.getFirst().containsKey("expandedMatchQuery"));
+  var explanations=new HashMap<String,Object>();
+  for(var hit:hits.subList(1,hits.size())) {
+   explanations.put(hit.get("doi").toString(),hit.get("expandedMatchQuery"));
+   assertFalse(hit.keySet().stream().anyMatch(k->k.startsWith("alternativeScore")||k.equals("originalScore")));
+  }
+  assertEquals(Map.of("10.77777/"+russian,"Модель маршрутизации","10.77777/"+mixed,"Modell Routing",
+    "10.77777/"+last,"Routage neuronal"),explanations);
+  assertNull(catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","relevance",0,4,revision),false));
+  assertNull(catalog.quickSearch(catalog.query("模型路由",criteria,null,null,"demo","year",0,2,revision),false));
+  assertEquals(4L,catalog.search(query).get("total"));
  }
  @Test void normalizedDoiIsExactEvenWhenAnotherAbstractRepeatsIt() {
   String field=unique(),key=unique();String doi="10.77777/"+key;

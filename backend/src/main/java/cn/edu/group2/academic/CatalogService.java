@@ -446,7 +446,7 @@ public class CatalogService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> quickSearch(Query q,boolean preferred) {
         if(!postgres||!q.sort().equals("relevance")||!q.criteria().booleanQuery().isEmpty()
-            ||q.criteria().variants().size()>1||!FederatedPaperSearch.requestedArxivId(q.q()).isEmpty()
+            ||!FederatedPaperSearch.requestedArxivId(q.q()).isEmpty()
             ||!SearchExpansion.questionTerms(q.q()).isEmpty()) return null;
         requireAvailable(q);
         var snapshot=quickCache.get(new SearchRequest(q,preferred),key->Optional.ofNullable(loadQuick(key.query(),key.preferred()))).orElse(null);
@@ -457,7 +457,6 @@ public class CatalogService {
         if(!q.q().isBlank()&&terms.isEmpty()) return null;
         var alternatives=q.criteria().variants().isEmpty()?List.<SearchExpansion.Alternative>of()
             :SearchExpansion.alternatives(q.q(),terms,q.criteria().variants());
-        if(alternatives.size()>1) return null;
         if(preferred&&usesExactLookup(q)) {
             var exact=exactTitleOrIdentifier(q);
             if(exact!=null) return exact;
@@ -520,30 +519,41 @@ public class CatalogService {
     private List<Map<String,Object>> quickKeywordPage(Query q,Filter scope,List<String> terms,
                                                      List<SearchExpansion.Alternative> alternatives) {
         var args=new ArrayList<Object>();
-        var candidates=quickCandidates(q,terms,args);
-        boolean expanded=!alternatives.isEmpty();
-        // Bound both posting lists separately. UNION removes bilingual duplicates before pagination.
-        if(expanded) candidates+=" UNION "+quickCandidates(q,alternatives.getFirst().terms(),args);
-        String original=quickScore(terms,args);
-        String alternative=expanded?quickScore(alternatives.getFirst().terms(),args):"NULL::numeric";
+        // Each group gets its own 384-posting budget. Keep a single snapshot and
+        // deduplicate before scoring so a multilingual paper occupies one slot.
+        var candidates=new StringJoiner(" UNION ");
+        candidates.add(quickCandidates(q,terms,args));
+        for(var alternative:alternatives) candidates.add(quickCandidates(q,alternative.terms(),args));
+
+        var scores=new StringJoiner(",");
+        scores.add(quickScore(terms,args)+" AS original_score");
+        var translated=new StringJoiner(",");
+        var explanation=new StringBuilder();
+        if(!alternatives.isEmpty()) explanation.append(",page.original_score");
+        for(int i=0;i<alternatives.size();i++) {
+            String column="alternative_score_"+i;
+            scores.add(quickScore(alternatives.get(i).terms(),args)+" AS "+column);
+            translated.add("s."+column);
+            explanation.append(",page.").append(column);
+        }
+        String relevance=alternatives.isEmpty()?"s.original_score"
+            : "COALESCE(s.original_score,GREATEST("+translated+"))";
         args.addAll(scope.args());
         Collections.addAll(args,q.size()+1,(long)q.page()*q.size());
         return db.rows("""
             WITH candidates AS MATERIALIZED (%s), scores AS MATERIALIZED (
-                SELECT c.work_id,c.revision,%s AS original_score,%s AS alternative_score_0
+                SELECT c.work_id,c.revision,%s
                 FROM candidates c
             ), page AS MATERIALIZED (
-                SELECT w.id,w.revision,s.original_score,s.alternative_score_0,
-                    COALESCE(s.original_score,s.alternative_score_0) AS relevance_score
+                SELECT s.*,%s AS relevance_score
                 FROM scores s JOIN work_revision w ON w.id=s.work_id AND w.revision=s.revision
-                WHERE (s.original_score IS NOT NULL OR s.alternative_score_0 IS NOT NULL) AND %s
+                WHERE %s IS NOT NULL AND %s
                 ORDER BY (s.original_score IS NULL),relevance_score DESC,w.id LIMIT ? OFFSET ?
             )
             SELECT %s,page.relevance_score,0 AS exact_match%s FROM page
-            JOIN work_revision w ON w.id=page.id AND w.revision=page.revision
+            JOIN work_revision w ON w.id=page.work_id AND w.revision=page.revision
             ORDER BY (page.original_score IS NULL),page.relevance_score DESC,w.id
-            """.formatted(candidates,original,alternative,scope.sql(),RESULT_COLUMNS,
-                expanded?",page.original_score,page.alternative_score_0":""),args.toArray());
+            """.formatted(candidates,scores,relevance,relevance,scope.sql(),RESULT_COLUMNS,explanation),args.toArray());
     }
     private Map<String,Object> loadSearch(Query q) {
         var keywords=Keywords.from(q);
